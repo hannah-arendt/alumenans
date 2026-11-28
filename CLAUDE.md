@@ -5,6 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Git
 
 - Never commit (or amend, or push) unless the user explicitly asks for it. The user makes the commits; leave changes in the working tree for them to review and commit.
+- Pull request titles start with a type and a colon, then a capitalized summary: `feat:` (new behaviour for the person using the app), `fix:`, `refactor:` (same behaviour, different code), `chore:`, `ci:`, `docs:`, `test:`. Examples on `main`: `chore: Add CODEOWNERS`, `ci: Set artifact retention to 1 day`. When a pull request mixes types, use the one that describes what a user of the app would notice, so `feat:` before `fix:` before the rest. Propose the title together with the description.
+- Pull request descriptions are written to `docs/local/PR.md` (gitignored), not only into the chat; the user posts them. Write each paragraph and each list item as one line, with no line breaks inside it: GitHub turns a line break in a description into a visible one.
 
 ## What this is
 

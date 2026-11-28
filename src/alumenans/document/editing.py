@@ -103,19 +103,25 @@ class Mapping:
     retyped: frozenset[WordId] = frozenset()
 
 
-def follow_span(old: Transcript, mapping: Mapping, span: Span) -> Span | None:
+def follow_span(old: Transcript, new: Transcript, mapping: Mapping, span: Span) -> list[Span]:
     """Where a span of the transcript before an edit is after it.
 
-    Replaced words are followed to the words that took their place. None
-    if every word of the span was deleted, or the span was not valid."""
+    Replaced words are followed to the words that took their place. The
+    result is one span for each turn the words now lie in, in order: two if
+    a turn was split inside the span. Empty if every word of the span was
+    deleted, or the span was not valid."""
 
-    words = span_words(old, span)
-    if not words:
-        return None
-    after: list[WordId] = []
-    for word in words:
-        after.extend(mapping.replaced.get(word.id, (word.id,)))
-    return (after[0], after[-1]) if after else None
+    # For each turn, the indexes of the first and the last word found there.
+    ends: dict[int, tuple[int, int]] = {}
+    for word in span_words(old, span) or ():
+        for word_id in mapping.replaced.get(word.id, (word.id,)):
+            turn, at = new.positions[word_id]
+            first, last = ends.get(turn, (at, at))
+            ends[turn] = (min(first, at), max(last, at))
+    return [
+        (new.turns[turn].words[first].id, new.turns[turn].words[last].id)
+        for turn, (first, last) in sorted(ends.items())
+    ]
 
 
 # ---------------------------------------------------------------------------

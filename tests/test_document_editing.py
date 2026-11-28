@@ -608,34 +608,35 @@ class AnySequenceOfEditsTests(unittest.TestCase):
 class FollowSpanTests(unittest.TestCase):
     def test_an_untouched_span_stays(self):
         before = one_turn("раз два три четыре")
-        _, mapping = retext(before, 1, "раз два три пять")
-        self.assertEqual(follow_span(before, mapping, (1, 2)), (1, 2))
+        after, mapping = retext(before, 1, "раз два три пять")
+        self.assertEqual(follow_span(before, after, mapping, (1, 2)), [(1, 2)])
 
     def test_a_span_follows_its_words_into_what_replaced_them(self):
         before = one_turn("звонил Иван Петров вчера")
         after, mapping = retext(before, 1, "звонил Иван Пет ров вчера")
-        span = follow_span(before, mapping, (2, 3))
-        self.assertEqual(
-            [after.word(word_id).text for word_id in span], ["Иван", "ров"]
-        )
+        [span] = follow_span(before, after, mapping, (2, 3))
+        self.assertEqual([after.word(word_id).text for word_id in span], ["Иван", "ров"])
 
     def test_a_span_shrinks_when_one_end_is_deleted(self):
         before = one_turn("звонил Иван Петров вчера")
-        _, mapping = retext(before, 1, "звонил Иван вчера")
-        self.assertEqual(follow_span(before, mapping, (2, 3)), (2, 2))
+        after, mapping = retext(before, 1, "звонил Иван вчера")
+        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [(2, 2)])
 
     def test_a_span_whose_words_are_all_deleted_is_gone(self):
         before = one_turn("звонил Иван Петров вчера")
-        _, mapping = retext(before, 1, "звонил вчера")
-        self.assertIsNone(follow_span(before, mapping, (2, 3)))
+        after, mapping = retext(before, 1, "звонил вчера")
+        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [])
 
     def test_retyped_words_are_reported_but_stay_in_place(self):
         before = one_turn("по Морем гуляли")
-        _, mapping = retext(before, 1, "по Марем гуляли")
+        after, mapping = retext(before, 1, "по Марем гуляли")
         self.assertEqual(mapping.retyped, {2})
-        self.assertEqual(follow_span(before, mapping, (2, 2)), (2, 2))
+        self.assertEqual(follow_span(before, after, mapping, (2, 2)), [(2, 2)])
 
-
+    def test_a_turn_split_inside_a_span_cuts_it_in_two(self):
+        before = one_turn("звонил Иван Петров вчера")
+        after, mapping = apply(before, SplitTurn(1, 2))
+        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [(2, 2), (3, 3)])
 
 
 # ---------------------------------------------------------------------------
