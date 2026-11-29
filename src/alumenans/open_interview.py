@@ -143,6 +143,11 @@ class OpenInterview:
             revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker))
         )
 
+    def dismiss(self, revision: int, span: Span, of: str) -> dict:
+        """The person leaves the words of a flag of this kind as they are."""
+
+        return self._act(revision, lambda interview: actions.dismiss(interview, [span], of))
+
     def set_topic(self, revision: int, turn_id: TurnId, title: str) -> dict:
         """A topic begins at a turn; `title` may be empty."""
 

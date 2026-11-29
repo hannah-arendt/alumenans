@@ -148,7 +148,7 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_new_issue_is_centred_on_screen(self):
         self.assertIn("function centerInProof(node)", HTML)
-        self.assertIn("if (next) focusProofIssue(next);", HTML)
+        self.assertIn("if (active) focusProofIssue(active);", HTML)
 
     def test_batch_replacement_is_guarded(self):
         self.assertIn('data-proof-action="everywhere"', HTML)
@@ -250,7 +250,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_replace", revision, replacements)', HTML)
         # Every edit is followed by a check, and a dismissed flag stays dismissed.
         self.assertIn("takeTranscript(reply);\n        scheduleCheck();", HTML)
-        self.assertIn("found.flags.filter(flag => !PROOF.dismissed.has(flag.id))", HTML)
+        self.assertIn('appCall("interview_dismiss", revision, issue.span, issue.kind)', HTML)
+        self.assertIn("PROOF.issues = found.flags;", HTML)
         # The window no longer cuts text into words or asks over HTTP.
         for removed in ("PROOF_WORD_PATTERN", "/proofread", "issue.start"):
             self.assertNotIn(removed, HTML)

@@ -394,10 +394,18 @@ class AppApi:
                 return _failed(error)
         value = interview.value
         try:
-            found = check(value.transcript, str(notes or ""), str(guide or ""))
+            found = check(value.transcript, str(notes or ""), str(guide or ""), value.dismissals)
         except Exception as error:
             return _failed(error)
         return {"ok": True, "revision": value.revision, **found}
+
+    def interview_dismiss(self, revision, span, kind):
+        """The person looked at a flag of this kind on these words and
+        leaves the text as it is."""
+
+        return self._edit(
+            lambda interview: interview.dismiss(revision, (span[0], span[1]), str(kind))
+        )
 
     def interview_set_topic(self, revision, turn_id, title=""):
         """A new topic begins at a turn; the title may be empty."""

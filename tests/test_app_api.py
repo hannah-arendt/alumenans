@@ -255,10 +255,17 @@ class AppApiTests(unittest.TestCase):
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 
-        replaced = self.api.interview_replace(0, [[[7, 7], "универмаг,"]])
+        # A flag the person dismissed stays away, also after a reopening.
+        kept = self.api.interview_dismiss(0, [7, 7], "hearing")
+        self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
+        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+        self.api.interview_load()
+        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+
+        replaced = self.api.interview_replace(1, [[[7, 7], "универмаг,"]])
         self.assertTrue(replaced["ok"], replaced)
         after = self.api.interview_check("Guide.", "Notes.")
-        self.assertEqual((after["revision"], after["flags"]), (1, []))
+        self.assertEqual((after["revision"], after["flags"]), (2, []))
 
     def test_choosing_another_recording_closes_the_interview(self):
         self.transcriber.result = transcription((1, "Как вас зовут?"))

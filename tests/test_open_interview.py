@@ -285,6 +285,22 @@ class OpenInterviewTests(unittest.TestCase):
         with self.assertRaises(EditError):
             interview.set_topic(6, 9, "")
 
+    def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
+        interview = self.open()
+        dismissed = interview.dismiss(0, (2, 3), "repeat")
+        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["can_undo"]), (1, [], True))
+        self.assertEqual(len(interview.value.dismissals), 1)
+        self.assert_saved()
+        interview.retext(1, 1, "Привет, как твои дела?")
+        self.assertEqual(interview.value.dismissals, frozenset())
+        interview.undo()
+        self.assertEqual(len(interview.value.dismissals), 1)
+        interview.undo()
+        self.assertEqual(interview.value.dismissals, frozenset())
+        self.assert_saved()
+        with self.assertRaises(EditError):
+            interview.dismiss(4, (3, 4), "repeat")
+
     # -- everything together -------------------------------------------------------
 
     def test_the_window_may_call_from_any_thread(self):

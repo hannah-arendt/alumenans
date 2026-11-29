@@ -5,6 +5,7 @@ import sys
 import unittest
 
 from alumenans.document.editing import retext
+from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import Author, from_machine_turns, validate
 from alumenans.paths import PACKAGE_DIR
 from alumenans.proofreading import (
@@ -323,6 +324,11 @@ class CheckTests(unittest.TestCase):
         nearby, _ = retext(transcript, 2, "Я потом ходила в магазин, потом домой.")
         self.assertEqual(check(elsewhere)["flags"][0]["id"], first)
         self.assertEqual(check(nearby)["flags"][0]["id"], first)
+
+    def test_a_dismissed_flag_is_left_out(self):
+        transcript = self.transcript()
+        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "repeat")])["flags"][0]["id"], "hearing-7-7")
+        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "hearing")])["flags"], [])
 
     def test_a_flag_follows_its_word_when_the_turn_is_edited(self):
         edited, _ = retext(self.transcript(), 2, "Я потом ходила в магазин, потом домой.")

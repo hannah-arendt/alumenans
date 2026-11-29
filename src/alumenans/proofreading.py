@@ -13,6 +13,7 @@ from functools import lru_cache
 from typing import Iterable, Sequence
 
 from alumenans.document.editing import retext
+from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import Author, Transcript, words_in_range
 from alumenans.paths import RESOURCES
 from alumenans.phonetics import phonetic_similarity
@@ -1515,14 +1516,19 @@ def clean(transcript: Transcript) -> Transcript:
     return transcript
 
 
-def check(transcript: Transcript, notes: str = "", guide: str = "") -> dict:
+def check(
+    transcript: Transcript,
+    notes: str = "",
+    guide: str = "",
+    dismissals: Iterable[Dismissal] = (),
+) -> dict:
     """What a proofreader should look at.
 
     `flags`: each with the span of words it is about and the `text` the
     check pointed at. That text may be part of a word, such as a word
-    without its comma; the flag is on the whole word. A flag's `id` stays
-    the same while its words and its text do, so the same finding can be
-    recognised after other words were edited."""
+    without its comma; the flag is on the whole word. There is at most one
+    flag of a kind on a span, and its `id` names the two. A flag that one
+    of `dismissals` says no to is left out."""
 
     found = analyze_proofreading(
         [
@@ -1548,18 +1554,19 @@ def check(transcript: Transcript, notes: str = "", guide: str = "") -> dict:
         guide,
     )
     flags = []
+    taken = {(dismissal.of, dismissal.span) for dismissal in dismissals}
     for issue in found["issues"]:
         turn = transcript.turns[issue["turn_index"]]
         first, count = words_in_range(turn, issue["start"], issue["end"])
-        if not count:
+        span = (turn.words[first].id, turn.words[first + count - 1].id) if count else None
+        if span is None or (issue["kind"], span) in taken:
             continue
-        span = [turn.words[first].id, turn.words[first + count - 1].id]
-        text = hashlib.sha1(issue["text"].encode("utf-8")).hexdigest()[:8]
+        taken.add((issue["kind"], span))
         flags.append(
             {
-                "id": f"{issue['kind']}-{span[0]}-{span[1]}-{text}",
+                "id": f"{issue['kind']}-{span[0]}-{span[1]}",
                 "kind": issue["kind"],
-                "span": span,
+                "span": list(span),
                 "text": issue["text"],
                 "message": issue["message"],
                 "suggestion": issue["suggestion"],

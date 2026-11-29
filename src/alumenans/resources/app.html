@@ -2126,7 +2126,6 @@ const PROOF = {
   turns:[],
   issues:[],
   stats:{issues:0},
-  dismissed:new Set(),
   checkTimer:null,
   replacementDrafts:new Map(),
   revision:0,
@@ -2454,7 +2453,6 @@ function resetProofreading(){
   PROOF.turns = [];
   PROOF.issues = [];
   PROOF.stats = {issues:0};
-  PROOF.dismissed.clear();
   clearTimeout(PROOF.checkTimer);
   PROOF.replacementDrafts.clear();
   PROOF.revision = 0;
@@ -3399,7 +3397,7 @@ async function runProofreading(quiet = false){
       scheduleCheck();
       return false;
     }
-    PROOF.issues = found.flags.filter(flag => !PROOF.dismissed.has(flag.id));
+    PROOF.issues = found.flags;
     placeFlags();
     PROOF.replacementDrafts.clear();
     PROOF.stats = {issues:PROOF.issues.length};
@@ -3506,17 +3504,22 @@ function moveProofIssue(offset){
   if (next) selectProofIssue(next.id, true);
 }
 
-/* The person has looked at the flag and leaves the text as it is. The flag
-   does not come back while its words stay the same. */
-function keepProofIssue(issue){
+/* The person has looked at the flag and leaves the text as it is. The
+   application remembers that: the flag does not come back while its words
+   read the same. */
+async function keepProofIssue(issue){
   const index = PROOF.issues.indexOf(issue);
-  PROOF.dismissed.add(issue.id);
-  PROOF.issues = PROOF.issues.filter(item => item !== issue);
-  PROOF.reviewedCount += 1;
-  const next = PROOF.issues[Math.min(Math.max(0, index), PROOF.issues.length - 1)] || null;
-  PROOF.activeIssueId = next ? next.id : "";
+  const reply = await sendEdit(
+    revision => appCall("interview_dismiss", revision, issue.span, issue.kind));
+  if (reply.ok){
+    PROOF.issues = PROOF.issues.filter(item => item !== issue);
+    PROOF.reviewedCount += 1;
+    const next = PROOF.issues[Math.min(Math.max(0, index), PROOF.issues.length - 1)] || null;
+    PROOF.activeIssueId = next ? next.id : "";
+  }
   renderProof();
-  if (next) focusProofIssue(next);
+  const active = activeProofIssue();
+  if (active) focusProofIssue(active);
 }
 
 /* Removing a word is not the same as replacing it with nothing: at the seam
