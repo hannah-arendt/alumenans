@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 from alumenans.document.editing import EditError
-from alumenans.document.transcript import from_machine_turns, validate
+from alumenans.document.interview import Interview, validate
+from alumenans.document.transcript import from_machine_turns
 from alumenans.open_interview import OpenInterview, StaleRevision
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import Details, InterviewStore
@@ -44,15 +45,15 @@ class OpenInterviewTests(unittest.TestCase):
         )
         machine = from_machine_turns(turns)
         self.store.create(machine, Details())
-        self.interview = OpenInterview(self.store, machine)
+        self.interview = OpenInterview(self.store, Interview(transcript=machine))
         return self.interview
 
     def texts(self):
         return [(turn.speaker, turn.text) for turn in self.interview.transcript.turns]
 
     def assert_saved(self):
-        validate(self.interview.transcript)
-        self.assertEqual(self.store.load(), self.interview.transcript)
+        validate(self.interview.value)
+        self.assertEqual(self.store.load(), self.interview.value)
 
     # -- reports -------------------------------------------------------------
 
@@ -115,7 +116,7 @@ class OpenInterviewTests(unittest.TestCase):
         ):
             with self.assertRaises(EditError):
                 action()
-        self.assertEqual(interview.transcript.revision, 0)
+        self.assertEqual(interview.value.revision, 0)
         self.assertFalse(interview.view()["can_undo"])
         self.assert_saved()
 
@@ -269,6 +270,21 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertFalse(change["can_redo"])
         self.assertEqual(interview.redo()["changed"], [])
 
+    def test_a_topic_mark_is_a_step_like_any_other(self):
+        interview = self.open()
+        marked = interview.set_topic(0, 2, "Work")
+        self.assertEqual((marked["revision"], marked["topics"], marked["changed"]), (1, [(2, "Work")], []))
+        self.assert_saved()
+        # The mark goes with its turn, and comes back with it.
+        self.assertEqual(interview.retext(1, 2, "")["topics"], [])
+        self.assertEqual(interview.undo()["topics"], [(2, "Work")])
+        self.assertEqual(interview.remove_topic(3, 2)["topics"], [])
+        self.assertEqual(interview.undo()["topics"], [(2, "Work")])
+        self.assertEqual(interview.undo()["topics"], [])
+        self.assert_saved()
+        with self.assertRaises(EditError):
+            interview.set_topic(6, 9, "")
+
     # -- everything together -------------------------------------------------------
 
     def test_the_window_may_call_from_any_thread(self):
@@ -298,7 +314,7 @@ class OpenInterviewTests(unittest.TestCase):
                 turn = generator.choice(transcript.turns) if transcript.turns else None
                 word = generator.choice(turn.words).id if turn else 0
                 last = generator.choice(turn.words).id if turn else 0
-                revision = transcript.revision
+                revision = interview.value.revision
                 text = " ".join(generator.choices(vocabulary, k=generator.randint(0, 5)))
                 actions = [
                     lambda: interview.retext(
@@ -310,6 +326,8 @@ class OpenInterviewTests(unittest.TestCase):
                     ),
                     lambda: interview.merge(revision, turn.id if turn else 0),
                     lambda: interview.set_speaker(revision, turn.id if turn else 0, generator.randint(1, 3)),
+                    lambda: interview.set_topic(revision, turn.id if turn else 0, text),
+                    lambda: interview.remove_topic(revision, turn.id if turn else 0),
                     interview.undo,
                     interview.redo,
                 ]

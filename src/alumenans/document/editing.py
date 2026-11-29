@@ -131,7 +131,7 @@ def follow_span(old: Transcript, new: Transcript, mapping: Mapping, span: Span) 
 
 def apply(transcript: Transcript, edit: Edit) -> tuple[Transcript, Mapping]:
     """Applies one edit. An edit that changes nothing returns the same
-    transcript, with the same revision."""
+    transcript."""
 
     index = transcript.turn_indexes.get(edit.turn)
     if index is None:
@@ -180,7 +180,6 @@ def apply(transcript: Transcript, edit: Edit) -> tuple[Transcript, Mapping]:
     return (
         Transcript(
             turns=in_start_order(turns),
-            revision=transcript.revision + 1,
             next_word_id=next_word_id,
             next_turn_id=next_turn_id,
         ),
@@ -223,7 +222,6 @@ def retext(
     return (
         Transcript(
             turns=in_start_order(turns),
-            revision=transcript.revision + 1,
             next_word_id=change.next_word_id,
             next_turn_id=transcript.next_turn_id,
         ),

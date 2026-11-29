@@ -1,9 +1,9 @@
-"""The interview that is open in the window: its transcript, and everything
-a person can do to it.
+"""The interview that is open in the window, and everything a person can do
+to it.
 
-Each action applies edits to the transcript, writes the result to the
-interview file, and reports what the page has to redraw. The transcript in
-memory and the one in the file are therefore always the same.
+Each action makes a new interview value from the current one, writes it to
+the interview file, and reports what the page has to redraw. The interview
+in memory and the one in the file are therefore always the same.
 
 Undo and redo last as long as the interview is open.
 """
@@ -14,15 +14,15 @@ import threading
 from dataclasses import replace
 from typing import Callable, Sequence
 
-from alumenans.document import editing
+from alumenans.document import interview as actions
 from alumenans.document.editing import (
     EditError,
     MergeTurns,
     ReplaceWords,
     SetSpeaker,
     SplitTurn,
-    apply,
 )
+from alumenans.document.interview import Interview
 from alumenans.document.transcript import (
     Span,
     Transcript,
@@ -35,7 +35,7 @@ from alumenans.storage.interview_store import InterviewStore
 
 
 class StaleRevision(Exception):
-    """The page asked for an edit to a transcript it no longer has. It
+    """The page asked for a change to an interview it no longer has. It
     should take the current one and let the person try again."""
 
 
@@ -43,29 +43,33 @@ class OpenInterview:
     """The window calls from a new thread each time, so every method lets
     one caller in at a time.
 
-    The editing methods take the revision the page was showing when the
-    person acted, and raise StaleRevision if the transcript has moved on.
-    They raise EditError for an edit that does not fit the transcript. In
-    both cases nothing changes."""
+    The methods that change the interview take the revision the page was
+    showing when the person acted, and raise StaleRevision if the interview
+    has moved on. They raise EditError for a change that does not fit the
+    interview. In both cases nothing changes."""
 
-    def __init__(self, store: InterviewStore, transcript: Transcript) -> None:
+    def __init__(self, store: InterviewStore, interview: Interview) -> None:
         self._store = store
-        self._transcript = transcript
-        self._undo: list[Transcript] = []
-        self._redo: list[Transcript] = []
+        self._value = interview
+        self._undo: list[Interview] = []
+        self._redo: list[Interview] = []
         # The turn the person is typing in, if typing was the last action.
         self._typing: TurnId | None = None
         self._lock = threading.Lock()
 
     @property
+    def value(self) -> Interview:
+        return self._value
+
+    @property
     def transcript(self) -> Transcript:
-        return self._transcript
+        return self._value.transcript
 
     def view(self) -> dict:
-        """The whole transcript, in the form the actions report changes."""
+        """The whole interview, in the form the actions report changes."""
 
         with self._lock:
-            return self._report(Transcript())
+            return self._report(Interview())
 
     # -- what a person can do ------------------------------------------------
 
@@ -78,7 +82,7 @@ class OpenInterview:
 
         return self._act(
             revision,
-            lambda transcript: editing.retext(transcript, turn_id, text)[0],
+            lambda interview: actions.retext(interview, turn_id, text),
             typing=turn_id,
             same_step=continues and self._typing == turn_id,
         )
@@ -87,9 +91,9 @@ class OpenInterview:
         """Puts new text in place of each span, as one step: accepting a
         suggestion, or the same correction in many places."""
 
-        def edit(transcript: Transcript) -> Transcript:
+        def edit(interview: Interview) -> Interview:
             for span, text in replacements:
-                turn, first, count = _span_in_turn(transcript, span)
+                turn, first, count = _span_in_turn(interview.transcript, span)
                 texts = text.split()
                 if texts and not any(letters(word) for word in texts):
                     # Only punctuation is left of the words, a comma say. It
@@ -102,8 +106,8 @@ class OpenInterview:
                         count += 1
                         texts = [turn.words[first].text + "".join(texts)]
                 change = ReplaceWords(turn.id, first, count, tuple(texts))
-                transcript, _ = apply(transcript, change)
-            return transcript
+                interview = actions.edit(interview, change)
+            return interview
 
         return self._act(revision, edit)
 
@@ -112,10 +116,10 @@ class OpenInterview:
         its text on either side. The caret may be inside a word, and the
         text may hold typing that was not saved yet."""
 
-        def edit(transcript: Transcript) -> Transcript:
+        def edit(interview: Interview) -> Interview:
             at = len(before.split())
-            transcript, _ = editing.retext(transcript, turn_id, f"{before} {after}")
-            return apply(transcript, SplitTurn(turn_id, at))[0]
+            interview = actions.retext(interview, turn_id, f"{before} {after}")
+            return actions.edit(interview, SplitTurn(turn_id, at))
 
         return self._act(revision, edit)
 
@@ -123,11 +127,12 @@ class OpenInterview:
         """Joins a turn to the one before it, which must be by the same
         speaker."""
 
-        def edit(transcript: Transcript) -> Transcript:
-            index = transcript.turn_indexes.get(turn_id)
+        def edit(interview: Interview) -> Interview:
+            index = interview.transcript.turn_indexes.get(turn_id)
             if not index:
                 raise EditError(f"no turn before turn {turn_id}")
-            return apply(transcript, MergeTurns(transcript.turns[index - 1].id))[0]
+            previous = interview.transcript.turns[index - 1]
+            return actions.edit(interview, MergeTurns(previous.id))
 
         return self._act(revision, edit)
 
@@ -135,8 +140,16 @@ class OpenInterview:
         """Gives a whole turn to another speaker."""
 
         return self._act(
-            revision, lambda transcript: apply(transcript, SetSpeaker(turn_id, speaker))[0]
+            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker))
         )
+
+    def set_topic(self, revision: int, turn_id: TurnId, title: str) -> dict:
+        """A topic begins at a turn; `title` may be empty."""
+
+        return self._act(revision, lambda interview: actions.set_topic(interview, turn_id, title))
+
+    def remove_topic(self, revision: int, turn_id: TurnId) -> dict:
+        return self._act(revision, lambda interview: actions.remove_topic(interview, turn_id))
 
     def undo(self) -> dict:
         with self._lock:
@@ -151,12 +164,12 @@ class OpenInterview:
     def _act(
         self,
         revision: int,
-        edit: Callable[[Transcript], Transcript],
+        edit: Callable[[Interview], Interview],
         typing: TurnId | None = None,
         same_step: bool = False,
     ) -> dict:
         with self._lock:
-            before = self._transcript
+            before = self._value
             if revision != before.revision:
                 raise StaleRevision()
             after = edit(before)
@@ -165,35 +178,38 @@ class OpenInterview:
                 if not same_step:
                     self._undo.append(before)
                 self._redo.clear()
-                self._transcript = after
+                self._value = after
                 self._typing = typing
             elif typing != self._typing:
                 self._typing = None
             return self._report(before)
 
-    def _restore(self, source: list[Transcript], other: list[Transcript]) -> dict:
-        before = self._transcript
+    def _restore(self, source: list[Interview], other: list[Interview]) -> dict:
+        before = self._value
         self._typing = None
         if source:
-            # A new revision, so that the page can tell this transcript from
+            # A new revision, so that the page can tell this interview from
             # the one that had the same number before.
             after = replace(source[-1], revision=before.revision + 1)
             self._store.save(after, before)
             source.pop()
             other.append(before)
-            self._transcript = after
+            self._value = after
         return self._report(before)
 
-    def _report(self, before: Transcript) -> dict:
+    def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
-        again, and the order of all turns, which also says which are gone."""
+        again, and the order of all turns, which also says which are gone.
+        The topic marks are few and are sent whole, as (turn, title)."""
 
-        transcript = self._transcript
-        changed, _ = changed_turns(before, transcript)
+        interview = self._value
+        transcript = interview.transcript
+        changed, _ = changed_turns(before.transcript, transcript)
         return {
-            "revision": transcript.revision,
+            "revision": interview.revision,
             "order": [turn.id for turn in transcript.turns],
             "changed": [_for_page(transcript.turn(turn_id)) for turn_id in changed],
+            "topics": sorted(interview.topics.items()),
             "can_undo": bool(self._undo),
             "can_redo": bool(self._redo),
         }

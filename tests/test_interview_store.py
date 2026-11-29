@@ -1,4 +1,4 @@
-"""The interview file: the transcript goes in and comes out unchanged."""
+"""The interview file: the interview goes in and comes out unchanged."""
 
 import random
 import sqlite3
@@ -7,8 +7,22 @@ import unittest
 from pathlib import Path
 
 from alumenans import i18n
-from alumenans.document.editing import MergeTurns, SetSpeaker, SplitTurn, apply, retext
-from alumenans.document.transcript import from_machine_turns, validate
+from alumenans.document.editing import MergeTurns, SetSpeaker, SplitTurn
+from alumenans.document.interview import (
+    PERSONAL_DATA,
+    Interview,
+    add_entity,
+    dismiss,
+    edit,
+    join_entities,
+    remove_mention,
+    retext,
+    set_pseudonym,
+    set_speaker_label,
+    set_topic,
+    validate,
+)
+from alumenans.document.transcript import from_machine_turns
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import STUDY_FILE_NAME
 from alumenans.storage import cipher
@@ -72,14 +86,15 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         store = self.reopened()
-        self.assertEqual(store.load(), machine)
+        self.assertEqual(store.load(), Interview(transcript=machine))
         self.assertEqual(store.machine(), machine)
 
     def test_an_edit_is_saved_and_the_machine_transcript_is_not_touched(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
-        edited, _ = retext(machine, 2, "Хорошо. А как у тебя дела?")
-        self.store.save(edited, machine)
+        start = Interview(transcript=machine)
+        edited = retext(start, 2, "Хорошо. А как у тебя дела?")
+        self.store.save(edited, start)
         store = self.reopened()
         self.assertEqual(store.load(), edited)
         self.assertEqual(store.machine(), machine)
@@ -88,9 +103,10 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         connection = self.store.connect()
-        edited, _ = retext(machine, 2, "Хорошо.")
+        start = Interview(transcript=machine)
+        edited = retext(start, 2, "Хорошо.")
         before = connection.total_changes
-        self.store.save(edited, machine)
+        self.store.save(edited, start)
         # One turn deleted with its 4 words and written back with 1, the
         # order of 3 turns, the counters.
         self.assertEqual(connection.total_changes - before, 1 + 4 + 1 + 1 + 3 + 1)
@@ -98,33 +114,43 @@ class InterviewStoreTests(unittest.TestCase):
     def test_going_back_to_an_earlier_version_is_a_save_too(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
-        edited, _ = apply(machine, SplitTurn(2, 2))
-        self.store.save(edited, machine)
-        self.store.save(machine, edited)
-        self.assertEqual(self.reopened().load(), machine)
+        start = Interview(transcript=machine)
+        edited = edit(start, SplitTurn(2, 2))
+        self.store.save(edited, start)
+        self.store.save(start, edited)
+        self.assertEqual(self.reopened().load(), start)
 
     def test_any_run_of_edits_reads_back(self):
         texts = ["да", "нет, не так", "ну — вот", "Қазақстанда были", ""]
         for seed in range(10):
             dice = random.Random(seed)
-            current = machine_transcript()
-            self.store.create(current, DETAILS)
-            for _ in range(40):
-                turn = dice.choice(current.turns)
-                edit = dice.choice(
+            current = Interview(transcript=machine_transcript())
+            self.store.create(current.transcript, DETAILS)
+            for _ in range(60):
+                turn = dice.choice(current.transcript.turns)
+                word = dice.choice(turn.words).id
+                entities = sorted(current.entities) or [0]
+                action = dice.choice(
                     [
                         lambda: retext(current, turn.id, turn.text + " " + dice.choice(texts)),
                         lambda: retext(current, turn.id, dice.choice(texts)),
-                        lambda: apply(current, SplitTurn(turn.id, dice.randrange(len(turn.words) + 1))),
-                        lambda: apply(current, MergeTurns(turn.id)),
-                        lambda: apply(current, SetSpeaker(turn.id, dice.randint(1, 3))),
+                        lambda: edit(current, SplitTurn(turn.id, dice.randrange(len(turn.words) + 1))),
+                        lambda: edit(current, MergeTurns(turn.id)),
+                        lambda: edit(current, SetSpeaker(turn.id, dice.randint(1, 3))),
+                        lambda: add_entity(current, [(word, word)], "person", dice.choice(texts)),
+                        lambda: join_entities(current, dice.choice(entities), dice.choice(entities)),
+                        lambda: set_pseudonym(current, dice.choice(entities), dice.choice(texts)),
+                        lambda: remove_mention(current, (word, word)),
+                        lambda: dismiss(current, [(word, word)], dice.choice(["repeat", PERSONAL_DATA])),
+                        lambda: set_topic(current, turn.id, dice.choice(texts)),
+                        lambda: set_speaker_label(current, turn.speaker, dice.choice(texts)),
                     ]
                 )
                 try:
-                    after, _ = edit()
+                    after = action()
                 except Exception:
-                    continue  # an edit the transcript refuses
-                if not after.turns:
+                    continue  # a change the interview refuses
+                if not after.transcript.turns:
                     continue
                 self.store.save(after, current)
                 current = after
@@ -134,10 +160,13 @@ class InterviewStoreTests(unittest.TestCase):
     def test_a_fresh_transcription_replaces_the_previous_one(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
-        edited, _ = retext(machine, 1, "Здравствуйте.")
-        self.store.save(edited, machine)
+        start = Interview(transcript=machine)
+        edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", "Персона 1")
+        edited = set_topic(dismiss(edited, [(5, 5)], "repeat"), 2, "Work")
+        edited = set_speaker_label(edited, 1, "Interviewer")
+        self.store.save(edited, start)
         self.store.create(machine, DETAILS)
-        self.assertEqual(self.reopened().load(), machine)
+        self.assertEqual(self.reopened().load(), start)
 
     def test_a_file_made_by_an_earlier_version_is_refused(self):
         self.store.close()
@@ -170,8 +199,8 @@ class InterviewStoreTests(unittest.TestCase):
         turns = [{"id": 1, "speaker": 1, "start": 0.0, "end": 2.8, "text": "Привет, [Персона 1]."}]
         self.store.save_anonymized(turns, 2)
         # A later edit of the transcript does not reach it.
-        edited, _ = retext(machine, 1, "Здравствуйте.")
-        self.store.save(edited, machine)
+        start = Interview(transcript=machine)
+        self.store.save(retext(start, 1, "Здравствуйте."), start)
         found = self.reopened().anonymized()
         self.assertEqual((found["turns"], found["unresolved"]), (turns, 2))
         self.assertGreater(found["finished_at"], 0)
@@ -189,27 +218,41 @@ class InterviewStoreTests(unittest.TestCase):
         self.assertEqual(store.key_archive(), b"PK-encrypted")
         self.assertEqual(store.details(), Details("recording.mp3", 40.0))
 
-    def test_topic_marks_are_kept_until_the_next_transcription(self):
-        self.store.create(machine_transcript(), DETAILS)
-        self.assertEqual(self.store.topic_marks(), [])
-        self.store.save_topic_mark(3, True, "")
-        self.store.save_topic_mark(2, False, "")
-        self.store.save_topic_mark(3, True, "Work")
-        self.assertEqual(
-            self.reopened().topic_marks(),
-            [{"turn": 2, "shown": False, "title": ""}, {"turn": 3, "shown": True, "title": "Work"}],
-        )
-        self.store.create(machine_transcript(), DETAILS)
-        self.assertEqual(self.store.topic_marks(), [])
+    def test_the_decisions_read_back(self):
+        machine = machine_transcript()
+        self.store.create(machine, DETAILS)
+        start = Interview(transcript=machine)
+        decided = add_entity(start, [(1, 1), (4, 4)], "person", "Персона 1")
+        decided = add_entity(decided, [(6, 7)], "place:city", None)
+        decided = dismiss(decided, [(2, 3)], "repeat")
+        decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
+        decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
+        decided = set_speaker_label(decided, 2, "Respondent")
+        validate(decided)
+        self.store.save(decided, start)
+        self.assertEqual(self.reopened().load(), decided)
+
+    def test_only_the_decisions_that_differ_are_rewritten(self):
+        machine = machine_transcript()
+        self.store.create(machine, DETAILS)
+        start = Interview(transcript=machine)
+        decided = add_entity(start, [(1, 1), (4, 4)], "person", "Персона 1")
+        self.store.save(decided, start)
+        connection = self.store.connect()
+        before = connection.total_changes
+        self.store.save(dismiss(decided, [(2, 3)], "repeat"), decided)
+        # The order of 3 turns, the counters, one dismissal.
+        self.assertEqual(connection.total_changes - before, 3 + 1 + 1)
 
     def test_the_summary_for_the_list_of_interviews(self):
         self.store.connect()
         self.assertIsNone(summarize(self.path, self.secret))  # no interview in it
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
-        edited, _ = retext(machine, 2, "Хорошо. А у вас как?")
-        edited, _ = apply(edited, SplitTurn(1, 1))  # not typing: does not count
-        self.store.save(edited, machine)
+        start = Interview(transcript=machine)
+        edited = retext(start, 2, "Хорошо. А у вас как?")
+        edited = edit(edited, SplitTurn(1, 1))  # not typing: does not count
+        self.store.save(edited, start)
         self.store.save_key_archive(b"PK-encrypted", 3)
         self.store.close()
         self.assertEqual(

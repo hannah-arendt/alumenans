@@ -2125,10 +2125,9 @@ const PROOF = {
   guide:"",
   turns:[],
   issues:[],
-  stats:{issues:0, topics:0},
+  stats:{issues:0},
   dismissed:new Set(),
   checkTimer:null,
-  topicOverrides:new Map(),
   replacementDrafts:new Map(),
   revision:0,
   canUndo:false,
@@ -2454,10 +2453,9 @@ function resetProofreading(){
   PROOF.guide = "";
   PROOF.turns = [];
   PROOF.issues = [];
-  PROOF.stats = {issues:0, topics:0};
+  PROOF.stats = {issues:0};
   PROOF.dismissed.clear();
   clearTimeout(PROOF.checkTimer);
-  PROOF.topicOverrides.clear();
   PROOF.replacementDrafts.clear();
   PROOF.revision = 0;
   PROOF.canUndo = false;
@@ -2498,20 +2496,20 @@ const PROJECT = {
   candidate:null
 };
 
-/* Takes the transcript, or a change to it, as the application reports it:
-   the turns that are new or different, and the order of all turns. */
+/* Takes the interview, or a change to it, as the application reports it:
+   the turns that are new or different, the order of all turns, and the
+   turns at which a topic begins, each with its title. */
 function takeTranscript(change){
   const turns = new Map(PROOF.turns.map(turn => [turn.id, turn]));
   for (const turn of change.changed){
-    const old = turns.get(turn.id) || {};
-    turns.set(turn.id, {
-      topic_start:old.topic_start,
-      topic_title:old.topic_title,
-      ...turn,
-      text:turn.words.map(word => word.text).join(" ")
-    });
+    turns.set(turn.id, {...turn, text:turn.words.map(word => word.text).join(" ")});
   }
   PROOF.turns = change.order.map(id => turns.get(id));
+  const topics = new Map(change.topics);
+  for (const turn of PROOF.turns){
+    turn.topic_start = topics.has(turn.id);
+    turn.topic_title = topics.get(turn.id) || "";
+  }
   PROOF.revision = change.revision;
   PROOF.canUndo = change.can_undo;
   PROOF.canRedo = change.can_redo;
@@ -2633,14 +2631,6 @@ function resumeSavedProject(){
   PROOF.guide = state.guide;
   PROOF.notes = state.notes;
   takeTranscript(state.transcript);
-  for (const mark of state.topics){
-    PROOF.topicOverrides.set(mark.turn, mark.shown);
-    const turn = PROOF.turns.find(item => item.id === mark.turn);
-    if (turn){
-      turn.topic_start = mark.shown;
-      turn.topic_title = mark.title;
-    }
-  }
   showSavedContext(state);
   PROJECT.ready = true;
   PROJECT.state = state;
@@ -3165,8 +3155,7 @@ function renderProofStatus(){
   } else if (PROOF.error){
     status.textContent = PROOF.error;
   } else if (PROOF.emailError){
-    status.textContent =
-      tr("proof.done_email_failed", {error: PROOF.emailError});
+    status.textContent = tr("proof.email_failed", {error: PROOF.emailError});
   } else if (PROOF.dirty){
     status.textContent = PROOF.notesDirty && PROOF.guideDirty
       ? tr("proof.guide_notes_changed")
@@ -3174,10 +3163,7 @@ function renderProofStatus(){
         ? tr("proof.guide_changed")
         : tr("proof.notes_changed");
   } else {
-    const visibleIssues = visibleProofIssues().length;
-    status.textContent = visibleIssues
-      ? tr("proof.done_with_issues", {n: visibleIssues})
-      : tr("proof.done_clean");
+    status.textContent = "";
   }
 }
 
@@ -3413,15 +3399,10 @@ async function runProofreading(quiet = false){
       scheduleCheck();
       return false;
     }
-    const topics = new Set(found.topics);
-    for (const turn of PROOF.turns){
-      turn.topic_start = PROOF.topicOverrides.has(turn.id)
-        ? PROOF.topicOverrides.get(turn.id) : topics.has(turn.id);
-    }
     PROOF.issues = found.flags.filter(flag => !PROOF.dismissed.has(flag.id));
     placeFlags();
     PROOF.replacementDrafts.clear();
-    PROOF.stats = {issues:PROOF.issues.length, topics:topics.size};
+    PROOF.stats = {issues:PROOF.issues.length};
     PROOF.dirty = false;
     PROOF.notesDirty = false;
     PROOF.guideDirty = false;
@@ -3856,9 +3837,9 @@ function bindTopicTitles(){
     field.onchange = () => {
       const turn = PROOF.turns.find(turnItem => String(turnItem.id) === field.dataset.topicTitle);
       if (!turn) return;
-      turn.topic_title = field.value.trim();
-      void appCall("interview_set_topic", turn.id, true, turn.topic_title);
-      renderProofTopics();
+      const title = field.value.trim();
+      void sendEdit(revision => appCall("interview_set_topic", revision, turn.id, title))
+        .then(renderProofTopics);
     };
   });
 }
@@ -4428,12 +4409,12 @@ $("proofTurns").addEventListener("click", event => {
   if (!button) return;
   const turn = PROOF.turns[turnIndexOf(button)];
   if (!turn) return;
-  turn.topic_start = !turn.topic_start;
-  PROOF.topicOverrides.set(turn.id, turn.topic_start);
-  void appCall("interview_set_topic", turn.id, turn.topic_start, turn.topic_title || "");
   // The button sets a timecode — and nothing else. It must not take the person away
   // from the place where they are working.
-  keepingScroll(renderProof);
+  void sendEdit(revision => turn.topic_start
+    ? appCall("interview_remove_topic", revision, turn.id)
+    : appCall("interview_set_topic", revision, turn.id, "")
+  ).then(() => keepingScroll(renderProof));
 });
 $("proofIssues").addEventListener("click", event => {
   const button = event.target.closest("[data-proof-action]");

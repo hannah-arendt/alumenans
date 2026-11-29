@@ -73,7 +73,6 @@ class Transcript:
     identifier seen once always means the same word or turn."""
 
     turns: tuple[Turn, ...] = ()
-    revision: int = 0
     next_word_id: WordId = 1
     next_turn_id: TurnId = 1
 

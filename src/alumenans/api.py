@@ -13,6 +13,7 @@ from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.detection.subject import set_subject_terms
 from alumenans.i18n import t
 from alumenans.document.editing import EditError
+from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.open_interview import OpenInterview, StaleRevision
@@ -219,25 +220,24 @@ class AppApi:
                 result, details = transcription
                 machine = from_machine_turns(result.get("turns") or [])
                 store.create(machine, details)
-                transcript = clean(machine)
-                store.save(transcript, machine)
+                interview = Interview(transcript=clean(machine))
+                store.save(interview, Interview(transcript=machine))
             else:
-                transcript = store.load()
+                interview = store.load()
                 details = store.details()
         except BaseException:
             store.close()
             raise
-        if transcript is None:
+        if interview is None:
             store.close()
             return None
         self._interview_store = store
-        self._interview = OpenInterview(store, transcript)
+        self._interview = OpenInterview(store, interview)
         return {
             "recording": details.recording,
             "duration": details.duration,
             "guide": details.guide,
             "notes": details.notes,
-            "topics": store.topic_marks(),
             "transcript": self._interview.view(),
         }
 
@@ -392,25 +392,22 @@ class AppApi:
                 self._interview_store.save_context(str(guide or ""), str(notes or ""))
             except Exception as error:
                 return _failed(error)
-        transcript = interview.transcript
+        value = interview.value
         try:
-            found = check(transcript, str(notes or ""), str(guide or ""))
+            found = check(value.transcript, str(notes or ""), str(guide or ""))
         except Exception as error:
             return _failed(error)
-        return {"ok": True, "revision": transcript.revision, **found}
+        return {"ok": True, "revision": value.revision, **found}
 
-    def interview_set_topic(self, turn_id, shown, title=""):
-        """Saves the person's word on whether a new topic begins at a turn,
-        and what it is called."""
+    def interview_set_topic(self, revision, turn_id, title=""):
+        """A new topic begins at a turn; the title may be empty."""
 
-        with self._interview_lock:
-            if self._interview is None:
-                return {"ok": False, "error": t("api.no_project")}
-            try:
-                self._interview_store.save_topic_mark(int(turn_id), bool(shown), str(title or ""))
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True}
+        return self._edit(
+            lambda interview: interview.set_topic(revision, int(turn_id), str(title or ""))
+        )
+
+    def interview_remove_topic(self, revision, turn_id):
+        return self._edit(lambda interview: interview.remove_topic(revision, int(turn_id)))
 
     def interview_mark_anonymized(self, left=0, turns=None):
         """Records that anonymization was carried through, with the

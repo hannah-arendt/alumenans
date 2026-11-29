@@ -136,7 +136,7 @@ class EncryptedFileTests(unittest.TestCase):
             loaded = again.load()
         finally:
             again.close()
-        self.assertIn(NAME, loaded.turns[1].text)
+        self.assertIn(NAME, loaded.transcript.turns[1].text)
 
     def test_nothing_readable_is_on_disk_even_in_the_wal(self):
         store = save_interview(self.path, self.secret)
@@ -163,7 +163,7 @@ class EncryptedFileTests(unittest.TestCase):
 
         again = InterviewStore(copy, self.secret)
         try:
-            self.assertIn(NAME, again.load().turns[1].text)
+            self.assertIn(NAME, again.load().transcript.turns[1].text)
         finally:
             again.close()
 

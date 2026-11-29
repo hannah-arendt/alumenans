@@ -347,7 +347,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_save_context", PROOF.guide, PROOF.notes)', HTML)
         self.assertIn('appCall("interview_load")', HTML)
         self.assertIn('id="btnResumeProject"', HTML)
-        self.assertIn('appCall("interview_set_topic", turn.id, turn.topic_start, turn.topic_title || "")', HTML)
+        self.assertIn('appCall("interview_set_topic", revision, turn.id, title)', HTML)
+        self.assertIn('appCall("interview_remove_topic", revision, turn.id)', HTML)
 
     def test_new_words_go_to_the_study_dictionary_first(self):
         # A word gets into the program's shared dictionary in a new version, and only

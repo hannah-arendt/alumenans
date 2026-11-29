@@ -1,10 +1,11 @@
-"""The interview file: where the transcript of one interview is kept.
+"""The interview file: where one interview is kept.
 
 One encrypted file per interview, in the study folder. It holds the
 transcript as transcription returned it, written once and never changed,
-and the transcript as it stands now. An edit rewrites the rows of the turns
-it touched, in one transaction. Beside the transcript it holds what the
-person wrote about the interview, and what anonymization produced.
+and the interview as it stands now: the transcript and what the person
+decided about it. A change rewrites the rows of the turns it touched and
+the decisions that differ, in one transaction. Beside that it holds what
+the person wrote about the interview, and what anonymization produced.
 
 A file made by another version of the program is refused: there is no
 conversion between versions.
@@ -23,6 +24,7 @@ from pathlib import Path
 # The SQLCipher driver under the stdlib name: its exceptions are its own.
 from sqlcipher3 import dbapi2 as sqlite3
 
+from alumenans.document.interview import Dismissal, Entity, Interview, Mention
 from alumenans.document.transcript import Author, Transcript, Turn, Word, changed_turns
 from alumenans.i18n import t
 from alumenans.interview_name import parse_interview_name
@@ -32,7 +34,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -46,12 +48,16 @@ CREATE TABLE machine_transcript (
     content BLOB NOT NULL
 );
 
--- What the transcript value carries besides its turns. One row.
+-- The counters of the interview value. One row.
 CREATE TABLE document (
-    id           INTEGER PRIMARY KEY CHECK (id = 1),
-    revision     INTEGER NOT NULL,
-    next_word_id INTEGER NOT NULL,
-    next_turn_id INTEGER NOT NULL
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    revision         INTEGER NOT NULL,
+    next_word_id     INTEGER NOT NULL,
+    next_turn_id     INTEGER NOT NULL,
+    next_entity_id   INTEGER NOT NULL,
+    -- The revision at which no finding was left undecided, for the list of
+    -- interviews. Nothing else reads it.
+    settled_revision INTEGER
 );
 
 CREATE TABLE turns (
@@ -84,12 +90,41 @@ CREATE TABLE interview (
     notes     TEXT NOT NULL
 );
 
--- Where the person says a new topic begins (shown = 1, with an optional
--- title) or says it does not, against the program's suggestion (shown = 0).
+-- The decisions. Their words and turns are checked when the interview is
+-- built, not by the database: an edit deletes and rewrites a turn's words.
+
+-- A person, organization or place that the interview names.
+CREATE TABLE entities (
+    id        INTEGER PRIMARY KEY,
+    category  TEXT NOT NULL,
+    pseudonym TEXT              -- NULL: left visible
+);
+
+-- A run of words that names an entity.
+CREATE TABLE mentions (
+    first_word INTEGER PRIMARY KEY,
+    last_word  INTEGER NOT NULL,
+    entity     INTEGER NOT NULL REFERENCES entities (id)
+);
+
+-- A run of words the program pointed at, where the person said no: to a
+-- kind of proofreading flag, or to personal data.
+CREATE TABLE dismissals (
+    first_word INTEGER NOT NULL,
+    last_word  INTEGER NOT NULL,
+    of         TEXT NOT NULL,
+    PRIMARY KEY (first_word, last_word, of)
+);
+
+-- The turns at which a new topic begins, each with an optional title.
 CREATE TABLE topic_marks (
     turn_id INTEGER PRIMARY KEY,
-    shown   INTEGER NOT NULL,
     title   TEXT NOT NULL
+);
+
+CREATE TABLE speaker_labels (
+    speaker INTEGER PRIMARY KEY,
+    label   TEXT NOT NULL
 );
 
 -- The text as it was when anonymization was last finished: the turns that
@@ -167,7 +202,7 @@ class InterviewStore:
 
     def create(self, machine: Transcript, details: Details) -> None:
         """Starts the interview from a fresh transcription, replacing the
-        transcript, the details and the anonymized text that the file held.
+        interview, the details and the anonymized text that the file held.
         A key archive stays: it may be the key to a text already sent out."""
 
         connection = self.connect()
@@ -175,7 +210,6 @@ class InterviewStore:
             connection.execute("DELETE FROM turns")
             connection.execute("DELETE FROM document")
             connection.execute("DELETE FROM anonymized_transcript")
-            connection.execute("DELETE FROM topic_marks")
             connection.execute(
                 "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?)",
                 (
@@ -190,7 +224,7 @@ class InterviewStore:
                 "INSERT OR REPLACE INTO machine_transcript VALUES (1, ?)",
                 (zlib.compress(json.dumps(_as_json(machine)).encode("utf-8")),),
             )
-            self._write(connection, machine, machine.turns)
+            self._write(connection, Interview(transcript=machine), machine.turns, None)
 
     def machine(self) -> Transcript | None:
         """The transcript as transcription returned it."""
@@ -198,15 +232,16 @@ class InterviewStore:
         row = self.connect().execute("SELECT content FROM machine_transcript").fetchone()
         return None if row is None else _from_json(json.loads(zlib.decompress(row[0])))
 
-    def load(self) -> Transcript | None:
-        """The transcript as it stands now; None before the first transcription."""
+    def load(self) -> Interview | None:
+        """The interview as it stands now; None before the first transcription."""
 
         connection = self.connect()
         document = connection.execute(
-            "SELECT revision, next_word_id, next_turn_id FROM document"
+            "SELECT revision, next_word_id, next_turn_id, next_entity_id FROM document"
         ).fetchone()
         if document is None:
             return None
+        revision, next_word_id, next_turn_id, next_entity_id = document
         words: dict[int, list[Word]] = {}
         for turn_id, word_id, text, start, end, confidence, author, origin in connection.execute(
             "SELECT turn_id, id, text, start, end, confidence, author, origin"
@@ -221,21 +256,39 @@ class InterviewStore:
                 "SELECT id, speaker FROM turns ORDER BY ordinal"
             )
         )
-        return Transcript(turns, *document)
+        return Interview(
+            transcript=Transcript(turns, next_word_id, next_turn_id),
+            mentions=frozenset(
+                Mention((first, last), entity)
+                for first, last, entity in connection.execute("SELECT * FROM mentions")
+            ),
+            dismissals=frozenset(
+                Dismissal((first, last), of)
+                for first, last, of in connection.execute("SELECT * FROM dismissals")
+            ),
+            entities={
+                row[0]: Entity(*row) for row in connection.execute("SELECT * FROM entities")
+            },
+            topics=dict(connection.execute("SELECT * FROM topic_marks")),
+            speaker_labels=dict(connection.execute("SELECT * FROM speaker_labels")),
+            revision=revision,
+            next_entity_id=next_entity_id,
+        )
 
-    def save(self, transcript: Transcript, previous: Transcript) -> None:
-        """Brings the file from `previous`, which it holds, to `transcript`.
+    def save(self, interview: Interview, previous: Interview) -> None:
+        """Brings the file from `previous`, which it holds, to `interview`.
 
-        Only the turns that differ are rewritten. Going back to an earlier
-        version is the same operation."""
+        Only the turns and the kinds of decision that differ are rewritten.
+        Going back to an earlier version is the same operation."""
 
-        changed, removed = changed_turns(previous, transcript)
+        changed, removed = changed_turns(previous.transcript, interview.transcript)
         connection = self.connect()
         with connection:
             connection.executemany(
                 "DELETE FROM turns WHERE id = ?", [(turn_id,) for turn_id in changed + removed]
             )
-            self._write(connection, transcript, [transcript.turn(turn_id) for turn_id in changed])
+            turns = [interview.transcript.turn(turn_id) for turn_id in changed]
+            self._write(connection, interview, turns, previous)
 
     # -- beside the transcript ------------------------------------------------
 
@@ -251,24 +304,6 @@ class InterviewStore:
         connection = self.connect()
         with connection:
             connection.execute("UPDATE interview SET guide = ?, notes = ?", (guide, notes))
-
-    def save_topic_mark(self, turn_id: int, shown: bool, title: str) -> None:
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "INSERT OR REPLACE INTO topic_marks VALUES (?, ?, ?)", (turn_id, shown, title)
-            )
-
-    def topic_marks(self) -> list[dict]:
-        """The person's marks, each with `turn`, `shown` and `title`. A mark
-        on a turn that no longer exists is kept: undo may bring the turn back."""
-
-        return [
-            {"turn": turn_id, "shown": bool(shown), "title": title}
-            for turn_id, shown, title in self.connect().execute(
-                "SELECT turn_id, shown, title FROM topic_marks ORDER BY turn_id"
-            )
-        ]
 
     def save_anonymized(self, turns: list[dict], unresolved: int) -> None:
         """Keeps the anonymized turns, as they will be exported."""
@@ -307,10 +342,14 @@ class InterviewStore:
         return None if row is None else bytes(row[0])
 
     @staticmethod
-    def _write(connection: sqlite3.Connection, transcript: Transcript, turns) -> None:
+    def _write(
+        connection: sqlite3.Connection, interview: Interview, turns, previous: Interview | None
+    ) -> None:
         """Inserts `turns`, which the file doesn't hold, and makes the order
-        of turns and the counters those of `transcript`."""
+        of turns, the counters and the decisions those of `interview`. Of
+        the decisions, those that `previous` has the same are left alone."""
 
+        transcript = interview.transcript
         connection.executemany(
             "INSERT INTO turns VALUES (?, 0, ?)", [(turn.id, turn.speaker) for turn in turns]
         )
@@ -336,10 +375,44 @@ class InterviewStore:
             "UPDATE turns SET ordinal = ? WHERE id = ?",
             [(ordinal, turn.id) for ordinal, turn in enumerate(transcript.turns)],
         )
+        # Not REPLACE: the row's other column has to survive.
         connection.execute(
-            "INSERT OR REPLACE INTO document VALUES (1, ?, ?, ?)",
-            (transcript.revision, transcript.next_word_id, transcript.next_turn_id),
+            "INSERT INTO document (id, revision, next_word_id, next_turn_id, next_entity_id)"
+            " VALUES (1, ?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET"
+            " revision = ?1, next_word_id = ?2, next_turn_id = ?3, next_entity_id = ?4",
+            (
+                interview.revision,
+                transcript.next_word_id,
+                transcript.next_turn_id,
+                interview.next_entity_id,
+            ),
         )
+
+        def rewrite(table: str, rows: list[tuple]) -> None:
+            connection.execute(f"DELETE FROM {table}")
+            if rows:
+                marks = ", ".join("?" * len(rows[0]))
+                connection.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+
+        def differs(name: str) -> bool:
+            return previous is None or getattr(interview, name) != getattr(previous, name)
+
+        if differs("mentions") or differs("entities"):
+            # Mentions refer to entities, so they leave first and return last.
+            connection.execute("DELETE FROM mentions")
+            rewrite(
+                "entities",
+                [(entity.id, entity.category, entity.pseudonym) for entity in interview.entities.values()],
+            )
+            rewrite("mentions", [(*mention.span, mention.entity) for mention in interview.mentions])
+        if differs("dismissals"):
+            rewrite(
+                "dismissals", [(*dismissal.span, dismissal.of) for dismissal in interview.dismissals]
+            )
+        if differs("topics"):
+            rewrite("topic_marks", list(interview.topics.items()))
+        if differs("speaker_labels"):
+            rewrite("speaker_labels", list(interview.speaker_labels.items()))
 
 
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -432,7 +505,6 @@ def _schema_version(connection: sqlite3.Connection) -> str | None:
 
 def _as_json(transcript: Transcript) -> dict:
     return {
-        "revision": transcript.revision,
         "next_word_id": transcript.next_word_id,
         "next_turn_id": transcript.next_turn_id,
         "turns": [
@@ -463,7 +535,6 @@ def _from_json(data: dict) -> Transcript:
             )
             for turn in data["turns"]
         ),
-        data["revision"],
         data["next_word_id"],
         data["next_turn_id"],
     )
