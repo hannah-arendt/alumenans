@@ -16,8 +16,8 @@ Here mentions are gathered into entities by three signs:
 
 The last sign is the most useful and the most dangerous. If there are
 two versions of Natalya in a conversation, then a lone «Наталья» could
-be either of them, and then they must not be merged; it has to be left
-to a human.
+be either of them. It goes with the one that appeared last, and the human
+moves it if that is wrong.
 
 An entity is a suggestion, not a decision. A human confirms the
 pseudonym anyway, and that same human sees all the forms at once.
@@ -171,9 +171,9 @@ def _merge_by_sound(entities: list[Entity]) -> list[Entity]:
 def _merge_by_containment(entities: list[Entity], normalise) -> list[Entity]:
     """Parts of one name.
 
-    A part is joined to the whole only if there is exactly one whole. Two
-    «Натальи» (Natalyas) in one conversation are a reason to ask a human,
-    not to guess."""
+    A part that fits several whole names (a lone given name when two people
+    share it) goes with the one that appeared last. The grouping is a
+    suggestion, and the person can take the part out of it."""
 
     full = [w for w in entities if len(_words(w.canonical)) > 1]
     if not full:
@@ -197,11 +197,9 @@ def _merge_by_containment(entities: list[Entity], normalise) -> list[Entity]:
             and word & word_set(whole)
             and not word >= word_set(whole)
         ]
-        if len(owners) != 1:
-            # None: the part stands on its own. More than one: it is unknown
-            # whose it is, and that is for a human to decide, not the program.
+        if not owners:
             continue
-        _merge_into(owners[0], relative)
+        _merge_into(owners[-1], relative)
         absorbed.add(relative.key)
 
     return [w for w in entities if w.key not in absorbed]

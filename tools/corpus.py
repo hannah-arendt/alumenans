@@ -309,69 +309,6 @@ def load_transcript(case: Case) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# The text of a transcript, as the anonymization screen receives it
-# ---------------------------------------------------------------------------
-
-
-def _clock(seconds: float) -> str:
-    value = max(0, int(float(seconds or 0)))
-    hours, minutes, rest = value // 3600, (value % 3600) // 60, value % 60
-    if hours:
-        return f"{hours:02d}:{minutes:02d}:{rest:02d}"
-    return f"{minutes:02d}:{rest:02d}"
-
-
-def transcript_text(turns: list[dict]) -> tuple[str, list[tuple[int, int]]]:
-    """Joins turns into one text and says where each turn landed in it.
-
-    This repeats ``proofTranscriptWithMap`` from the page, which is what
-    builds the text sent to /analyze today. Once that logic lives in Python
-    this copy goes away and the stage calls the real thing.
-
-    Returns the text and, for every input turn, its (start, end) in the
-    text, or (-1, -1) for a turn with no text."""
-
-    blocks: list[str] = []
-    ranges: list[tuple[int, int]] = [(-1, -1)] * len(turns)
-    length = 0
-    speaker = None
-    parts: list[str] = []
-    pending: list[tuple[int, str]] = []
-
-    def flush() -> None:
-        nonlocal length, speaker, parts, pending
-        if speaker is None or not parts:
-            pending = []
-            return
-        prefix = f"Спикер {speaker}: "
-        block = prefix + " ".join(parts)
-        inside = length + len(prefix)
-        for index, text in pending:
-            ranges[index] = (inside, inside + len(text))
-            inside += len(text) + 1
-        length += len(block) + 2
-        blocks.append(block)
-        speaker, parts, pending = None, [], []
-
-    for index, turn in enumerate(turns):
-        text = str(turn.get("text") or "").strip()
-        if not text:
-            continue
-        if turn.get("topic_start"):
-            flush()
-            mark = f"[{_clock(turn.get('start') or 0)}]"
-            blocks.append(mark)
-            length += len(mark) + 2
-        if speaker != turn.get("speaker"):
-            flush()
-            speaker = turn.get("speaker")
-        parts.append(text)
-        pending.append((index, text))
-    flush()
-    return "\n\n".join(blocks), ranges
-
-
-# ---------------------------------------------------------------------------
 # Stages
 # ---------------------------------------------------------------------------
 
@@ -404,24 +341,60 @@ def _detection_models() -> dict:
 
 
 def detect(case: Case, turns: list[dict]) -> dict:
-    """Personal-data search over the whole transcript: the Python half of
-    anonymization. What the page adds on top of it is not covered."""
+    """Personal-data search over the turns' text, as the app does it: the
+    findings, each with the turn it is in and its place in that turn's
+    text, and what the program suggests doing with them."""
 
-    from alumenans.current_audio import current_pseudonym
-    from alumenans.detection.spans import entity_groups, find_spans
-    from alumenans.introduction import respondent_speaker
+    from alumenans.detection import findings, suggestions
+    from alumenans.document.interview import Interview
+    from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
 
     models = _detection_models()
     _reset_shared_state(case)
-    text, _ = transcript_text(turns)
-    spans = find_spans(text)
+    # Only the text matters here: each turn is one entry, which the
+    # transcript cuts into words.
+    spoken = [index for index, turn in enumerate(turns) if str(turn.get("text") or "").strip()]
+    transcript = from_machine_turns(
+        [
+            {
+                "speaker": turns[index].get("speaker"),
+                "words": [{"text": turns[index]["text"], "start": place, "end": place + 1}],
+            }
+            for place, index in enumerate(spoken)
+        ]
+    )
+    found = findings.detect(transcript)
+
+    def wording(span) -> str:
+        return " ".join(word.text for word in span_words(transcript, span))
+
+    listed = []
+    for finding in found:
+        place, first = transcript.positions[finding.span[0]]
+        _, last = transcript.positions[finding.span[1]]
+        ranges = word_ranges(transcript.turns[place])
+        listed.append(
+            {
+                "turn": spoken[place],
+                "start": ranges[first][0],
+                "stop": ranges[last][1],
+                "text": wording(finding.span),
+                "cat": finding.category,
+                "score": finding.score,
+                "by": finding.source,
+            }
+        )
     return {
         "models": models,
-        "text": text,
-        "spans": [dict(span, text=text[span["start"]:span["stop"]]) for span in spans],
-        "entities": entity_groups(text, spans),
-        "pseudonym": current_pseudonym(),
-        "respondent": respondent_speaker(text),
+        "findings": listed,
+        "suggestions": [
+            {
+                "cat": suggestion.category,
+                "pseudonym": suggestion.pseudonym,
+                "texts": [wording(span) for span in suggestion.spans],
+            }
+            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found)
+        ],
     }
 
 
@@ -609,32 +582,21 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
         turn for turn in load_transcript(case)["turns"]
         if str(turn.get("text") or "").strip()
     ]
-    spans: list[dict] = []
-    ranges: list[tuple[int, int]] = []
+    found: list[dict] = []
     if mark:
         try:
-            spans = detect(case, turns)["spans"]
-            _, ranges = transcript_text(turns)
+            found = detect(case, turns)["findings"]
         except StageUnavailable:
-            spans = []
+            found = []
     lines = []
     for index, turn in enumerate(turns):
-        text = str(turn["text"]).strip()
-        if spans:
-            start, stop = ranges[index]
-            inside = sorted(
-                (span for span in spans if start <= span["start"] and span["stop"] <= stop),
-                key=lambda span: span["start"],
-                reverse=True,
-            )
-            edge = len(text)
-            for span in inside:
-                low, high = span["start"] - start, span["stop"] - start
-                if high > edge:
-                    continue  # overlaps the one already marked
-                category = span.get("cat") or "other"
-                text = f"{text[:low]}{{{{{category}:{text[low:high]}}}}}{text[high:]}"
-                edge = low
+        # As the transcript holds it: words with single spaces between.
+        text = " ".join(str(turn["text"]).split())
+        inside = [finding for finding in found if finding["turn"] == index]
+        for finding in sorted(inside, key=lambda finding: finding["start"], reverse=True):
+            low, high = finding["start"], finding["stop"]
+            category = finding["cat"].split(":")[0]
+            text = f"{text[:low]}{{{{{category}:{text[low:high]}}}}}{text[high:]}"
         lines.append(f"[{_precise_clock(turn.get('start') or 0)}] Спикер {turn.get('speaker') or 1}: {text}")
     end = max((float(turn.get("end") or 0) for turn in turns), default=0.0)
     lines.append(f"[{_precise_clock(end + 0.1)}]")
@@ -681,12 +643,23 @@ def metrics(case: Case) -> dict:
     try:
         # Every finding counts, whether the program suggests masking it or
         # leaving it: finding it is the program's job, deciding is not.
-        found = detect(case, turns)["spans"]
+        found = detect(case, turns)["findings"]
     except StageUnavailable:
         return result
-    _, ranges = transcript_text(turns)
+    # Places inside a turn become places in one line of numbers, the turns
+    # far apart, so that marks and findings of different turns never meet.
+    apart = 1_000_000
+    found = [
+        dict(
+            finding,
+            start=finding["turn"] * apart + finding["start"],
+            stop=finding["turn"] * apart + finding["stop"],
+            cat=finding["cat"].split(":")[0],
+        )
+        for finding in found
+    ]
     gold = [
-        dict(mark, start=ranges[index][0] + mark["start"], stop=ranges[index][0] + mark["stop"])
+        dict(mark, start=index * apart + mark["start"], stop=index * apart + mark["stop"])
         for index, turn_marks in enumerate(marks)
         for mark in turn_marks
     ]
