@@ -1,0 +1,142 @@
+"""The interview as text: plain and anonymized, for the file and the
+export, and the key that undoes the anonymization."""
+
+import unittest
+
+from alumenans import i18n, rendering
+from alumenans.document.interview import (
+    Interview,
+    add_entity,
+    retext,
+    set_pseudonym,
+    set_speaker_label,
+    set_topic,
+)
+from alumenans.document.transcript import from_machine_turns
+
+
+def setUpModule():
+    i18n.set_language("ru", persist=False)
+
+
+def interview_of(*texts):
+    """One turn per text, ten seconds each, the speakers alternating.
+    Words are numbered from 1 through the turns."""
+
+    return Interview(
+        transcript=from_machine_turns(
+            [
+                {
+                    "speaker": index % 2 + 1,
+                    "words": [{"text": text, "start": 10 * index, "end": 10 * index + 9}],
+                }
+                for index, text in enumerate(texts)
+            ]
+        )
+    )
+
+
+class RenderingTests(unittest.TestCase):
+    def decided(self):
+        """Words: 4-5 and 9-10 and 18 name a person, 7 and 13 an
+        organization, 14-16 are an age, 21 is a town that stays visible."""
+
+        interview = interview_of(
+            "Вчера я звонила Ирине Михайловой, а «Ромашка» молчит.",
+            "Ирина Михайлова работает с Ромашкой, ей 40 лет.",
+            "Про Ирину говорили в Казани.",
+        )
+        interview = add_entity(interview, [(4, 5), (9, 10), (18, 18)], "person", "Персона 1")
+        interview = add_entity(interview, [(7, 7), (13, 13)], "org", "Организация 2")
+        interview = add_entity(interview, [(14, 16)], "age", "[возраст]")
+        return add_entity(interview, [(21, 21)], "place:city", None)
+
+    def texts(self, interview):
+        return [turn["text"] for turn in rendering.turns_for_export(interview)]
+
+    def test_a_pseudonym_takes_the_form_of_the_words_it_replaces(self):
+        self.assertEqual(
+            self.texts(self.decided()),
+            [
+                # Dative; the quotation marks and the comma stay.
+                "Вчера я звонила Персоне 1, а «Организация 2» молчит.",
+                # Nominative, instrumental; text in brackets is not inflected.
+                "Персона 1 работает с Организацией 2, [возраст].",
+                # Accusative; an entity without a pseudonym stays visible.
+                "Про Персону 1 говорили в Казани.",
+            ],
+        )
+
+    def test_the_text_follows_the_decisions_and_the_edits(self):
+        interview = self.decided()
+        visible = set_pseudonym(interview, 1, None)
+        self.assertEqual(self.texts(visible)[2], "Про Ирину говорили в Казани.")
+        hidden = set_pseudonym(interview, 4, "Город 1")
+        self.assertEqual(self.texts(hidden)[2], "Про Персону 1 говорили в Городе 1.")
+        edited = retext(interview, 3, "Про Иру говорили в Казани, да.")
+        self.assertEqual(self.texts(edited)[2], "Про Персону 1 говорили в Казани, да.")
+
+    def test_the_export_holds_each_turn_with_its_place_and_time(self):
+        [first, second, third] = rendering.turns_for_export(self.decided())
+        self.assertEqual(
+            {key: value for key, value in second.items() if key != "text"},
+            {"id": 2, "ordinal": 1, "speaker": 2, "start": 10.0, "end": 19.0},
+        )
+
+    def test_the_file_has_a_paragraph_per_speaker_and_a_time_where_a_topic_begins(self):
+        interview = interview_of("Здравствуйте.", "Добрый день.", "Я Ирина.", "Очень приятно.")
+        one_speaker = interview_of("Раз.", "Два.")
+        self.assertEqual(
+            rendering.transcript_text(one_speaker, anonymized=False), "Спикер 1: Раз.\n\nСпикер 2: Два."
+        )
+
+        interview = add_entity(interview, [(5, 5)], "person", "Персона 1")
+        interview = set_topic(set_speaker_label(interview, 2, "Респондент"), 3, "About her")
+        self.assertEqual(
+            rendering.transcript_text(interview, anonymized=True),
+            "Спикер 1: Здравствуйте.\n\nРеспондент: Добрый день.\n\n"
+            "[00:20]\n\nСпикер 1: Я Персона 1.\n\nРеспондент: Очень приятно.",
+        )
+        self.assertIn("Спикер 1: Я Ирина.", rendering.transcript_text(interview, anonymized=False))
+
+    def test_turns_by_one_speaker_in_a_row_are_one_paragraph_unless_a_topic_begins(self):
+        transcript = from_machine_turns(
+            [
+                {"speaker": 1, "words": [{"text": text, "start": 10 * index, "end": 10 * index + 9}]}
+                for index, text in enumerate(["Раз.", "Два.", "Три."])
+            ]
+        )
+        interview = Interview(transcript=transcript)
+        self.assertEqual(rendering.transcript_text(interview, False), "Спикер 1: Раз. Два. Три.")
+        self.assertEqual(
+            rendering.transcript_text(set_topic(interview, 3, ""), False),
+            "Спикер 1: Раз. Два.\n\n[00:20]\n\nСпикер 1: Три.",
+        )
+
+    def test_the_key_lists_each_pseudonym_with_the_wordings_it_replaced(self):
+        interview = self.decided()
+        self.assertEqual(
+            rendering.key(interview),
+            [
+                ("Персона 1", ["Ирине Михайловой", "Ирина Михайлова", "Ирину"]),
+                ("Организация 2", ["Ромашка", "Ромашкой"]),
+                ("[возраст]", ["ей 40 лет"]),
+            ],
+        )
+        text = rendering.key_text(interview)
+        self.assertIn("\n1\tПерсона 1\tИрине Михайловой | Ирина Михайлова | Ирину\n", text)
+        self.assertTrue(text.endswith("3\t[возраст]\tей 40 лет"))
+        self.assertIn("\n\n№\tЗамена\tИсходные формы\n1\t", text)
+        # What is said to the researcher follows the interface language.
+        self.addCleanup(i18n.set_language, "ru", persist=False)
+        i18n.set_language("en", persist=False)
+        english = rendering.key_text(interview)
+        self.assertTrue(english.startswith("WARNING: this file restores"))
+        self.assertIn("№\tReplacement\tOriginal wordings\n1\tПерсона 1\t", english)
+        # Two entities given one pseudonym are one line of the key.
+        same = set_pseudonym(interview, 2, "Персона 1")
+        self.assertEqual(len(rendering.key(same)), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
