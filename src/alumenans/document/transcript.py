@@ -196,6 +196,27 @@ def occurrences(transcript: Transcript, form: str) -> list[WordId]:
     return [word.id for word in transcript.words() if letters(word.text) == wanted]
 
 
+def same_wording(transcript: Transcript, span: Span) -> list[Span]:
+    """Every place where the words of a span stand, letter for letter and
+    in the same order, whatever the punctuation at their edges. The span
+    itself is among them. Places do not overlap each other."""
+
+    wanted = [bare(word.text) for word in span_words(transcript, span) or ()]
+    found: list[Span] = []
+    if not any(wanted):
+        return found
+    for turn in transcript.turns:
+        words = [bare(word.text) for word in turn.words]
+        at = 0
+        while at + len(wanted) <= len(words):
+            if words[at : at + len(wanted)] == wanted:
+                found.append((turn.words[at].id, turn.words[at + len(wanted) - 1].id))
+                at += len(wanted)
+            else:
+                at += 1
+    return found
+
+
 def changed_turns(old: Transcript, new: Transcript) -> tuple[list[TurnId], list[TurnId]]:
     """What a view has to redraw after an edit: the turns of `new` that are
     new or different, and the turns of `old` that are gone.

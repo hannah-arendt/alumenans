@@ -50,34 +50,6 @@ def curated_index():
     return index
 
 
-def is_public_name(fragment):
-    """A publicly known name or title — from the study dictionary.
-
-    It is checked separately from the search: the finding may have come from
-    Natasha, and then it carries no dictionary mark. But what matters for the
-    decision is not who found it but what exactly was found: Greenpeace stays
-    Greenpeace, no matter who spotted it."""
-
-    words = WORD_RE.findall(str(fragment or ""))
-    if not words:
-        return False
-    index = curated_index()
-    # The generic word in front of a name is written in different ways:
-    # «фонд „Нужна помощь“» ("the 'Нужна помощь' foundation"), «издание
-    # „Дождь“» ("the outlet 'Дождь'"), just «Нужна помощь». For the decision
-    # it is all the same, so we try both with it and without it.
-    variants = [words]
-    if len(words) > 1 and lemma_of(words[0]) in GENERIC_WORDS:
-        variants.append(words[1:])
-    if len(words) > 1 and lemma_of(words[-1]) in GENERIC_WORDS:
-        variants.append(words[:-1])
-    return any(
-        len(variant) <= CURATED_MAX_WORDS
-        and tuple(lemma_of(word) for word in variant) in index
-        for variant in variants
-    )
-
-
 def curated_spans(text):
     """Finds publicly known names and titles in the text.
 
@@ -90,9 +62,9 @@ def curated_spans(text):
 
     Checked on two anonymisations: of the seven replacements made by a
     person, not one is in the dictionary, while of the fifty or so
-    superfluous suggestions the dictionary covers half. So a finding from
-    the dictionary is marked as public — it is visible, but by default it
-    stays as it is."""
+    superfluous suggestions the dictionary covers half. A finding from the
+    dictionary is offered like any other and the person decides; how
+    public names should be treated is to be designed again."""
 
     index = curated_index()
     if not index:
@@ -125,7 +97,6 @@ def curated_spans(text):
                     "cat": kind,
                     "conf": "strong",
                     "by": "словарь",
-                    "public": True,
                 }
             )
             taken.update(range(start, start + length))

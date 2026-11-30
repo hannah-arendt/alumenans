@@ -60,7 +60,6 @@ MESSAGES = {
     'key.column_original': 'Original wordings',
     'key.column_pseudonym': 'Replacement',
     'key.warning': 'WARNING: this file restores the personal data in the transcript.\nKeep it apart from the transcript and delete it when it is no longer needed.',
-    'project.not_anonymized': 'Anonymization has not been done yet.',
     'project.open_failed': 'Could not open the project file: {error}',
     'project.other_version': 'This interview file was made by another version of the program and cannot be opened.',
     'project.unresolved': 'Unresolved anonymization findings left: {count}.',

@@ -13,7 +13,7 @@ the warning in the key file, is in the interface language.
 from __future__ import annotations
 
 from alumenans.detection.morphology import grammar_of, inflect_word
-from alumenans.document.interview import Interview
+from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, Turn, WordId, bare, span_words, word_ranges
 from alumenans.i18n import t
 from alumenans.proofreading import format_timecode
@@ -78,7 +78,14 @@ def turn_text(turn: Turn, shown: dict[Span, str]) -> str:
 
 
 def speaker_label(interview: Interview, speaker: int) -> str:
-    return interview.speaker_labels.get(speaker) or f"Спикер {speaker}"
+    """What stands in front of a speaker's turns: the pseudonym of the
+    entity that the speaker's name is, or the name itself if that entity is
+    left visible. A speaker nobody named is numbered."""
+
+    named = interview.speakers.get(speaker)
+    if named is None:
+        return f"Спикер {speaker}"
+    return interview.entities[named.entity].pseudonym or named.name
 
 
 def turns_for_export(interview: Interview) -> list[dict]:
@@ -121,18 +128,32 @@ def transcript_text(interview: Interview, anonymized: bool) -> str:
 
 def key(interview: Interview) -> list[tuple[str, list[str]]]:
     """What undoes the anonymization: each pseudonym with the distinct
-    wordings it replaced, in the order of the text."""
+    wordings it replaced, the speakers' names first and then in the order
+    of the text."""
+
+    rows: dict[str, list[str]] = {}
+    for entity, wordings in wordings_by_entity(interview).items():
+        pseudonym = interview.entities[entity].pseudonym
+        if pseudonym:
+            known = rows.setdefault(pseudonym, [])
+            known.extend(wording for wording in wordings if wording not in known)
+    return list(rows.items())
+
+
+def wordings_by_entity(interview: Interview) -> dict[EntityId, list[str]]:
+    """How each entity is called: the names of the speakers it is, and the
+    distinct wordings of its mentions in the order of the text."""
 
     transcript = interview.transcript
-    rows: dict[str, list[str]] = {}
+    called: dict[EntityId, list[str]] = {}
+    for _, named in sorted(interview.speakers.items()):
+        called.setdefault(named.entity, []).append(named.name)
     for mention in sorted(interview.mentions, key=lambda mention: transcript.positions[mention.span[0]]):
-        pseudonym = interview.entities[mention.entity].pseudonym
-        if pseudonym:
-            wording = bare(" ".join(word.text for word in span_words(transcript, mention.span)))
-            wordings = rows.setdefault(pseudonym, [])
-            if wording not in wordings:
-                wordings.append(wording)
-    return list(rows.items())
+        wording = bare(" ".join(word.text for word in span_words(transcript, mention.span)))
+        wordings = called.setdefault(mention.entity, [])
+        if wording not in wordings:
+            wordings.append(wording)
+    return called
 
 
 def key_text(interview: Interview) -> str:

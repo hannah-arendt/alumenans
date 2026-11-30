@@ -53,19 +53,22 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
     def wording(span: Span) -> str:
         return " ".join(word.text for word in span_words(transcript, span))
 
-    # What the grouping reads, in the order of the text: the mentions of
-    # the entities there are, and the open findings.
+    # What the grouping reads: the names of the speakers, then, in the
+    # order of the text, the mentions of the entities there are and the
+    # open findings. Each as (its words, its entity, its finding).
     named = [(mention.span, mention.entity, None) for mention in interview.mentions]
     named += [(finding.span, None, finding) for finding in open]
     named.sort(key=lambda item: transcript.positions[item[0][0]])
+    named = [(wording(span), entity, finding) for span, entity, finding in named]
+    named[:0] = [(speaker.name, speaker.entity, None) for speaker in interview.speakers.values()]
     groups = group_mentions(
         [
             {
                 "id": index,
                 "cat": (finding.category if finding else interview.entities[entity].category).split(":")[0],
-                "text": wording(span),
+                "text": text,
             }
-            for index, (span, entity, finding) in enumerate(named)
+            for index, (text, entity, finding) in enumerate(named)
         ],
         lemma=lemma_of,
     )
@@ -89,12 +92,25 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
             (finding.category for finding in findings if ":" in finding.category),
             findings[0].category,
         )
-        label = LABELS.get(category, LABELS["other"])
-        if not label.startswith("["):
-            taken[label] = taken.get(label, 0) + 1
-            label = f"{label} {taken[label]}"
-        result.append(Suggestion(spans, None, category, label))
+        result.append(Suggestion(spans, None, category, _next_pseudonym(category, taken)))
     return result
+
+
+def next_pseudonym(interview: Interview, category: str) -> str:
+    """The pseudonym a new entity of this category would be suggested."""
+
+    return _next_pseudonym(category, _numbers_in_use(interview))
+
+
+def _next_pseudonym(category: str, taken: dict[str, int]) -> str:
+    """The category's label with the number after the highest in `taken`,
+    which is counted up; a label in brackets as it is."""
+
+    label = LABELS.get(category, LABELS["other"])
+    if label.startswith("["):
+        return label
+    taken[label] = taken.get(label, 0) + 1
+    return f"{label} {taken[label]}"
 
 
 def _numbers_in_use(interview: Interview) -> dict[str, int]:

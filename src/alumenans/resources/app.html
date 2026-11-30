@@ -334,6 +334,11 @@ button.primary:hover:not(:disabled){background:#000}
   outline:2px solid var(--org); outline-offset:1px; background:#fff;
 }
 .proof-turn.focused .proof-turn-text{box-shadow:inset 3px 0 var(--org)}
+/* A turn that is shown and not edited: the colour of the page, no frame. */
+.proof-turn.read-only .proof-turn-text{
+  min-height:0; padding:7px 0; background:transparent; border-color:transparent;
+}
+.proof-turn.read-only .proof-speaker{cursor:default; word-break:break-word}
 .proof-flag{padding:1px 0; border-bottom:2px solid}
 .proof-flag[data-kind=term]{background:#35528A1A; border-color:var(--org)}
 .proof-flag[data-kind=guide]{background:#35528A1A; border-color:var(--org)}
@@ -537,16 +542,8 @@ button.primary:hover:not(:disabled){background:#000}
   flex:1; overflow-y:auto; padding:44px 56px 200px;
   display:flex; justify-content:center;
 }
-.sheet-inner{width:100%; max-width:660px}
+.sheet-inner{width:100%; max-width:860px}
 
-.drop{
-  border:1px dashed #bcc0b5; border-radius:3px;
-  padding:64px 40px; text-align:center; color:var(--ink-soft);
-  background:var(--paper-raised);
-}
-.drop h2{font-family:var(--serif); font-weight:400; font-size:23px; margin:0 0 10px; color:var(--ink)}
-.drop p{margin:0 0 22px; font-size:14px; line-height:1.6; max-width:420px; margin-inline:auto}
-.drop.over{border-color:var(--org); background:#eaeef6}
 .scan{display:none}
 .scan.busy, .scan.done{
   display:flex; align-items:center; gap:10px; margin:0 0 26px;
@@ -556,14 +553,7 @@ button.primary:hover:not(:disabled){background:#000}
 .scan.done{background:#E6EDE4; border-left:3px solid #4A6B2A}
 .scan .tick{color:#4A6B2A; font-weight:700}
 .scan-note{color:var(--ink-soft); font-size:12.5px}
-.drop.waiting{opacity:.62}
-.drop.waiting h2{color:var(--ink-soft)}
 
-#text{
-  font-family:var(--serif); font-size:17.5px; line-height:1.78;
-  white-space:pre-wrap; word-wrap:break-word; hyphens:auto;
-}
-#text p{margin:0 0 1.15em}
 
 /* ---------- entity marks ---------- */
 .ent{
@@ -600,7 +590,6 @@ button.primary:hover:not(:disabled){background:#000}
 .ent.weak{background:transparent !important; border-bottom-style:dashed; border-bottom-width:1px}
 .ent.kept{background:transparent !important; border-bottom:1px dotted var(--ink-faint)}
 .ent.active{box-shadow:0 0 0 2px var(--ink)}
-.hidden-cat{background:transparent !important; border-bottom:none !important; cursor:text}
 
 /* ---------- right rail ---------- */
 .rail{
@@ -640,18 +629,13 @@ button.primary:hover:not(:disabled){background:#000}
 .cat-row{
   display:flex; align-items:center; gap:10px; width:100%;
   padding:6px 8px; margin:0 -8px; border:none; background:none;
-  cursor:pointer; text-align:left; border-radius:2px;
+  text-align:left; border-radius:2px;
 }
-.cat-row:hover{background:#e6e8e0}
 .swatch{width:11px; height:11px; border-radius:2px; flex:none}
 .cat-name{flex:1; font-size:13.5px}
 .cat-num{font-family:var(--mono); font-size:12px; color:var(--ink-soft)}
 .cat-num .dim{color:var(--ink-faint)}
-.cat-row.off{opacity:.4}
-.cat-row.off .cat-name{text-decoration:line-through}
 .cat-sep{height:1px; background:var(--rule-soft); margin:12px -8px 10px}
-.weak-row .swatch{border:1px dashed var(--ink-faint); background:transparent !important}
-.weak-note{font-size:11.5px; color:var(--ink-faint); line-height:1.5; margin:8px 0 0}
 .deep{padding:16px 22px; border-bottom:1px solid var(--rule-soft)}
 .setup-row{display:flex; align-items:center; gap:9px; font-size:13.5px}
 .spin{
@@ -748,6 +732,11 @@ kbd{
 .occurrence-text{color:var(--ink-soft)}
 .occurrence-text b{color:var(--ink); font-weight:600}
 .occurrence.off .occurrence-text{opacity:.45; text-decoration:line-through}
+div.occurrence{cursor:default}
+.occurrence-remove{flex:none; padding:0 6px; font-size:13px; line-height:1.4}
+.same-as{font-size:12.5px; color:var(--ink-soft); margin:10px 0 12px; line-height:1.5}
+.same-as button{margin-left:6px; padding:2px 8px; font-size:11.5px}
+.card select{width:100%; margin:2px 0 4px; padding:6px 8px; font-size:12.5px}
 
 .pass-buttons{display:flex; justify-content:flex-end; gap:8px; margin-top:4px}
 /* The window's main action is visible at once: the other buttons in the program
@@ -801,6 +790,11 @@ kbd{
   display:flex; gap:12px; padding:8px 22px; font-family:var(--mono); font-size:11.5px;
   border-bottom:1px solid var(--rule); line-height:1.4;
 }
+button.key-item{
+  width:100%; background:none; border:none; border-bottom:1px solid var(--rule);
+  border-radius:0; color:inherit; text-align:left; cursor:pointer;
+}
+button.key-item:hover, .key-item.active{background:#31352a}
 .key-item .n{color:var(--key-faint); flex:none}
 .key-item .from{flex:1; color:#fff; word-break:break-word}
 .key-item .to{color:var(--key-faint); word-break:break-word}
@@ -1089,7 +1083,6 @@ kbd{
 
 <section class="workspace anonymizer-view" id="anonymizerView" hidden>
   <div class="bar context-bar">
-    <button id="btnOpen" data-i18n="anon.open"></button>
     <button id="btnAdd" disabled data-i18n-title="anon.add_hint" data-i18n="anon.add"></button>
     <button class="proof-undo" id="btnUndoAnon" disabled
             data-i18n-aria-label="common.undo" data-i18n-title="common.undo_shortcut">
@@ -1113,8 +1106,7 @@ kbd{
     <div class="sheet" id="sheet">
       <div class="sheet-inner">
         <div class="scan" id="scan"></div>
-        <div class="drop waiting" id="drop"><div id="dropBody"></div></div>
-        <div id="text"></div>
+        <div class="proof-turns" id="anonTurns"></div>
       </div>
     </div>
 
@@ -1131,7 +1123,8 @@ kbd{
           </form>
         </div>
         <div class="block" id="speakerBlock" hidden>
-          <h3 data-i18n="anon.roles"></h3>
+          <h3 data-i18n="anon.speakers"></h3>
+          <p class="subject-note" data-i18n="anon.speakers_hint"></p>
           <div id="speakerRoles"></div>
         </div>
         <div class="block">
@@ -1152,7 +1145,6 @@ kbd{
         </div>
         <div class="key-foot">
           <button id="btnSaveKey" disabled data-i18n="key.save"></button>
-          <button id="btnReset" disabled data-i18n="anon.reset"></button>
         </div>
       </div>
     </div>
@@ -1190,7 +1182,6 @@ kbd{
   </form>
 </dialog>
 
-<input type="file" id="file" accept=".txt,.md,.json,text/plain" style="display:none">
 <input type="file" id="guideFile" accept=".txt,text/plain" style="display:none">
 <input type="file" id="notesFile" accept=".txt,text/plain" style="display:none">
 
@@ -1228,590 +1219,496 @@ function subjectSourceName(source){
   return key ? tr(key) : source;
 }
 
-const PLACES = {kinds:{}};
-
-/* Which pseudonym numbers are already taken in this text.
-
-   Replacements don't disappear: earlier ones sit right in the text —
-   after a return to proofreading or after the work was restored from
-   the project file. If the count starts over, the second «Персона 1»
-   ("Person 1") will be a different person, and that can't be fixed: by
-   then the real names have been erased.
-
-   The counting key is the same as for the suggestions: the kind of finding,
-   and for places also the kind of place, because «Город 1» ("City 1") and
-   «Страна 1» ("Country 1") are counted separately. */
-function takenNumbers(text){
-  const taken = {};
-  const labels = [];
-  for (const [category, categoryInfo] of Object.entries(CATS)){
-    if (!/^\[/.test(categoryInfo.stub)) labels.push([category, categoryInfo.stub]);
-  }
-  for (const [placeKindKey, label] of Object.entries(PLACES.kinds || {})){
-    labels.push(["place:" + placeKindKey, label]);
-  }
-  for (const [count, label] of labels){
-    /* The pseudonym sits in the text in the right case: «работала с Персоной 5»
-       ("worked with Person 5"). We count by the word stem, otherwise such
-       occurrences won't be found and the number goes to a second person. */
-    const stem = label
-      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      .replace(/[аяоеиуыэюё]$/i, "");
-    const pattern = new RegExp(`(?<![\\w-])${stem}[а-яё]{0,3}\\s+(\\d+)(?![\\w-])`, "gi");
-    let found;
-    while ((found = pattern.exec(text)) !== null){
-      taken[count] = Math.max(taken[count] || 0, Number(found[1]));
-    }
-  }
-  return taken;
-}
-
 const CATS = {
-  person : {get name(){ return tr("cat.person"); }, color:"var(--person)",  stub:"Персона"},
-  org    : {get name(){ return tr("cat.org"); }, color:"var(--org)",     stub:"Организация"},
-  place  : {get name(){ return tr("cat.place"); }, color:"var(--place)",   stub:"Город"},
-  contact: {get name(){ return tr("cat.contact"); }, color:"var(--contact)", stub:"[контакт удалён]"},
-  age    : {get name(){ return tr("cat.age"); }, color:"var(--age)",     stub:"[возраст]"},
-  birth  : {get name(){ return tr("cat.birth"); }, color:"var(--date)",    stub:"[дата рождения]"},
-  other  : {get name(){ return tr("cat.other"); }, color:"var(--other)",   stub:"[скрыто]"}
+  person : {get name(){ return tr("cat.person"); }, color:"var(--person)"},
+  org    : {get name(){ return tr("cat.org"); }, color:"var(--org)"},
+  place  : {get name(){ return tr("cat.place"); }, color:"var(--place)"},
+  contact: {get name(){ return tr("cat.contact"); }, color:"var(--contact)"},
+  age    : {get name(){ return tr("cat.age"); }, color:"var(--age)"},
+  birth  : {get name(){ return tr("cat.birth"); }, color:"var(--date)"},
+  other  : {get name(){ return tr("cat.other"); }, color:"var(--other)"}
 };
-
-/* Words after which quotation marks really do mean an organisation.
-   Without such a left context, «...» is direct speech, irony or a term. */
-const ORG_LEAD =
-  "(?:ООО|ЗАО|ОАО|ПАО|АО|ИП|НКО|АНО|ФГБОУ|ФГБУ|МБОУ|ГБОУ|ГБУ|МУП|ГУП|" +
-  "компани|фирм|заво[дт]|фабрик|банк|магазин|кафе|ресторан|издательств|газет|журнал|" +
-  "телеканал|радиостанци|центр|фонд|агентств|бюро|институт|университет|академи|колледж|" +
-  "техникум|школ|гимнази|лице[йя]|садик|больниц|поликлиник|клиник|санатори|комбинат|" +
-  "холдинг|корпораци|концерн|студи|салон|ателье|аптек|гостиниц|отел|театр|музе|" +
-  "библиотек|ансамбл|организаци|предприяти|учреждени|ассоциаци|профсоюз|" +
-  "проект|платформ|сервис)[а-яё]*";
-
-/* Common nouns that fall under the surname suffixes. */
-const NAME_STOP = new Set(["один","магазин","причин","мужчин","женщин","машин","картин",
-  "величин","господин","середин","половин","витрин","корзин","гостин","долин","равнин",
-  "морщин","единственн","россиян","христиан","апельсин","карантин","бензин","магнитин"]);
-
-/* Start of a sentence: a capital letter there means nothing. */
-function atStart(text, i){
-  const before = i > 80 ? text.slice(i-80, i) : "\n" + text.slice(0, i);
-  return /(?:[.!?…]|\n)\s*[«"(\u2014\u2013-]*\s*$/.test(before);
-}
-
-/* In JavaScript \b is built on \w, i.e. Latin letters only, and doesn't
-   work on Cyrillic. Word boundaries have to be spelled out explicitly. */
-const LB = "(?<![0-9A-Za-zА-Яа-яЁё_])";
-const RB = "(?![0-9A-Za-zА-Яа-яЁё_])";
-const rx = (body, flags) => new RegExp(body, flags || "g");
-
-const CAP = "[А-ЯЁ][а-яё-]+";                       // capitalised word
-const SURN = "(?:ов|ев|ёв|ин|ын|енко|швили|дзе|ян|ук|юк)(?:[ауыме]|ым|ом|ой|ых|их)?";
-const PATR = "(?:ович|евич|ьевич|овна|евна|ьевна|инична)(?:[ауые]|ем|ой|ны)?";
-const GEO_LEAD = "(?:город|улиц|проспект|переулк|переул|набережн|бульвар|шоссе|площад|" +
-  "деревн|сел|посёлк|поселк|микрорайон|район|област|кра[йея]|станиц|хутор)[а-яё]*";
-
-/* Detection rules. Order matters: what's higher wins on overlap.
-   weak:true      — the rule is known to be noisy, shown only on request.
-   weakIf(m,text) — this particular match is considered doubtful. */
-const RULES = [
-  // --- contacts, documents, money ---
-  {cat:"contact", re:/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g},
-  {cat:"contact", re:/https?:\/\/\S+|\b(?:www|вк|vk)\.[a-zа-я0-9./_-]+/gi},
-  {cat:"contact", re:/(?:\+7|\b8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}\b/g},
-  {cat:"contact", re:/@[A-Za-z][A-Za-z0-9_]{3,}/g},
-  {cat:"contact", re:/\b\d{3}-\d{3}-\d{3}[\s-]?\d{2}\b/g},                       // SNILS (Russian social insurance number)
-  {cat:"contact", re:rx(LB + "ИНН[\\s№:]*\\d{10,12}" + RB, "gi")},
-  {cat:"contact", re:rx(LB + "паспорт[а-яё]*[\\s№:]*\\d{2}\\s?\\d{2}\\s?\\d{6}" + RB, "gi")},
-
-  // --- places ---
-  // The generic word stays in the text, only the name is hidden: «на улице N, дом N» ("on N street, building N")
-  {cat:"place", re:rx("(?<=" + GEO_LEAD + "\\s{1,2})" + CAP +
-    "(?:\\s*,?\\s*д(?:ом)?\\.?\\s*\\d+[а-я]?)?(?:\\s*,?\\s*кв\\.?\\s*\\d+)?")},
-  {cat:"place", re:rx("(?<=" + LB + "(?:ул|пр-т|просп|пер|наб|бул|ш|г|гор|д|пос|с)\\.\\s{0,2})" + CAP +
-    "(?:\\s*,?\\s*д(?:ом)?\\.?\\s*\\d+[а-я]?)?(?:\\s*,?\\s*кв\\.?\\s*\\d+)?")},
-
-  // --- date of birth ---
-  // Ordinary years and event dates are left alone: in an interview they are content,
-  // not an identifying feature. We catch only what looks like a birth date.
-  {cat:"birth", re:/\b\d{1,2}[.\/]\d{1,2}[.\/](?:19|20)\d{2}\b/g},
-
-  // --- names ---
-  // A patronymic is an almost certain signal: no other words have such suffixes.
-  {cat:"person", re:rx(LB + CAP + "\\s" + CAP + "\\s" + "[А-ЯЁ][а-яё]+" + SURN + RB)},   // First name Patronymic Surname
-  {cat:"person", re:rx(LB + CAP + "\\s" + "[А-ЯЁ][а-яё]+" + PATR + RB)},                 // First name Patronymic
-  {cat:"person", re:rx(LB + "[А-ЯЁ][а-яё]+" + PATR + RB)},                               // Patronymic
-  // Initials
-  {cat:"person", re:rx(LB + CAP + "\\s?[А-ЯЁ]\\.\\s?[А-ЯЁ]\\.")},
-  {cat:"person", re:rx(LB + "[А-ЯЁ]\\.\\s?[А-ЯЁ]\\.\\s?" + CAP)},
-  // Surname next to another capitalised word — in either order
-  {cat:"person", re:rx(LB + CAP + "\\s[А-ЯЁ][а-яё]{2,}" + SURN + RB)},
-  {cat:"person", re:rx(LB + "[А-ЯЁ][а-яё]{2,}" + SURN + "\\s" + CAP + RB)},
-  // A lone surname. At the start of a sentence a capital letter proves nothing,
-  // and «Магазин» ("Shop"), «Причин» ("of reasons") and other common nouns end up there.
-  // «Соколова» and «Иванову» are inflected forms; the common nouns («Магазин», «Причин») are in the base form.
-  {cat:"person", re:rx(LB + "[А-ЯЁ][а-яё]{2,}" + SURN + RB),
-    weakIf:(m,t) => NAME_STOP.has(m[0].toLowerCase()) ||
-                    (atStart(t, m.index) && !/(?:ов|ев|ёв|ин|ын)(?:а|у|ы|е|ой|ым|ом|ых|их)$/i.test(m[0]))},
-  // -ский/-ская in Russian are first of all adjectives: российский, городской, женская
-  {cat:"person", weak:true, re:rx(LB + "[А-ЯЁ][а-яё]{2,}(?:ский|ская|цкий|цкая|ского|скому|ской)" + RB)},
-
-  // --- organisations ---
-  {cat:"org", re:rx(LB + "(?:ООО|ЗАО|ОАО|ПАО|АО|ИП|НКО|АНО|ФГБОУ|ФГБУ|МБОУ|ГБОУ|ГБУ|МУП|ГУП)\\s*«[^»\\n]{2,60}»")},
-  // Quotation marks count as an organisation only with a suitable word on the left
-  {cat:"org", re:rx("(?<=" + ORG_LEAD + "\\s{1,2})«[^»\\n]{2,60}»", "gi")},
-  {cat:"org", re:rx("(?<=" + ORG_LEAD + "\\s{1,2})[А-ЯЁ][А-Яа-яЁё-]{2,}")}
-];
-
-const state = {
-  raw:"", name:"", ents:[], groups:new Map(), active:null, off:new Set(), scanning:false,
-  speakers:[], speakerRoles:new Map(), autoFocusPending:true, pseudonym:"",
-  /* Turn boundaries inside raw: remembered when the tab was opened. They are
-     used to lay the finished replacements back out into the turns. */
-  turns:[],
-  /* Replacements made before returning to proofreading. By now the text itself
-     is already anonymised and they are no longer among the findings — but they
-     must be in the key, otherwise the "name → pseudonym" mapping is lost. */
-  carried:[]
-};
-
-// A group is doubtful only if all of its occurrences are doubtful.
-const isWeak = g => g.members.every(i => state.ents[i].weak);
-const visible = g => !state.off.has(g.cat);
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const escAttr = s => esc(s).replace(/"/g, "&quot;");
 
-/* ---------- parsing ---------- */
+/* ---------- anonymization ---------- */
 
-/* Markup from the model (a .разметка.json file) arrives together with the text and
-   is merged into the common list on a par with the rules. Its priority is below the
-   patronymic but above lone suffixes: the model sees context, which rules can't. */
-const MODEL_PRIO = 3.5;
+/* The tab shows the open interview. What was found in it, what the person
+   decided and what is suggested come from the application with every
+   reply; the page draws them and sends back what the person does. */
 
-function detect(text, modelSpans){
-  const found = [];
-  RULES.forEach((rule, prio) => {
-    rule.re.lastIndex = 0;
-    let m;
-    while ((m = rule.re.exec(text)) !== null){
-      if (!m[0].trim()) { rule.re.lastIndex++; continue; }
-      const weak = !!rule.weak || (rule.weakIf ? rule.weakIf(m, text) : false);
-      found.push({start:m.index, end:m.index+m[0].length, text:m[0], cat:rule.cat, prio, weak});
-    }
+const ANON = {
+  view:null,           // what the application last sent; null until this text was searched
+  scanning:false,
+  error:"",
+  selected:null,       // {open:"first-last"} for a suggestion, {entity:id} for an entity
+  unticked:new Set(),  // places of the selected suggestion that are left out
+  category:"",         // a category chosen on a suggestion's card
+  asNew:false,         // "this is not the entity that was suggested"
+  focusCard:false,     // the card was just opened: put the caret into it
+};
+
+/* The categories a person can choose, with the name of each. */
+const CATEGORY_NAMES = {
+  "person":"hand.person", "org":"hand.org", "place:country":"hand.country",
+  "place:region":"hand.region", "place:city":"hand.city", "place:district":"hand.district",
+  "place:address":"hand.address", "contact":"hand.contact", "age":"cat.age",
+  "birth":"cat.birth", "other":"cat.other"
+};
+const categoryName = category => tr(CATEGORY_NAMES[category] || "cat.place");
+const baseCategory = category => {
+  const base = String(category || "").split(":")[0];
+  return CATS[base] ? base : "other";
+};
+const spanKey = span => span[0] + "-" + span[1];
+const withoutEdges = text => text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+
+/* Where each word is: its turn and its place in the turn. */
+function wordPlaces(){
+  const places = new Map();
+  PROOF.turns.forEach((turn, turnIndex) => {
+    turn.words.forEach((word, wordIndex) => places.set(word.id, [turnIndex, wordIndex]));
   });
-
-  for (const s of (modelSpans || [])){
-    const frag = text.slice(s.start, s.stop);
-    if (!frag || !frag.trim() || !CATS[s.cat]) continue;
-    found.push({start:s.start, end:s.stop, text:frag, cat:s.cat,
-                prio:MODEL_PRIO, weak:s.conf === "weak", gram:s.gram});
-  }
-  // Resolve overlaps: longer is more important; at equal length the higher rule wins.
-  // A confident match always beats a doubtful one, then length, then rule order.
-  found.sort((a,b) => (a.weak-b.weak) || (b.end-b.start)-(a.end-a.start) || a.prio-b.prio);
-  const taken = [], out = [];
-  for (const f of found){
-    if (taken.some(t => f.start < t.end && f.end > t.start)) continue;
-    taken.push(f); out.push(f);
-  }
-  out.sort((a,b) => a.start-b.start);
-  out.forEach((e,i) => { e.id = i; e.status = "pending"; });
-  return out;
+  return places;
 }
 
-// Crude normalisation of word forms so that «Марии» and «Марию» land in one group.
-const ENDINGS = /(ами|ями|ого|его|ому|ему|ыми|ими|ах|ях|ам|ям|ов|ев|ей|ой|ый|ий|ая|яя|ое|ее|ые|ие|ом|ем|у|ю|а|я|ы|и|е|о|ь)$/;
-function stemWord(w){
-  const low = w.toLowerCase().replace(/ё/g,"е");
-  return low.length > 4 ? low.replace(ENDINGS,"") : low;
-}
-function groupKey(e){
-  return e.cat + "|" + e.text.split(/\s+/).map(stemWord).join(" ");
+/* A run of words, with the six words on either side of it. */
+function inContext(places, span){
+  const first = places.get(span[0]);
+  const last = places.get(span[1]);
+  if (!first || !last || first[0] !== last[0]) return {before:"", text:"", after:""};
+  const words = PROOF.turns[first[0]].words.map(word => word.text);
+  return {
+    before:words.slice(Math.max(0, first[1] - 6), first[1]).join(" "),
+    text:words.slice(first[1], last[1] + 1).join(" "),
+    after:words.slice(last[1] + 1, last[1] + 7).join(" ")
+  };
 }
 
-/* Entities come from the program: it knows cases and pronunciation and so
-   sees that «Ирина Михайлова», «Михайлова» and «Ирина» are one person. Without
-   this, one person turned into five «Персон» ("Persons"), and after anonymisation
-   the transcript was unreadable. Our own crude grouping remains as a
-   fallback: the html is also opened on its own, without the program. */
-function buildGroups(entities){
-  state.groups.clear();
-  const byMention = new Map();
-  for (const entity of (entities || [])){
-    for (const place of (entity.mentions || [])) byMention.set(place, entity);
+function selectedSuggestion(){
+  const view = ANON.view;
+  if (!view || !ANON.selected || !ANON.selected.open) return null;
+  return view.suggestions.find(
+    suggestion => suggestion.spans.some(span => spanKey(span) === ANON.selected.open)
+  ) || null;
+}
+
+function selectedEntity(){
+  const view = ANON.view;
+  if (!view || !ANON.selected || ANON.selected.entity == null) return null;
+  return view.entities.find(entity => entity.id === ANON.selected.entity) || null;
+}
+
+function selectInAnon(selection){
+  ANON.selected = selection;
+  ANON.unticked.clear();
+  ANON.category = "";
+  ANON.asNew = false;
+  ANON.focusCard = true;
+  renderAnon();
+}
+
+/* The next suggestion to decide: the one that now stands where the last
+   one stood, or the first. */
+function selectNextOpen(from){
+  const suggestions = ANON.view ? ANON.view.suggestions : [];
+  const next = suggestions[from] || suggestions[0];
+  selectInAnon(next ? {open:spanKey(next.spans[0])} : null);
+  if (next){
+    const mark = document.querySelector(`#anonTurns [data-open="${spanKey(next.spans[0])}"]`);
+    if (mark) mark.scrollIntoView({block:"center", behavior:"smooth"});
   }
-  PLACES.kinds = (PLACES.kinds && Object.keys(PLACES.kinds).length)
-    ? PLACES.kinds : {place:"Место"};
-  const placeKindsByKey = new Map();
-  for (const entity of (entities || [])){
-    if (entity.place_kind) placeKindsByKey.set(entity.cat + "|" + entity.key, entity.place_kind);
+}
+
+/* ---------- drawing ---------- */
+
+/* A turn's words with what is known about them: a masked mention shows
+   its pseudonym, a mention left visible and an open finding show the words. */
+function anonTurnHtml(turn, marks, active){
+  let html = "";
+  for (let index = 0; index < turn.words.length;){
+    const mark = marks.get(turn.words[index].id);
+    let end = index + 1;
+    while (mark && end < turn.words.length && marks.get(turn.words[end].id) === mark) end++;
+    const words = turn.words.slice(index, end);
+    const plain = words.map(
+      word => `<span class="aw" data-w="${word.id}">${esc(word.text)}</span>`
+    ).join(" ");
+    if (index) html += " ";
+    if (!mark){
+      html += plain;
+    } else if (mark.mention){
+      const mention = mark.mention;
+      const classes = ["ent", mention.shown ? "done" : "kept"];
+      if (active.entity === mention.entity) classes.push("active");
+      html += `<span class="${classes.join(" ")}" data-cat="${baseCategory(mark.category)}"` +
+        ` data-entity="${mention.entity}" data-first="${words[0].id}"` +
+        ` data-last="${words[words.length - 1].id}" tabindex="0">` +
+        `${mention.shown ? esc(mention.shown) : plain}</span>`;
+    } else {
+      const key = spanKey(mark.open.span);
+      const classes = ["ent"];
+      if (mark.open.score < 1) classes.push("weak");
+      if (active.open.has(key)) classes.push("active");
+      html += `<span class="${classes.join(" ")}" data-cat="${baseCategory(mark.category)}"` +
+        ` data-open="${key}" tabindex="0">${plain}</span>`;
+    }
+    index = end;
   }
-  const publicIds = new Set();
-  for (const entity of (entities || [])){
-    if (entity.public) publicIds.add(entity.cat + "|" + entity.key);
+  return html;
+}
+
+function renderAnonText(){
+  const box = $("anonTurns");
+  if (!PROOF.turns.length){
+    box.innerHTML = `<div class="empty">${tr("anon.open_hint")}</div>`;
+    return;
   }
-  for (const e of state.ents){
-    const entity = byMention.get(`${e.start}:${e.end}`);
-    const k = entity ? entity.cat + "|" + entity.key : groupKey(e);
-    if (!state.groups.has(k)) state.groups.set(k,
-      {key:k, cat:e.cat, members:[], pseudonym:null, status:"pending", skip:new Set()});
-    const g = state.groups.get(k);
-    g.members.push(e.id);
-    e.group = k;
-  }
-  for (const g of state.groups.values()){
-    g.weak = isWeak(g);
-    /* A public name from the dictionary stays as it is by default: Greenpeace
-       and «Нужна помощь» ("Help Needed") give nobody away, and a transcript
-       without them is unreadable. A person may decide otherwise — the «Заменить»
-       ("Replace") button is right there — but by default we leave such names alone. */
-    if (publicIds.has(g.key) && g.status === "pending"){
-      g.status = "kept";
-      g.public = true;
+  const view = ANON.view;
+  const places = wordPlaces();
+  const marks = new Map();   // word id -> the finding or mention it is part of
+  const mark = (span, what) => {
+    const first = places.get(span[0]);
+    const last = places.get(span[1]);
+    if (!first || !last || first[0] !== last[0]) return;
+    for (const word of PROOF.turns[first[0]].words.slice(first[1], last[1] + 1)){
+      marks.set(word.id, what);
+    }
+  };
+  if (view){
+    const categories = new Map(view.entities.map(entity => [entity.id, entity.category]));
+    for (const finding of view.open) mark(finding.span, {open:finding, category:finding.category});
+    for (const mention of view.mentions){
+      mark(mention.span, {mention, category:categories.get(mention.entity)});
     }
   }
-  /* The respondent named themselves — and what to call them was decided long
-     before transcription: the pseudonym is in the file name. «Персона 1»
-     ("Person 1") in its place would mean that in the anonymised text the person
-     is called something other than the file they live in. */
-  const selfIds = new Set();
-  for (const entity of (entities || [])){
-    if (entity.self) selfIds.add(entity.cat + "|" + entity.key);
-  }
-  for (const g of state.groups.values()){
-    g.self = selfIds.has(g.key);
-    const ownKind = g.members.map(i => state.ents[i].placeKind).find(Boolean);
-    g.placeKind = ownKind || placeKindsByKey.get(g.key) || "";
-  }
-
-  /* Auto-numbering of suggestions: Персона 1, Персона 2 … ("Person 1, Person 2 …")
-
-     The count starts not from one but from the largest number already
-     in the text. Replacements made earlier — before returning to proofreading or
-     before the window was closed — are still in the text, and the second «Персона
-     1» ("Person 1") would turn out to be a different person. */
-  const seen = takenNumbers(state.raw);
-  for (const g of state.groups.values()){
-    /* Not all places are alike: a country, region, city and street are hidden
-       differently, and «Город 1» ("City 1") in place of Georgia makes the text
-       unreadable. Each kind also has its own numbering. */
-    const stub = g.placeKind ? (PLACES.kinds[g.placeKind] || "Место") : CATS[g.cat].stub;
-    if (/^\[/.test(stub)) { g.suggest = stub; continue; }
-    if (g.self && state.pseudonym){ g.suggest = state.pseudonym; continue; }
-    const count = g.placeKind ? g.cat + ":" + g.placeKind : g.cat;
-    seen[count] = (seen[count]||0) + 1;
-    g.suggest = stub + " " + seen[count];
-  }
-}
-
-/* ---------- rendering ---------- */
-
-function roleFor(number){
-  const value = (state.speakerRoles.get(String(number)) || "").trim();
-  return value || `Спикер ${number}`;
-}
-
-/* Speaker labels are filled in automatically: the respondent gets the pseudonym
-   from the file name, the other participant gets «Интервьюер» ("Interviewer").
-
-   This isn't for looks. MAXQDA and ATLAS.ti, when importing a transcript,
-   create a code for each speaker — by the name before the colon. If
-   it says «Спикер 1» ("Speaker 1"), then twenty interviews yield one code for
-   twenty different people, and there is nothing to tell them apart by later.
-
-   A label is filled in only where the person hasn't written their own: their
-   label always beats our guess. The guess works with two voices; with
-   three or more participants, which one is the respondent has no answer. */
-function nameSpeakers(respondent){
-  const labelSpeaker = (number, label) => {
-    if (!label) return;
-    if ((state.speakerRoles.get(String(number)) || "").trim()) return;
-    state.speakerRoles.set(String(number), label);
+  const suggestion = selectedSuggestion();
+  const active = {
+    entity:ANON.selected && ANON.selected.entity != null ? ANON.selected.entity : null,
+    open:new Set(suggestion ? suggestion.spans.map(spanKey) : [])
   };
-  if (state.speakers.length === 1){
-    labelSpeaker(state.speakers[0], state.pseudonym);
-    return;
-  }
-  if (state.speakers.length !== 2) return;
-  const respondentNumber = Number(respondent);
-  if (!state.speakers.includes(respondentNumber)) return;
-  labelSpeaker(respondentNumber, state.pseudonym);
-  labelSpeaker(state.speakers.find(number => number !== respondentNumber), "Интервьюер");
+  box.innerHTML = PROOF.turns.map((turn, index) => turnArticle(turn, index, {
+    label:PROOF.labels.get(turn.speaker) || tr("speaker.n", {n: turn.speaker}),
+    html:anonTurnHtml(turn, marks, active)
+  })).join("");
 }
 
-function renderPlain(text, absoluteStart){
-  return esc(text.replace(/Спикер\s+(\d+)(?=:)/g, (whole, number, offset) => {
-    const absolute = absoluteStart + offset;
-    if (absolute > 0 && state.raw[absolute - 1] !== "\n") return whole;
-    return roleFor(number);
-  }));
-}
-
-function applySpeakerRoles(text){
-  return text.replace(/(^|\n)Спикер\s+(\d+)(?=:)/g,
-    (_whole, lineStart, number) => lineStart + roleFor(number));
-}
-
-function renderText(){
-  const t = state.raw;
-  let html = "", pos = 0;
-  for (const e of state.ents){
-    html += renderPlain(t.slice(pos, e.start), pos);
-    const g = state.groups.get(e.group);
-    const cls = ["ent"];
-    if (g.status === "replaced") cls.push("done");
-    if (g.status === "kept") cls.push("kept");
-      if (!visible(g) && g.status !== "replaced") cls.push("hidden-cat");
-    if (state.active === e.group) cls.push("active");
-    const shown = isReplaced(g, e) ? inflect(g.pseudonym, e) : e.text;
-    html += `<span class="${cls.join(" ")}" data-cat="${e.cat}" data-id="${e.id}" tabindex="0">${esc(shown)}</span>`;
-    pos = e.end;
-  }
-  html += renderPlain(t.slice(pos), pos);
-  $("text").innerHTML = html.split(/\n{2,}/).map(p => "<p>"+p+"</p>").join("");
-}
-
-function renderCats(){
+function renderAnonCats(){
   const counts = {};
-  for (const g of state.groups.values()) counts[g.cat] = (counts[g.cat]||0) + g.members.length;
-  $("cats").innerHTML = Object.entries(CATS).map(([k,c]) =>
-    `<button class="cat-row ${state.off.has(k)?"off":""}" data-cat="${k}">
-       <span class="swatch" style="background:${c.color}"></span>
-       <span class="cat-name">${c.name}</span>
-       <span class="cat-num">${counts[k]||0}</span>
-     </button>`).join("");
+  const view = ANON.view;
+  if (view){
+    const categories = new Map(view.entities.map(entity => [entity.id, entity.category]));
+    const count = category => {
+      const base = baseCategory(category);
+      counts[base] = (counts[base] || 0) + 1;
+    };
+    view.open.forEach(finding => count(finding.category));
+    view.mentions.forEach(mention => count(categories.get(mention.entity)));
+  }
+  $("cats").innerHTML = Object.entries(CATS).map(([key, category]) =>
+    `<div class="cat-row">
+       <span class="swatch" style="background:${category.color}"></span>
+       <span class="cat-name">${category.name}</span>
+       <span class="cat-num">${counts[key] || 0}</span>
+     </div>`).join("");
 }
 
-function renderEditor(){
+function categoryButtons(chosen){
+  return `<div class="recat">${Object.keys(CATEGORY_NAMES).map(category =>
+    `<button data-recat="${category}" class="${category === chosen ? "on" : ""}">${
+      categoryName(category)}</button>`).join("")}</div>`;
+}
+
+function renderAnonCard(){
   const box = $("editor");
-  if (!state.active || !state.groups.has(state.active)){
-    const pending = [...state.groups.values()].filter(g => visible(g) && g.status === "pending").length;
-    box.innerHTML = state.ents.length
-      ? `<div class="empty">${pending ? tr("anon.click_hint") : tr("anon.all_done")}</div>`
-      : `<div class="empty">${tr("anon.open_hint")}</div>`;
+  const view = ANON.view;
+  const suggestion = selectedSuggestion();
+  const entity = selectedEntity();
+  if (!suggestion && !entity){
+    const hint = !PROOF.turns.length ? "anon.open_hint"
+      : view && !view.suggestions.length ? "anon.all_done" : "anon.click_hint";
+    box.innerHTML = `<div class="empty">${tr(hint)}</div>`;
     return;
   }
-  const g = state.groups.get(state.active);
-  const forms = [...new Set(g.members.map(i => state.ents[i].text))];
+  if (suggestion) renderSuggestionCard(box, view, suggestion);
+  else renderEntityCard(box, view, entity);
+  ANON.focusCard = false;
+}
+
+/* A suggestion: open findings that seem to name one thing. The person
+   says what it is. Each place has a tick, for namesakes: an unticked
+   place is left out of the decision and stays open. */
+function renderSuggestionCard(box, view, suggestion){
+  const places = wordPlaces();
+  const target = ANON.asNew ? null
+    : view.entities.find(entity => entity.id === suggestion.entity) || null;
+  const category = ANON.category || suggestion.category;
+  const pseudonym = !ANON.category && suggestion.entity === null
+    ? suggestion.pseudonym : view.pseudonyms[category] || "";
+  const forms = [...new Set(
+    suggestion.spans.map(span => withoutEdges(inContext(places, span).text))
+  )];
+  const rows = suggestion.spans.length < 2 ? "" : suggestion.spans.map(span => {
+    const place = inContext(places, span);
+    const off = ANON.unticked.has(spanKey(span));
+    return `<label class="occurrence${off ? " off" : ""}">
+      <input type="checkbox" data-place="${spanKey(span)}" ${off ? "" : "checked"}>
+      <span class="occurrence-text">…${esc(place.before)} <b>${esc(place.text)}</b> ${esc(place.after)}…</span>
+    </label>`;
+  }).join("");
+  const ticked = () => suggestion.spans.filter(span => !ANON.unticked.has(spanKey(span)));
   box.innerHTML = `
     <div class="card">
       <p class="orig">${esc(forms[0])}</p>
-      <p class="meta">${CATS[g.cat].name} · ${tr("anon.occurrences", {n: g.members.length})}</p>
+      <p class="meta">${categoryName(target ? target.category : category)} · ${
+        tr("anon.occurrences", {n: suggestion.spans.length})}</p>
       ${forms.length > 1 ? `<div class="forms">${forms.map(esc).join(" · ")}</div>` : ""}
-      ${occurrenceList(g)}
-      <div class="recat">${Object.entries(CATS).map(([k,c]) =>
-        `<button data-recat="${k}" class="${k===g.cat?"on":""}" title="${c.name}">${c.name}</button>`).join("")}</div>
-      <input type="text" id="pseudo" value="${escAttr(g.pseudonym || g.suggest)}" spellcheck="false">
+      ${rows ? `<div class="occurrences">
+        <div class="occurrences-head">${tr("anon.where_replace",
+          {n: ticked().length, total: suggestion.spans.length})}</div>${rows}</div>` : ""}
+      ${target ? `<p class="same-as">${tr("anon.same_entity", {
+          name: esc(target.wordings[0] || ""),
+          pseudonym: esc(target.pseudonym || tr("anon.visible"))})}
+        <button id="doOther">${tr("anon.other_entity")}</button></p>`
+        : categoryButtons(category) +
+          `<input type="text" id="pseudo" value="${escAttr(pseudonym)}" spellcheck="false">`}
       <div class="card-actions">
-        <button class="primary" id="doReplace">${tr("anon.replace_all")}</button>
-        <button id="doKeep">${tr("anon.keep")}</button>
+        <button class="primary" id="doReplace">${
+          tr(target ? "anon.accept_same" : "anon.replace_all")}</button>
+        ${target ? "" : `<button id="doKeep">${tr("anon.leave_visible")}</button>`}
         <button id="doSkip">${tr("anon.not_pd")}</button>
       </div>
-      <p class="hint">${tr("anon.keys_hint")}</p>
+      <p class="hint">${tr(target ? "anon.keys_hint_same" : "anon.keys_hint")}</p>
     </div>`;
 
   const input = $("pseudo");
-  input.focus(); input.select();
-  input.addEventListener("keydown", ev => {
-    if (ev.key === "Enter"){ ev.preventDefault(); apply("replaced", input.value.trim()); }
-    if (ev.key === "Escape"){ ev.preventDefault(); apply("kept"); }
-    if (ev.key === "Tab"){ ev.preventDefault(); nextPending(); }
-  });
-  box.querySelectorAll("[data-recat]").forEach(b => b.onclick = () => recategorise(b.dataset.recat));
-  box.querySelectorAll("[data-occurrence]").forEach(checkbox => {
-    checkbox.onchange = () => {
-      const occurrence = Number(checkbox.dataset.occurrence);
-      anonRemember();
-      if (!g.skip) g.skip = new Set();
-      if (checkbox.checked) g.skip.delete(occurrence); else g.skip.add(occurrence);
-      renderAll();
+  const accept = masked => anonAct(revision => appCall(
+    "interview_accept", revision, ticked(), target ? target.id : null, category,
+    masked && input ? input.value.trim() : null));
+  const dismiss = () => anonAct(
+    revision => appCall("interview_dismiss", revision, ticked(), "personal_data"));
+  $("doReplace").onclick = () => accept(true);
+  $("doSkip").onclick = dismiss;
+  if (target){
+    $("doOther").onclick = () => { ANON.asNew = true; ANON.focusCard = true; renderAnonCard(); };
+  } else {
+    $("doKeep").onclick = () => accept(false);
+  }
+  box.querySelector(".card").onkeydown = event => {
+    const onDefault = event.target === input || event.target.id === "doReplace";
+    if (event.key === "Enter" && onDefault){ event.preventDefault(); accept(true); }
+    if (event.key === "Escape" && !target){ event.preventDefault(); accept(false); }
+    if (event.key === "Tab"){
+      event.preventDefault();
+      selectNextOpen(view.suggestions.indexOf(suggestion) + 1);
+    }
+  };
+  box.querySelectorAll("[data-recat]").forEach(button => {
+    button.onclick = () => {
+      ANON.category = button.dataset.recat;
+      ANON.focusCard = true;
+      renderAnonCard();
     };
   });
-  $("doReplace").onclick = () => apply("replaced", input.value.trim());
-  $("doKeep").onclick    = () => apply("kept");
-  $("doSkip").onclick    = () => apply("kept");
-}
-
-/* List of occurrences with checkboxes.
-
-   One name is not always one person. Interviews have namesakes, and
-   then «Наталья» (Natalya) in one place is the respondent and in another the
-   neighbour. Not all occurrences need replacing, only the chosen ones.
-
-   Each is shown with its context: without it, telling one «Наталья»
-   from another is impossible. The list appears only when there is more than
-   one occurrence — with a single one there is nothing to choose from. */
-function occurrenceList(g){
-  if (g.members.length < 2) return "";
-  const rows = g.members.map(i => {
-    const e = state.ents[i];
-    const before = state.raw.slice(Math.max(0, e.start - 42), e.start);
-    const after = state.raw.slice(e.end, e.end + 42);
-    const unchecked = g.skip && g.skip.has(i);
-    return `<label class="occurrence${unchecked ? " off" : ""}">
-      <input type="checkbox" data-occurrence="${i}" ${unchecked ? "" : "checked"}>
-      <span class="occurrence-text">…${esc(before.replace(/\s+/g, " "))}<b>${esc(e.text)}</b>${esc(after.replace(/\s+/g, " "))}…</span>
-    </label>`;
-  }).join("");
-  const selectedCount = g.members.filter(i => !(g.skip && g.skip.has(i))).length;
-  return `<div class="occurrences">
-    <div class="occurrences-head">${tr("anon.where_replace", {n: selectedCount, total: g.members.length})}</div>
-    ${rows}
-  </div>`;
-}
-
-/* Whether this particular occurrence is replaced.
-
-   The decision is made for the group as a whole: «Наталья» everywhere becomes
-   «Персона 1» ("Person 1"). But interviews have namesakes, and then some
-   occurrences must be left as they are — it's another person with the same name.
-   The person unticks such occurrences, and they go into g.skip. */
-function isReplaced(g, e){
-  return !!g && g.status === "replaced" && !(g.skip && g.skip.has(e.id));
-}
-
-/* Which occurrences of the group are actually replaced. The key is built from them:
-   what was unticked stayed unchanged in the text and has no place in the key. */
-function replacedForms(g){
-  return [...new Set(
-    g.members.filter(i => !(g.skip && g.skip.has(i))).map(i => state.ents[i].text)
-  )];
-}
-
-function renderKey(){
-  /* Replacements carried over into proofreading stay in the key: they are no
-     longer in the text, but the person must see that they were made and be able
-     to save the whole key. */
-  const done = state.carried.map(item => ({pseudonym:item.pseudonym, forms:item.forms}));
-  for (const g of state.groups.values()){
-    if (g.status !== "replaced") continue;
-    const forms = replacedForms(g);
-    if (!forms.length) continue;          // all occurrences unticked
-    const previous = done.find(item => item.pseudonym === g.pseudonym);
-    if (previous) previous.forms = [...new Set([...previous.forms, ...forms])];
-    else done.push({pseudonym:g.pseudonym, forms});
+  box.querySelectorAll("[data-place]").forEach(checkbox => {
+    checkbox.onchange = () => {
+      if (checkbox.checked) ANON.unticked.delete(checkbox.dataset.place);
+      else ANON.unticked.add(checkbox.dataset.place);
+      renderAnonCard();
+    };
+  });
+  if (ANON.focusCard){
+    if (input){ input.focus(); input.select(); }
+    else $("doReplace").focus();
   }
-  $("keyList").innerHTML = done.length
-    ? done.map((item,i) => `<div class="key-item">
-          <span class="n">${String(i+1).padStart(2,"0")}</span>
-          <span class="from">${esc(item.forms.join(", "))}</span>
-          <span class="to">→ ${esc(item.pseudonym)}</span>
-        </div>`).join("")
-    : `<div class="key-empty">${tr("key.empty")}</div>`;
-  $("btnSaveKey").disabled = !done.length;
 }
 
-function renderSpeakers(){
-  $("speakerBlock").hidden = !state.speakers.length;
-  $("speakerRoles").innerHTML = state.speakers.map(number => `
+/* An entity: a person, an organization or a place that is mentioned in
+   the text or is one of the speakers. Its category and pseudonym can be
+   changed, a place can be taken away from it, and it can be said to be
+   the same as another entity. */
+function renderEntityCard(box, view, entity){
+  const places = wordPlaces();
+  const mentions = view.mentions.filter(mention => mention.entity === entity.id);
+  const others = view.entities.filter(other => other.id !== entity.id);
+  box.innerHTML = `
+    <div class="card">
+      <p class="orig">${esc(entity.wordings[0] || "")}</p>
+      <p class="meta">${categoryName(entity.category)} · ${
+        tr("anon.occurrences", {n: entity.mentions})}</p>
+      ${entity.wordings.length > 1
+        ? `<div class="forms">${entity.wordings.map(esc).join(" · ")}</div>` : ""}
+      ${mentions.length ? `<div class="occurrences">${mentions.map(mention => {
+          const place = inContext(places, mention.span);
+          return `<div class="occurrence">
+            <button class="occurrence-remove" data-remove="${spanKey(mention.span)}"
+                    title="${escAttr(tr("anon.remove_mention"))}">×</button>
+            <span class="occurrence-text">…${esc(place.before)} <b>${esc(place.text)}</b> ${esc(place.after)}…</span>
+          </div>`;
+        }).join("")}</div>` : ""}
+      ${categoryButtons(entity.category)}
+      <input type="text" id="pseudo" value="${escAttr(entity.pseudonym || "")}"
+             placeholder="${escAttr(tr("anon.visible_hint"))}" spellcheck="false">
+      ${others.length ? `<select id="sameAs">
+          <option value="">${tr("anon.same_as")}</option>
+          ${others.map(other => `<option value="${other.id}">${esc(other.wordings[0] || "")} → ${
+            esc(other.pseudonym || tr("anon.visible"))}</option>`).join("")}
+        </select>` : ""}
+    </div>`;
+
+  const input = $("pseudo");
+  input.onchange = () => {
+    if (input.value.trim() === (entity.pseudonym || "")) return;
+    void anonAct(revision => appCall(
+      "interview_set_pseudonym", revision, entity.id, input.value.trim()));
+  };
+  box.querySelectorAll("[data-recat]").forEach(button => {
+    button.onclick = () => anonAct(revision => appCall(
+      "interview_set_category", revision, entity.id, button.dataset.recat));
+  });
+  box.querySelectorAll("[data-remove]").forEach(button => {
+    button.onclick = () => anonAct(revision => appCall(
+      "interview_remove_mention", revision, button.dataset.remove.split("-").map(Number)));
+  });
+  if ($("sameAs")){
+    $("sameAs").onchange = async () => {
+      const into = Number($("sameAs").value);
+      if (!into) return;
+      const reply = await anonAct(
+        revision => appCall("interview_join_entities", revision, entity.id, into));
+      if (reply.ok) selectInAnon({entity:into});
+    };
+  }
+  if (ANON.focusCard){ input.focus(); input.select(); }
+}
+
+/* The registry: everyone and everything that the interview names, with
+   the pseudonym or the word that it is left visible. */
+function renderRegistry(){
+  const entities = ANON.view ? ANON.view.entities : [];
+  const chosen = ANON.selected ? ANON.selected.entity : null;
+  $("keyList").innerHTML = entities.length
+    ? entities.map((entity, index) =>
+        `<button class="key-item${entity.id === chosen ? " active" : ""}" data-entity="${entity.id}">
+          <span class="n">${String(index + 1).padStart(2, "0")}</span>
+          <span class="from">${esc(entity.wordings.join(", "))}</span>
+          <span class="to">${entity.pseudonym ? "→ " + esc(entity.pseudonym) : tr("anon.visible")}</span>
+        </button>`).join("")
+    : `<div class="key-empty">${tr("key.empty")}</div>`;
+  $("btnSaveKey").disabled = !entities.some(entity => entity.pseudonym);
+}
+
+/* The speakers' real names. A name is an entity like any other: what
+   stands in front of the speaker's turns is its pseudonym. */
+function renderAnonSpeakers(){
+  const speakers = [...new Set(PROOF.turns.map(turn => turn.speaker))].sort((a, b) => a - b);
+  $("speakerBlock").hidden = !speakers.length;
+  const names = new Map((ANON.view ? ANON.view.speakers : []).map(item => [item.speaker, item.name]));
+  $("speakerRoles").innerHTML = speakers.map(number => `
     <label class="speaker-row">
       <span class="speaker-label">${tr("speaker.n", {n: number})}</span>
-      <input type="text" data-speaker="${number}" value="${escAttr(state.speakerRoles.get(String(number)) || "")}"
-             placeholder="${escAttr(tr("anon.role_placeholder"))}"
-             autocomplete="off" spellcheck="false">
+      <input type="text" data-speaker="${number}" value="${escAttr(names.get(number) || "")}"
+             autocomplete="off" spellcheck="false" ${ANON.view ? "" : "disabled"}>
     </label>`).join("");
-  $("speakerRoles").querySelectorAll("[data-speaker]").forEach(input => {
-    input.addEventListener("input", () => {
-      const value = input.value.trim();
-      if (value) state.speakerRoles.set(input.dataset.speaker, value);
-      else state.speakerRoles.delete(input.dataset.speaker);
-      renderText();
-      renderProgress();
-    });
-  });
 }
 
-/* The anonymized text is the only text that leaves the program, so it can't
-   be saved while any finding is undecided: buildClean() keeps an undecided
-   finding as the original words, and the file would carry a real name under
-   an "anonymized" label. Every pending finding counts, even in a category
-   hidden from view: hiding it doesn't take the name out of the text. */
-function renderSaveClean(){
-  const button = $("btnSaveTxt");
-  const left = pendingEntities();
-  button.disabled = left > 0 || (!state.ents.length && !state.speakerRoles.size);
-  button.title = left > 0 ? tr("anon.save_pending", {n: left}) : "";
-}
-
-function renderProgress(){
-  const shown = [...state.groups.values()].filter(visible);
-  const total = shown.length;
-  const left = shown.filter(g => g.status === "pending").length;
-  $("progress").textContent = total ? tr("anon.progress", {n: total-left, total}) : "";
-  renderSaveClean();
-  $("btnSendToTeam").disabled = !PROJECT.ready || !state.raw;
+/* The anonymized text is the only text that leaves the program, so it
+   cannot be saved while a finding is undecided. The application checks
+   that too; here the button says why. */
+function renderAnonProgress(){
+  const view = ANON.view;
+  const done = view ? view.entities.length : 0;
+  const left = view ? view.suggestions.length : 0;
+  $("progress").textContent = done + left
+    ? tr("anon.progress", {n: done, total: done + left}) : "";
+  const save = $("btnSaveTxt");
+  save.disabled = !view || ANON.scanning || view.open.length > 0;
+  save.title = view && view.open.length ? tr("anon.save_pending", {n: view.open.length}) : "";
+  $("btnSendToTeam").disabled = !PROJECT.ready || !view;
   $("btnSendToTeam").hidden = !STUDY.team;
-  $("btnReset").disabled = !state.raw;
+  $("btnAdd").disabled = !anonSelection();
+  $("btnUndoAnon").disabled = !PROOF.canUndo;
 }
 
-function renderAll(){
-  renderText(); renderCats(); renderEditor(); renderKey(); renderSpeakers();
-  renderProgress(); renderScan();
-  $("btnUndoAnon").disabled = !ANON_HISTORY.past.length;
+/* While the search is running, this must be visible: otherwise a person
+   will think everything was found. */
+function renderScan(){
+  const bar = $("scan");
+  if (!PROOF.turns.length){ bar.className = "scan"; bar.innerHTML = ""; return; }
+  if (ANON.error){
+    bar.className = "scan busy";
+    bar.innerHTML = `<b>${esc(ANON.error)}</b>`;
+  } else if (SETUP.stage !== "done" && SETUP.stage !== "failed"){
+    bar.className = "scan busy";
+    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.preparing")}</b>
+      <span class="scan-note">${tr("scan.preparing_note")}</span>`;
+  } else if (ANON.scanning || !ANON.view){
+    bar.className = "scan busy";
+    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.running")}</b>
+      <span class="scan-note">${tr("scan.running_note")}</span>`;
+  } else {
+    bar.className = "scan done";
+    bar.innerHTML = `<span class="tick">✓</span><b>${tr("scan.done")}</b>
+      <span class="scan-note">${tr("scan.found",
+        {n: ANON.view.open.length + ANON.view.mentions.length})}</span>`;
+  }
 }
 
-/* Undo on anonymisation.
-
-   Decisions here are irreversible by nature: a replaced name can't be
-   recovered from the text, and it's easy to make a mistake — neighbouring
-   findings are worked through one after another, with Enter. So each decision
-   is first recorded in full, and the last one can be rolled back.
-
-   What is stored is the review state: findings, groups with their decisions
-   and unticked boxes, the key. The transcript text itself never changes —
-   replacements live in the decisions — so it isn't in the snapshot. */
-const ANON_HISTORY = {past:[], limit:20};
-
-function anonSnapshot(){
-  return {
-    ents: JSON.parse(JSON.stringify(state.ents)),
-    groups: [...state.groups.entries()].map(([groupKey, g]) => [
-      groupKey, Object.assign({}, g, {skip: [...(g.skip || [])]})
-    ]),
-    carried: JSON.parse(JSON.stringify(state.carried)),
-    roles: [...state.speakerRoles.entries()],
-    active: state.active
-  };
+function renderAnon(){
+  $("srcName").textContent = PROOF.sourceName || "";
+  renderAnonText();
+  renderAnonCats();
+  renderAnonCard();
+  renderRegistry();
+  renderAnonSpeakers();
+  renderAnonProgress();
+  renderScan();
 }
 
-function anonRemember(){
-  if (!state.raw) return;
-  ANON_HISTORY.past.push(anonSnapshot());
-  if (ANON_HISTORY.past.length > ANON_HISTORY.limit) ANON_HISTORY.past.shift();
+/* ---------- asking the application ---------- */
+
+/* Asks for the text to be searched for personal data. The application
+   searches only if the text changed since the last time, or if `fresh`:
+   something the search depends on has changed. */
+async function searchPersonalData(fresh = false){
+  if (!PROOF.turns.length || ANON.scanning) return;
+  if (SETUP.stage !== "done" && SETUP.stage !== "failed") return;   // asked again once the models are there
+  ANON.scanning = true;
+  ANON.error = "";
+  renderAnon();
+  const reply = await sendEdit(() => appCall("interview_anonymization", fresh), {check:false});
+  ANON.scanning = false;
+  if (!reply.ok && !reply.stale) ANON.error = reply.error || tr("error.empty_reply");
+  renderAnon();
 }
 
-function undoAnon(){
-  const snapshot = ANON_HISTORY.past.pop();
-  if (!snapshot) return false;
-  state.ents = snapshot.ents;
-  state.groups = new Map(snapshot.groups.map(([groupKey, g]) => [
-    groupKey, Object.assign({}, g, {skip: new Set(g.skip)})
-  ]));
-  state.carried = snapshot.carried;
-  state.speakerRoles = new Map(snapshot.roles);
-  state.active = snapshot.active;
-  renderAll();
-  return true;
+/* One thing the person did in this tab: the application stores it and
+   replies with what the tab shows now. */
+async function anonAct(call){
+  const suggestion = selectedSuggestion();
+  const at = suggestion ? ANON.view.suggestions.indexOf(suggestion) : -1;
+  const reply = await sendEdit(call, {check:false});
+  if (!reply.ok && !reply.stale && reply.error) alert(reply.error);
+  if (!ANON.view){
+    void searchPersonalData();
+  } else if (suggestion && !selectedSuggestion()){
+    selectNextOpen(at);
+  } else {
+    renderAnon();
+  }
+  return reply;
 }
 
-/* The program opens at once and works on rules and the dictionary, while the
-   models load in the background. Here we honestly show that the search isn't
-   finished yet: otherwise a person will think everything was found and close
-   the transcript too early. */
+async function undoAnon(){ return undoIn("anonymization", "interview_undo"); }
+async function redoAnon(){ return undoIn("anonymization", "interview_redo"); }
+
 const SETUP = {stage:"idle", error:null, requested:false};
-function dropReady(){
-  return `<h2>${tr("anon.drop_title")}</h2>
-  <p>${tr("anon.drop_note")}</p>
-  <button id="btnOpen2">${tr("media.choose")}</button>`;
-}
-
 function renderSetup(){
   const ready = SETUP.stage === "done";
   const box = $("deep");
-  $("btnOpen").disabled = !ready;
-  $("drop").classList.toggle("waiting", !ready);
-  if (ready){ box.innerHTML = ""; box.style.display = "none"; $("dropBody").innerHTML = dropReady(); return; }
+  if (ready){ box.innerHTML = ""; box.style.display = "none"; return; }
   box.style.display = "";
   const text = {
     idle:     [tr("setup.preparing"), tr("setup.idle")],
@@ -1822,9 +1719,6 @@ function renderSetup(){
   box.innerHTML = `<div class="setup-row"><span class="spin${SETUP.stage==="failed"?" bad":""}"></span>
       <b>${text[0]}</b></div><p>${text[1]}</p>
       ${SETUP.error ? `<p class="err">${esc(SETUP.error)}</p>` : ""}`;
-  $("dropBody").innerHTML = SETUP.stage === "failed"
-    ? `<h2>${tr("setup.not_ready")}</h2><p>${text[1]}</p>`
-    : `<h2>${tr("setup.getting_ready")}</h2><p>${tr("setup.getting_ready_note")}</p>`;
 }
 
 async function pollStatus(){
@@ -1834,8 +1728,9 @@ async function pollStatus(){
     SETUP.stage = (d.model && d.model.setup) || "starting";
     SETUP.error = (d.model && d.model.error) || null;
     renderSetup();
-    // The models have arrived — request the markup again.
-    if (was !== "done" && SETUP.stage === "done" && state.raw) askModel();
+    // The models have arrived: the text can be searched now.
+    const settled = SETUP.stage === "done" || SETUP.stage === "failed";
+    if (was !== SETUP.stage && settled && !$("anonymizerView").hidden) void searchPersonalData();
     if (SETUP.stage !== "done" && SETUP.stage !== "failed") setTimeout(pollStatus, 800);
   } catch (e) { $("deep").style.display = "none"; }
 }
@@ -1855,208 +1750,8 @@ async function ensureAnonymizerReady(){
 }
 
 
-/* ---------- actions ---------- */
-
-/* No model assigns categories flawlessly: «Политехнический» ("Polytechnic")
-   may well arrive as a city. The final word belongs to the person. */
-function recategorise(cat){
-  const g = state.groups.get(state.active);
-  if (!g || g.cat === cat) return;
-  anonRemember();
-  for (const i of g.members) state.ents[i].cat = cat;
-  const wasPending = g.status === "pending";
-  buildGroups();
-  const moved = [...state.groups.values()].find(x => x.members.includes(g.members[0]));
-  if (moved){
-    state.active = moved.key;
-    if (!wasPending){ moved.status = g.status; moved.pseudonym = g.pseudonym; }
-  }
-  renderAll();
-}
-
-function apply(status, pseudonym){
-  const g = state.groups.get(state.active);
-  if (!g) return;
-  anonRemember();
-  g.status = status;
-  if (status === "replaced"){ g.pseudonym = pseudonym || g.suggest; loadForms(); }
-  nextPending();
-}
-
-function nextPending(){
-  // Confident ones are reviewed first: if you start with doubtful ones, the eye tires
-  // on the junk and the real findings slip past.
-  const list = [...state.groups.values()].filter(visible);
-  const from = list.findIndex(g => g.key === state.active);
-  const next = list.slice(from+1).find(g => g.status === "pending")
-            || list.find(g => g.status === "pending");
-  state.active = next ? next.key : null;
-  renderAll();
-  if (next){
-    const el = document.querySelector(`.ent[data-id="${next.members[0]}"]`);
-    if (el) el.scrollIntoView({block:"center", behavior:"smooth"});
-  }
-}
-
-function load(raw, name, options){
-  const focusFirst = !options || options.focusFirst !== false;
-  let text = raw, spans = null;
-  // A .разметка.json file carries both the text and the model's findings.
-  if (/^\s*\{/.test(raw)){
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.text === "string" && Array.isArray(parsed.spans)){
-        text = parsed.text;
-        spans = parsed.spans;
-      }
-    } catch (e) { /* not our json — read it as plain text */ }
-  }
-
-  state.raw = text.replace(/\r\n/g,"\n");
-  state.name = name || "расшифровка";
-  // The key survives a return to proofreading and does not survive opening another
-  // file: those would be someone else's replacements.
-  if (!options || !options.keepKey) state.carried = [];
-  state.turns = [];
-  ANON_HISTORY.past.length = 0;
-  state.speakerRoles.clear();
-  state.speakers = [...new Set(
-    [...state.raw.matchAll(/^Спикер\s+(\d+):/gm)].map(match => Number(match[1]))
-  )].sort((a,b) => a-b);
-  state.ents = detect(state.raw, spans);
-  buildGroups();
-  state.active = null; state.off.clear(); state.autoFocusPending = focusFirst;
-  $("drop").style.display = "none";
-  $("srcName").textContent = state.name;
-  state.scanning = false;
-  renderAll();
-  if (focusFirst) nextPending();
-  else requestAnimationFrame(() => {
-    $("sheet").scrollTop = 0;
-    const rail = document.querySelector(".rail-scroll");
-    if (rail) rail.scrollTop = 0;
-  });
-  if (!spans && SETUP.stage === "done") askModel();
-}
-
-/* Markup by the model. If the program is running as an app, the screen itself
-   asks it for findings. If the html is opened on its own, the request simply
-   fails, and only the rules remain: you can work that way too. */
-async function askModel(){
-  const mine = state.raw;
-  state.scanning = true;
-  renderScan();
-  try {
-    const res = await localFetch("/analyze", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({text: mine})
-    });
-    if (!res.ok) throw new Error(res.status);
-    const data = await res.json();
-    if (state.raw !== mine) return;            // another file was opened in the meantime
-    if (!Array.isArray(data.spans)) throw new Error(tr("error.empty_reply"));
-    state.pseudonym = data.pseudonym || "";
-    nameSpeakers(data.respondent);
-    PLACES.kinds = data.place_kinds || PLACES.kinds;
-
-    // Keep the decisions already made: the person may have started work without waiting.
-    const decided = new Map();
-    for (const g of state.groups.values()){
-      if (g.status !== "pending") decided.set(g.key, {status:g.status, pseudonym:g.pseudonym});
-    }
-    state.ents = detect(state.raw, data.spans);
-    buildGroups(data.entities);
-    for (const [key, saved] of decided){
-      const g = state.groups.get(key);
-      if (g) Object.assign(g, saved);
-    }
-    state.scanning = false;
-    renderAll();
-    if (!state.active && state.autoFocusPending) nextPending();
-  } catch (e) {
-    state.scanning = false;
-    renderScan();
-  }
-}
-
-/* While recognition is running, this must be visible: otherwise a person will
-   think everything was found and close the transcript with data still unfound. */
-function renderScan(){
-  const bar = $("scan");
-  if (!state.raw){ bar.className = "scan"; bar.innerHTML = ""; return; }
-  if (SETUP.stage !== "done"){
-    bar.className = "scan busy";
-    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.preparing")}</b>
-      <span class="scan-note">${tr("scan.preparing_note")}</span>`;
-    $("btnSaveTxt").disabled = true;
-    return;
-  }
-  if (state.scanning){
-    bar.className = "scan busy";
-    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.running")}</b>
-      <span class="scan-note">${tr("scan.running_note")}</span>`;
-    $("btnSaveTxt").disabled = true;
-  } else {
-    bar.className = "scan done";
-    bar.innerHTML = `<span class="tick">✓</span><b>${tr("scan.done")}</b>
-      <span class="scan-note">${tr("scan.found", {n: state.groups.size})}</span>`;
-    renderSaveClean();
-  }
-}
-
-/* Agreeing the substitute with the form of the original.
-
-   «Позвонила Марии» ("called Maria") and «позвонила Мария» ("Maria called")
-   are different messages, so the form can't be guessed from the ending: «Марии»
-   is both dative and genitive. Case, number and gender are determined by
-   parsing the sentence on the program side, and a morphological dictionary
-   inflects the substitute. Forms are cached so the same thing isn't asked twice. */
-
-const FORMS = new Map();
-
-function formKey(phrase, gram){
-  return phrase + "|" + gram.case + "|" + gram.number;
-}
-
-function inflect(pseudonym, entity){
-  const gram = entity && entity.gram;
-  if (!gram || gram.case === "nomn") return pseudonym;
-  const m = pseudonym.match(/^([^0-9A-Za-zА-Яа-яЁё]*)(.*?)([^0-9A-Za-zА-Яа-яЁё]*)$/);
-  if (!m) return pseudonym;
-  const [, open, core, close] = m;
-  const cached = FORMS.get(formKey(core, gram));
-  return cached ? open + cached + close : pseudonym;
-}
-
-/* We request forms for all replacements at once and re-render when they arrive. */
-async function loadForms(){
-  const want = [];
-  for (const g of state.groups.values()){
-    if (g.status !== "replaced" || !g.pseudonym) continue;
-    for (const i of g.members){
-      const gram = state.ents[i].gram;
-      if (!gram || gram.case === "nomn") continue;
-      const m = g.pseudonym.match(/^[^0-9A-Za-zА-Яа-яЁё]*(.*?)[^0-9A-Za-zА-Яа-яЁё]*$/);
-      const core = m ? m[1] : g.pseudonym;
-      if (!FORMS.has(formKey(core, gram))) want.push({core, gram});
-    }
-  }
-  if (!want.length) return;
-  await Promise.all(want.map(async ({core, gram}) => {
-    try {
-      const r = await localFetch("/inflect", {method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({phrase: core, gram})});
-      const d = await r.json();
-      if (d.phrase) FORMS.set(formKey(core, gram), d.phrase);
-    } catch (e) {}
-  }));
-  renderText();
-}
-
 function baseName(){
-  return (state.name || "расшифровка").replace(/\.[^.]+$/, "").trim() || "расшифровка";
+  return proofFileName(PROOF.sourceName).replace(/\.[^.]+$/, "").trim() || "расшифровка";
 }
 
 /* The name of the final file is built from scratch, not appended to the old one.
@@ -2071,39 +1766,6 @@ function anonymisedName(){
   if (m) fileName = m[1] + m[3];
   if (!/-расшифровка/i.test(fileName)) fileName += "-расшифровка-вычитана";
   return fileName.replace(/-{2,}/g, "-").replace(/-$/, "") + "-анонимизирована";
-}
-
-function buildClean(){
-  let out = "", pos = 0;
-  for (const e of state.ents){
-    const g = state.groups.get(e.group);
-    out += state.raw.slice(pos, e.start);
-    out += isReplaced(g, e) ? inflect(g.pseudonym, e) : e.text;
-    pos = e.end;
-  }
-  return applySpeakerRoles(out + state.raw.slice(pos));
-}
-
-async function save(name, content){
-  if (window.pywebview && window.pywebview.api &&
-      typeof window.pywebview.api.save_text === "function"){
-    try {
-      const result = await window.pywebview.api.save_text(name, content);
-      if (!result.ok) throw new Error(result.error || tr("error.save_file"));
-      return result;
-    } catch (error) {
-      alert(error.message || String(error));
-      return null;
-    }
-  }
-  const url = URL.createObjectURL(new Blob([content], {type:"text/plain;charset=utf-8"}));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.hidden = true;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return {ok:true};
 }
 
 /* ---------- transcription ---------- */
@@ -2124,6 +1786,7 @@ const PROOF = {
   notes:"",
   guide:"",
   turns:[],
+  labels:new Map(),
   issues:[],
   stats:{issues:0},
   checkTimer:null,
@@ -2451,6 +2114,10 @@ function resetProofreading(){
   PROOF.notes = "";
   PROOF.guide = "";
   PROOF.turns = [];
+  PROOF.labels = new Map();
+  ANON.view = null;
+  ANON.selected = null;
+  ANON.error = "";
   PROOF.issues = [];
   PROOF.stats = {issues:0};
   clearTimeout(PROOF.checkTimer);
@@ -2495,8 +2162,9 @@ const PROJECT = {
 };
 
 /* Takes the interview, or a change to it, as the application reports it:
-   the turns that are new or different, the order of all turns, and the
-   turns at which a topic begins, each with its title. */
+   the turns that are new or different, the order of all turns, the turns
+   at which a topic begins, each with its title, what stands in front of
+   each speaker's turns, and what the anonymization tab shows. */
 function takeTranscript(change){
   const turns = new Map(PROOF.turns.map(turn => [turn.id, turn]));
   for (const turn of change.changed){
@@ -2511,6 +2179,9 @@ function takeTranscript(change){
   PROOF.revision = change.revision;
   PROOF.canUndo = change.can_undo;
   PROOF.canRedo = change.can_redo;
+  PROOF.labels = new Map(change.labels);
+  // Null when the text has changed since it was searched for personal data.
+  ANON.view = change.anonymization;
   placeFlags();
 }
 
@@ -2547,14 +2218,15 @@ function flagText(issue){
    at a time and in order, each on the transcript the one before it left. */
 let EDITS = Promise.resolve();
 
-function sendEdit(call){
+function sendEdit(call, {check = true} = {}){
   const run = async () => {
     try {
       const reply = await call(PROOF.revision);
       // A stale reply carries the whole transcript the application holds.
       if (reply.ok || reply.stale){
         takeTranscript(reply);
-        scheduleCheck();
+        // A decision about personal data leaves the text as it was checked.
+        if (check || reply.stale) scheduleCheck();
       }
       return reply;
     } catch (error){
@@ -2973,14 +2645,22 @@ function activeFlagIn(turnIndex){
 
 /* ---------- undo and redo ---------- */
 
-/* Undo and redo are the application's: it keeps the earlier transcripts. */
-function undoProof(){
-  return sendEdit(() => appCall("interview_undo")).then(() => keepingScroll(renderProof));
+/* Undo and redo are the application's: it keeps the earlier interviews, and
+   one history serves both tabs. A step made in the other tab is not taken
+   back blindly: the application replies with the tab to show, and the next
+   press undoes it there. */
+async function undoIn(tab, method){
+  const reply = await sendEdit(() => appCall(method, tab));
+  if (reply.switch === "anonymization") await openAnonymizer();
+  else if (reply.switch === "proofreading") switchMode("proofreading");
+  keepingScroll(renderProof);
+  renderAnon();
+  if (!$("anonymizerView").hidden && !ANON.view) void searchPersonalData();
+  return reply;
 }
 
-function redoProof(){
-  return sendEdit(() => appCall("interview_redo")).then(() => keepingScroll(renderProof));
-}
+function undoProof(){ return undoIn("proofreading", "interview_undo"); }
+function redoProof(){ return undoIn("proofreading", "interview_redo"); }
 
 function knownSpeakers(){
   const seen = new Set(PROOF.turns.map(turn => Number(turn.speaker) || 1));
@@ -3165,12 +2845,16 @@ function renderProofStatus(){
   }
 }
 
-function proofTurnArticle(turn, index){
+/* A turn, as both tabs draw it: who speaks and when to the left, the text
+   to the right, and above it the time where a topic begins. In
+   proofreading everything can be changed. With `readOnly`, which gives the
+   speaker's label and the text's markup, nothing can. */
+function turnArticle(turn, index, readOnly){
   const topic = !!turn.topic_start;
-  return `
-      <article class="proof-turn" data-proof-turn="${escAttr(turn.id)}">
-        <div class="proof-turn-meta">
-          <select class="proof-speaker" data-speaker-turn
+  const meta = readOnly
+    ? `<div class="proof-speaker">${esc(readOnly.label)}</div>
+          <div class="proof-time">${formatClock(turn.start)}</div>`
+    : `<select class="proof-speaker" data-speaker-turn
                   aria-label="${escAttr(tr("proof.whose_turn"))}">
             ${knownSpeakers().map(number => `<option value="${number}"
               ${number === turn.speaker ? "selected" : ""}
@@ -3188,24 +2872,32 @@ function proofTurnArticle(turn, index){
                   title="${tr("player.pause")}" aria-label="${tr("player.pause")}"
                   ><svg viewBox="0 0 12 12" aria-hidden="true"
                     ><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z"/></svg></button>
-          </div>` : ""}
+          </div>` : ""}`;
+  const title = readOnly
+    ? `<span>${esc(turn.topic_title || "")}</span>`
+    : `<input class="proof-topic-title" data-topic-title="${escAttr(turn.id)}"
+                   value="${escAttr(turn.topic_title || "")}"
+                   placeholder="${escAttr(tr("proof.topic_placeholder"))}"
+                   spellcheck="false" autocomplete="off">`;
+  return `
+      <article class="proof-turn${readOnly ? " read-only" : ""}"
+               ${readOnly ? "" : `data-proof-turn="${escAttr(turn.id)}"`}>
+        <div class="proof-turn-meta">
+          ${meta}
         </div>
         <div>
           ${topic ? `<div class="proof-topic-marker">
             <span>[${formatClock(turn.start)}]</span>
-            <input class="proof-topic-title" data-topic-title="${escAttr(turn.id)}"
-                   value="${escAttr(turn.topic_title || "")}"
-                   placeholder="${escAttr(tr("proof.topic_placeholder"))}"
-                   spellcheck="false" autocomplete="off">
+            ${title}
           </div>` : ""}
-          <div class="proof-turn-text" contenteditable="true" role="textbox"
-               spellcheck="true">${proofTurnHtml(turn, index)}</div>
+          ${readOnly
+            ? `<div class="proof-turn-text">${readOnly.html}</div>`
+            : `<div class="proof-turn-text" contenteditable="true" role="textbox"
+               spellcheck="true">${proofTurnHtml(turn, index)}</div>`}
         </div>
       </article>`;
 }
 
-/* Draws all the turns except the one the person is typing in: that one is
-   left as it is, caret and all, and is drawn when they leave it. */
 function renderProofTurns(){
   const container = $("proofTurns");
   const editor = document.activeElement && document.activeElement.closest
@@ -3214,7 +2906,7 @@ function renderProofTurns(){
   const keptAt = kept
     ? PROOF.turns.findIndex(turn => String(turn.id) === kept.dataset.proofTurn) : -1;
   const html = (from, to) =>
-    PROOF.turns.slice(from, to).map((turn, index) => proofTurnArticle(turn, from + index)).join("");
+    PROOF.turns.slice(from, to).map((turn, index) => turnArticle(turn, from + index)).join("");
   if (keptAt < 0){
     container.innerHTML = html(0);
   } else {
@@ -3510,7 +3202,7 @@ function moveProofIssue(offset){
 async function keepProofIssue(issue){
   const index = PROOF.issues.indexOf(issue);
   const reply = await sendEdit(
-    revision => appCall("interview_dismiss", revision, issue.span, issue.kind));
+    revision => appCall("interview_dismiss", revision, [issue.span], issue.kind));
   if (reply.ok){
     PROOF.issues = PROOF.issues.filter(item => item !== issue);
     PROOF.reviewedCount += 1;
@@ -3790,51 +3482,6 @@ async function applyProofBatch(){
   keepingScroll(renderProof);
 }
 
-/* The same text, but with a map: where each turn begins and ends in it.
-   Anonymisation needs the map — to hand over not one solid
-   sheet of text but turns, each with its own stable number. Building it
-   in a separate pass isn't possible: turns are glued together by speaker, and any
-   second assembly will diverge from the first at the very first exception. */
-function proofTranscriptWithMap(){
-  const blocks = [];
-  const ranges = [];
-  let speaker = null;
-  let parts = [];
-  let pending = [];
-  let length = 0;
-  const flush = () => {
-    if (speaker === null || !parts.length){ pending = []; return; }
-    const prefix = `Спикер ${speaker}: `;
-    const block = prefix + parts.join(" ");
-    let inside = length + prefix.length;
-    for (const {id, text} of pending){
-      ranges.push({id, start: inside, end: inside + text.length});
-      inside += text.length + 1;              // space between turns
-    }
-    length += block.length + 2;               // blank line between blocks
-    blocks.push(block);
-    speaker = null; parts = []; pending = [];
-  };
-  for (const turn of PROOF.turns){
-    const text = String(turn.text || "").trim();
-    if (!text) continue;
-    if (turn.topic_start){
-      flush();
-      const mark = `[${formatClock(turn.start)}]`;
-      blocks.push(mark);
-      length += mark.length + 2;
-    }
-    if (speaker !== turn.speaker){
-      flush();
-      speaker = turn.speaker;
-    }
-    parts.push(text);
-    pending.push({id: turn.id, text});
-  }
-  flush();
-  return {text: blocks.join("\n\n"), ranges};
-}
-
 function bindTopicTitles(){
   document.querySelectorAll("[data-topic-title]").forEach(field => {
     field.onchange = () => {
@@ -4110,7 +3757,7 @@ async function setSubjectTerm(term, confirmed){
     const item = SUBJECT.terms.find(entry => entry.term === term);
     if (item) item.confirmed = confirmed;
     renderSubject();
-    if (state.raw) await askModel();
+    if (ANON.view) await searchPersonalData(true);
   } catch (error){
     SUBJECT.error = error.message || String(error);
     renderSubject();
@@ -4133,25 +3780,18 @@ async function removeSubjectTerm(term){
   } catch (error){}
   SUBJECT.terms = SUBJECT.terms.filter(item => item.term !== term);
   renderSubject();
-  if (state.raw) await askModel();
+  if (ANON.view) await searchPersonalData(true);
 }
 
 async function openAnonymizer(){
-  if (!PROOF.turns.length){
-    switchMode("anonymizer");
-    return;
-  }
   await EDITS;   // what was being typed is saved first
-  syncProofNotes();
-  syncProofGuide();
-  const mapped = proofTranscriptWithMap();
+  if (PROOF.turns.length){
+    syncProofNotes();
+    syncProofGuide();
+  }
   if (!switchMode("anonymizer")) return;
-  if (mapped.text === state.raw && state.ents.length) return;   // nothing changed
-  load(mapped.text, proofFileName(PROOF.sourceName), {focusFirst:false, keepKey:true});
-  /* Where each turn is inside the text is remembered once, on
-     opening. Recomputing it later isn't possible: by then the turns have already
-     been rewritten by replacements, and the findings' offsets were taken from the original text. */
-  state.turns = mapped.ranges;
+  renderAnon();
+  if (!ANON.view) await searchPersonalData();
 }
 
 /* ---------- events ---------- */
@@ -4314,16 +3954,19 @@ proofAudio().addEventListener("error", () => {
 /* Undo and redo. Our own, not the browser's: the browser only knows about
    typed letters, and half the edits here are splitting turns and changing
    the speaker, which it doesn't see. */
-/* The same shortcut on anonymisation. Separate, because the history there is its own:
-   what is undone is decisions on findings, not text edits. */
+/* The same shortcuts on anonymization, and the same history. */
 document.addEventListener("keydown", event => {
   if ($("anonymizerView").hidden || !(event.ctrlKey || event.metaKey)) return;
-  if (event.code ? event.code !== "KeyZ" : (event.key || "").toLowerCase() !== "z") return;
-  if (event.shiftKey) return;
-  if (isTypingTarget(document.activeElement)) return;   // in the pseudonym field the browser does the editing
-  if (!ANON_HISTORY.past.length) return;
+  const isKey = (code, letter) =>
+    event.code ? event.code === code : (event.key || "").toLowerCase() === letter;
+  const isUndo = isKey("KeyZ", "z") && !event.shiftKey;
+  const isRedo = isKey("KeyY", "y") || (isKey("KeyZ", "z") && event.shiftKey);
+  if (!isUndo && !isRedo) return;
+  if (isTypingTarget(document.activeElement)) return;   // in a field the browser does the editing
+  if (isUndo && !PROOF.canUndo) return;
+  if (isRedo && !PROOF.canRedo) return;
   event.preventDefault();
-  undoAnon();
+  if (isUndo) void undoAnon(); else void redoAnon();
 });
 
 document.addEventListener("keydown", event => {
@@ -4554,7 +4197,7 @@ function rerenderForLanguage(){
   applyStaticText();
   renderLanguageSwitch();
   const views = [
-    renderStudy, renderTranscriber, renderSetup, renderAll, renderResumePrompt,
+    renderStudy, renderTranscriber, renderSetup, renderAnon, renderResumePrompt,
     renderSubject, renderStudyWords, renderPlayerState
   ];
   if (PROOF.turns.length){
@@ -4616,129 +4259,87 @@ window.addEventListener("pywebviewready", async () => {
   }
 });
 
-$("btnOpen").onclick  = () => $("file").click();
-$("drop").addEventListener("click", e => { if (e.target.id === "btnOpen2") $("file").click(); });
-$("file").onchange = ev => {
-  const f = ev.target.files[0];
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = () => load(r.result, f.name);
-  r.readAsText(f, "utf-8");
-  ev.target.value = "";
-};
-
-const drop = $("sheet");
-drop.addEventListener("dragover", e => { e.preventDefault(); if (SETUP.stage === "done") $("drop").classList.add("over"); });
-drop.addEventListener("dragleave", () => $("drop").classList.remove("over"));
-drop.addEventListener("drop", e => {
-  e.preventDefault(); $("drop").classList.remove("over");
-  if (SETUP.stage !== "done") return;
-  const f = e.dataTransfer.files[0];
-  if (!f) return;
-  const r = new FileReader();
-  r.onload = () => load(r.result, f.name);
-  r.readAsText(f, "utf-8");
+$("anonTurns").addEventListener("click", event => {
+  const mark = event.target.closest(".ent");
+  if (!mark || anonSelection()) return;   // dragging over a mark selects text, it does not open it
+  selectInAnon(mark.dataset.entity ? {entity:Number(mark.dataset.entity)} : {open:mark.dataset.open});
+});
+$("anonTurns").addEventListener("keydown", event => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const mark = event.target.closest(".ent");
+  if (!mark) return;
+  event.preventDefault();
+  selectInAnon(mark.dataset.entity ? {entity:Number(mark.dataset.entity)} : {open:mark.dataset.open});
+});
+$("keyList").addEventListener("click", event => {
+  const row = event.target.closest("[data-entity]");
+  if (row) selectInAnon({entity:Number(row.dataset.entity)});
+});
+$("speakerRoles").addEventListener("change", event => {
+  const input = event.target.closest("[data-speaker]");
+  if (!input) return;
+  void anonAct(revision => appCall(
+    "interview_name_speaker", revision, Number(input.dataset.speaker), input.value.trim()));
 });
 
-$("text").addEventListener("click", e => {
-  const el = e.target.closest(".ent");
-  if (!el || state.off.has(el.dataset.cat)) return;
-  state.active = state.ents[+el.dataset.id].group;
-  renderAll();
-});
-$("text").addEventListener("keydown", e => {
-  if (e.key !== "Enter" && e.key !== " ") return;
-  const el = e.target.closest(".ent");
-  if (!el) return;
-  e.preventDefault();
-  state.active = state.ents[+el.dataset.id].group;
-  renderAll();
-});
+/* Marking by hand what the program missed.
+   Select with the mouse, right-click, choose what it is: the words become
+   an entity of that kind, here and wherever else the same words stand.
+   From then on it is like any other entity. */
 
-$("cats").addEventListener("click", e => {
-  const row = e.target.closest(".cat-row");
-  if (!row) return;
-  const c = row.dataset.cat;
-  state.off.has(c) ? state.off.delete(c) : state.off.add(c);
-  renderText(); renderCats(); renderProgress();
-});
-
-/* Manual marking of what the right column missed.
-   Select with the mouse, right-click — and from then on the piece behaves like
-   any of the program's findings: it goes into the list, gets a pseudonym for
-   its kind, is replaced with the same button. There is no separate path for "manual"
-   on purpose: two paths would diverge in behaviour. */
-
-const MANUAL_KINDS = [
-  {cat:"person",  kind:"",        get label(){ return tr("hand.person"); }},
-  {cat:"org",     kind:"",        get label(){ return tr("hand.org"); }},
-  {cat:"place",   kind:"country", get label(){ return tr("hand.country"); }},
-  {cat:"place",   kind:"region",  get label(){ return tr("hand.region"); }},
-  {cat:"place",   kind:"city",    get label(){ return tr("hand.city"); }},
-  {cat:"place",   kind:"district",get label(){ return tr("hand.district"); }},
-  {cat:"place",   kind:"address", get label(){ return tr("hand.address"); }},
-  {cat:"contact", kind:"",        get label(){ return tr("hand.contact"); }},
-  {cat:"age",     kind:"",        get label(){ return tr("cat.age"); }},
-  {cat:"other",   kind:"",        get label(){ return tr("cat.other"); }}
-];
-
-function selectedFragment(){
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed) return "";
-  if (!$("text").contains(sel.anchorNode)) return "";
-  const frag = sel.toString().trim();
-  return frag.length > 1 ? frag : "";
+/* The words the person selected in the text, as the first and the last;
+   null if nothing is selected or the selection leaves one turn. */
+function anonSelection(){
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
+  if (!selection.toString().trim()) return null;
+  const range = selection.getRangeAt(0);
+  const box = $("anonTurns");
+  if (!box.contains(range.commonAncestorContainer)) return null;
+  const touched = [...box.querySelectorAll("[data-w], [data-first]")].filter(node => {
+    const own = document.createRange();
+    own.selectNodeContents(node);
+    return range.compareBoundaryPoints(Range.END_TO_START, own) < 0
+      && range.compareBoundaryPoints(Range.START_TO_END, own) > 0;
+  });
+  if (!touched.length) return null;
+  const first = touched[0];
+  const last = touched[touched.length - 1];
+  if (first.closest(".proof-turn") !== last.closest(".proof-turn")) return null;
+  return [Number(first.dataset.w || first.dataset.first), Number(last.dataset.w || last.dataset.last)];
 }
 
 document.addEventListener("selectionchange", () => {
-  $("btnAdd").disabled = !selectedFragment();
+  if (!$("anonymizerView").hidden) $("btnAdd").disabled = !anonSelection();
 });
 
-/* We add all occurrences of this piece, not just the selected one: if
-   a name came up five times, the person shouldn't have to hunt for the other four. */
-function markSelection(cat, kind){
-  const frag = selectedFragment();
-  if (!frag) return;
-  anonRemember();
-  let idx = -1, added = 0;
-  while ((idx = state.raw.indexOf(frag, idx + 1)) !== -1){
-    const place = idx;
-    if (state.ents.some(e => place < e.end && place + frag.length > e.start)) continue;
-    state.ents.push({
-      start:place, end:place + frag.length, text:frag,
-      cat:cat, placeKind:kind || "", status:"pending", byHand:true
-    });
-    added++;
-  }
-  if (!added) return;
-  state.ents.sort((a, b) => a.start - b.start);
-  state.ents.forEach((e, i) => e.id = i);
-  buildGroups();
-  state.active = groupKey({cat:cat, text:frag});
+async function markSelection(category){
+  const span = anonSelection();
+  if (!span) return;
   window.getSelection().removeAllRanges();
-  renderAll();
-  const card = document.querySelector(".rail-group.active");
-  if (card) card.scrollIntoView({block:"nearest"});
+  const reply = await anonAct(revision => appCall("interview_mark", revision, span, category));
+  const made = reply.ok && ANON.view
+    && ANON.view.mentions.find(mention => mention.span[0] === span[0]);
+  if (made) selectInAnon({entity:made.entity});
 }
 
 function hideAnonMenu(){ $("anonMenu").hidden = true; }
 
-$("text").addEventListener("contextmenu", event => {
-  if (!selectedFragment()) return;          // nothing to mark — the ordinary menu
+$("anonTurns").addEventListener("contextmenu", event => {
+  if (!anonSelection()) return;          // nothing to mark: the ordinary menu
   event.preventDefault();
   const menu = $("anonMenu");
   menu.innerHTML = `<div class="anon-menu-head">${tr("hand.head")}</div>` +
-    MANUAL_KINDS.map((category, occurrence) =>
-      `<button type="button" data-hand="${occurrence}">${esc(category.label)}</button>`).join("");
+    Object.keys(CATEGORY_NAMES).map(category =>
+      `<button type="button" data-hand="${category}">${esc(categoryName(category))}</button>`).join("");
   menu.hidden = false;
   const menuWidth = menu.offsetWidth, menuHeight = menu.offsetHeight;
   menu.style.left = Math.min(event.clientX, window.innerWidth - menuWidth - 8) + "px";
   menu.style.top = Math.min(event.clientY, window.innerHeight - menuHeight - 8) + "px";
   menu.querySelectorAll("[data-hand]").forEach(button => {
     button.onclick = () => {
-      const category = MANUAL_KINDS[Number(button.dataset.hand)];
       hideAnonMenu();
-      markSelection(category.cat, category.kind);
+      void markSelection(button.dataset.hand);
     };
   });
 });
@@ -4750,54 +4351,14 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape") hideAnonMenu();
 });
 
-$("btnAdd").onclick = () => markSelection("other", "");
-$("btnUndoAnon").onclick = () => { undoAnon(); };
+$("btnAdd").onclick = () => void markSelection("other");
+$("btnUndoAnon").onclick = () => { void undoAnon(); };
 
-/* Exporting a non-anonymised transcript is not allowed: the real names
-   would spread into tables and exchange files, and could never be gathered back from there.
-   So the interview itself remembers whether anonymisation was completed, and how many
-   findings remain unresolved: while there are any, the work isn't finished. */
-function pendingEntities(){
-  return [...state.groups.values()].filter(g => g.status === "pending").length;
-}
-
-/* The export needs the anonymised text, laid out by turns.
-   The replacements taken are exactly the ones that went into the file: the same inflect,
-   the same decisions. Otherwise a quote would say one thing and the transcript another. */
-function anonymisedTurns(){
-  const {text, ranges} = proofTranscriptWithMap();
-  if (text !== state.raw) return [];        // the text didn't come from proofreading
-  const inside = new Map(ranges.map(piece => [piece.id, {pieces:[], ...piece}]));
-  for (const e of state.ents){
-    for (const piece of inside.values()){
-      if (e.start >= piece.start && e.end <= piece.end){ piece.pieces.push(e); break; }
-    }
-  }
-  const ready = [];
-  for (const piece of inside.values()){
-    let assembled = "", place = piece.start;
-    for (const e of piece.pieces){
-      const g = state.groups.get(e.group);
-      assembled += state.raw.slice(place, e.start);
-      assembled += isReplaced(g, e) ? inflect(g.pseudonym, e) : e.text;
-      place = e.end;
-    }
-    assembled += state.raw.slice(place, piece.end);
-    ready.push({id: piece.id, text: assembled});
-  }
-  return ready;
-}
-
-function markAnonymizationDone(){
-  if (!PROJECT.ready) return;
-  void appCall("interview_mark_anonymized", pendingEntities(), anonymisedTurns())
-    .catch(() => {});
-}
-
-$("btnSaveTxt").onclick = () => {
-  if (pendingEntities() > 0) return;
-  save(anonymisedName() + ".txt", buildClean());
-  markAnonymizationDone();
+/* The anonymized text is written by the application, from the decisions it
+   holds. It refuses while a finding is undecided. */
+$("btnSaveTxt").onclick = async () => {
+  const result = await appCall("save_anonymized_text", anonymisedName() + ".txt");
+  if (!result.ok && result.error) alert(result.error);
 };
 
 /* We ask for the password in our own window: prompt() in the program's shell may
@@ -4890,45 +4451,17 @@ function askStudyPassword(mode, errorText){
 }
 
 $("btnSaveKey").onclick = async () => {
-  /* The key takes this round's replacements and those the person made before
-     returning to proofreading: they're gone from the text, and without them
-     the key is incomplete and some names can't be restored. */
-  const assembled = new Map(state.carried.map(item => [item.pseudonym, [...item.forms]]));
-  for (const g of state.groups.values()){
-    if (g.status !== "replaced") continue;
-    const forms = replacedForms(g);
-    if (!forms.length) continue;
-    assembled.set(g.pseudonym, [...new Set([...(assembled.get(g.pseudonym) || []), ...forms])]);
-  }
-  const rows = [...assembled.entries()].map(([pseudonym, forms], i) =>
-    `${i+1}\t${pseudonym}\t${forms.join(" | ")}`
-  );
   const password = await askPassword();
   if (!password) return;
   const name = "КЛЮЧ-" + baseName() + "-хранить-отдельно.txt";
-  const body =
-    "ВНИМАНИЕ: этот файл восстанавливает персональные данные из расшифровки.\n" +
-    "Храните его отдельно от расшифровки и удалите, когда он перестанет быть нужен.\n\n" +
-    "№\tЗамена\tИсходные формы\n" + rows.join("\n");
   try {
-    /* The key goes into the project as the same encrypted copy, inside save_key_archive.
-       A separate plaintext save no longer exists and must not. */
-    const result = await appCall("save_key_archive", name, body, password, rows.length);
+    /* The application writes the key from the decisions it holds, and only
+       as an archive under this password. */
+    const result = await appCall("save_key_archive", name, password);
     if (!result.ok) throw new Error(result.error || tr("error.save_key"));
   } catch (error){
     alert(error.message || String(error));
   }
-};
-
-$("btnReset").onclick = () => {
-  if (!confirm(tr("anon.reset_confirm"))) return;
-  state.raw = ""; state.ents = []; state.groups.clear();
-  state.active = null; state.off.clear(); state.speakers = []; state.speakerRoles.clear();
-  state.carried = []; state.turns = [];
-  $("drop").style.display = "";
-  $("text").innerHTML = "";
-  $("srcName").textContent = "";
-  renderAll();
 };
 
 /* ============ Study dictionary, version, submission ================= */
@@ -5004,7 +4537,7 @@ $("btnSendToTeam").onclick = async () => {
    a different count, and the program silently started with one voice. */
 $("speakerCount").value = "2";
 
-renderAll();
+renderAnon();
 renderSetup();
 renderTranscriber();
 </script>

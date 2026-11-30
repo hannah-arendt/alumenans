@@ -7,9 +7,10 @@ from alumenans import i18n, rendering
 from alumenans.document.interview import (
     Interview,
     add_entity,
+    join_entities,
+    name_speaker,
     retext,
     set_pseudonym,
-    set_speaker_label,
     set_topic,
 )
 from alumenans.document.transcript import from_machine_turns
@@ -91,7 +92,7 @@ class RenderingTests(unittest.TestCase):
         )
 
         interview = add_entity(interview, [(5, 5)], "person", "Персона 1")
-        interview = set_topic(set_speaker_label(interview, 2, "Респондент"), 3, "About her")
+        interview = set_topic(name_speaker(interview, 2, "Анна", "Респондент"), 3, "About her")
         self.assertEqual(
             rendering.transcript_text(interview, anonymized=True),
             "Спикер 1: Здравствуйте.\n\nРеспондент: Добрый день.\n\n"
@@ -133,6 +134,14 @@ class RenderingTests(unittest.TestCase):
         english = rendering.key_text(interview)
         self.assertTrue(english.startswith("WARNING: this file restores"))
         self.assertIn("№\tReplacement\tOriginal wordings\n1\tПерсона 1\t", english)
+        # A speaker's name is one of the wordings of the entity it is.
+        named = name_speaker(interview, 2, "Ирина Михайлова", "Персона 9")
+        self.assertEqual(rendering.key(named)[0], ("Персона 9", ["Ирина Михайлова"]))
+        self.assertEqual(rendering.key(join_entities(named, 5, 1))[0][1][0], "Ирина Михайлова")
+        # A speaker left visible stands under the real name.
+        self.assertEqual(rendering.speaker_label(set_pseudonym(named, 5, None), 2), "Ирина Михайлова")
+        self.assertEqual(rendering.speaker_label(named, 2), "Персона 9")
+        self.assertEqual(rendering.speaker_label(named, 1), "Спикер 1")
         # Two entities given one pseudonym are one line of the key.
         same = set_pseudonym(interview, 2, "Персона 1")
         self.assertEqual(len(rendering.key(same)), 2)

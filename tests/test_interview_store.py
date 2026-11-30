@@ -18,7 +18,7 @@ from alumenans.document.interview import (
     remove_mention,
     retext,
     set_pseudonym,
-    set_speaker_label,
+    name_speaker,
     set_topic,
     validate,
 )
@@ -143,7 +143,7 @@ class InterviewStoreTests(unittest.TestCase):
                         lambda: remove_mention(current, (word, word)),
                         lambda: dismiss(current, [(word, word)], dice.choice(["repeat", PERSONAL_DATA])),
                         lambda: set_topic(current, turn.id, dice.choice(texts)),
-                        lambda: set_speaker_label(current, turn.speaker, dice.choice(texts)),
+                        lambda: name_speaker(current, turn.speaker, dice.choice(texts), dice.choice(texts)),
                     ]
                 )
                 try:
@@ -163,7 +163,7 @@ class InterviewStoreTests(unittest.TestCase):
         start = Interview(transcript=machine)
         edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", "Персона 1")
         edited = set_topic(dismiss(edited, [(5, 5)], "repeat"), 2, "Work")
-        edited = set_speaker_label(edited, 1, "Interviewer")
+        edited = name_speaker(edited, 1, "Anna", "Interviewer")
         self.store.save(edited, start)
         self.store.create(machine, DETAILS)
         self.assertEqual(self.reopened().load(), start)
@@ -192,29 +192,12 @@ class InterviewStoreTests(unittest.TestCase):
             self.reopened().details(), Details("recording.mp3", 31.5, 1, "Another guide.", "")
         )
 
-    def test_the_anonymized_text_is_kept_as_it_was_when_finished(self):
-        machine = machine_transcript()
-        self.store.create(machine, DETAILS)
-        self.assertIsNone(self.store.anonymized())
-        turns = [{"id": 1, "speaker": 1, "start": 0.0, "end": 2.8, "text": "Привет, [Персона 1]."}]
-        self.store.save_anonymized(turns, 2)
-        # A later edit of the transcript does not reach it.
-        start = Interview(transcript=machine)
-        self.store.save(retext(start, 1, "Здравствуйте."), start)
-        found = self.reopened().anonymized()
-        self.assertEqual((found["turns"], found["unresolved"]), (turns, 2))
-        self.assertGreater(found["finished_at"], 0)
-        self.store.save_anonymized(turns, 0)
-        self.assertEqual(self.store.anonymized()["unresolved"], 0)
-
-    def test_a_fresh_transcription_drops_the_anonymized_text_and_keeps_the_key(self):
+    def test_a_fresh_transcription_keeps_the_key(self):
         self.store.create(machine_transcript(), DETAILS)
-        self.store.save_anonymized([{"id": 1, "text": "[Персона 1]"}], 0)
         self.assertIsNone(self.store.key_archive())
         self.store.save_key_archive(b"PK-encrypted", 3)
         self.store.create(machine_transcript(), Details("recording.mp3", 40.0))
         store = self.reopened()
-        self.assertIsNone(store.anonymized())
         self.assertEqual(store.key_archive(), b"PK-encrypted")
         self.assertEqual(store.details(), Details("recording.mp3", 40.0))
 
@@ -227,7 +210,7 @@ class InterviewStoreTests(unittest.TestCase):
         decided = dismiss(decided, [(2, 3)], "repeat")
         decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
         decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
-        decided = set_speaker_label(decided, 2, "Respondent")
+        decided = name_speaker(decided, 2, "Maria", "Respondent")
         validate(decided)
         self.store.save(decided, start)
         self.assertEqual(self.reopened().load(), decided)

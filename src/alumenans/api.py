@@ -5,10 +5,11 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
-from alumenans import i18n
+from alumenans import i18n, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.detection.subject import set_subject_terms
 from alumenans.i18n import t
@@ -16,7 +17,7 @@ from alumenans.document.editing import EditError
 from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
-from alumenans.open_interview import OpenInterview, StaleRevision
+from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
 from alumenans.proofreading import check, clean, set_study_words
 from alumenans.storage import cipher
@@ -155,6 +156,12 @@ def _schedule_new_words_email(path, words):
 
 
 log = logging.getLogger(__name__)
+
+def _spans(spans):
+    """Runs of words as the window sends them, each a first and a last word."""
+
+    return [(first, last) for first, last in spans]
+
 
 def _failed(error):
     """The reply to a request that raised. The error is logged as well: the
@@ -372,11 +379,14 @@ class AppApi:
             lambda interview: interview.set_speaker(revision, turn_id, int(speaker))
         )
 
-    def interview_undo(self):
-        return self._edit(lambda interview: interview.undo())
+    def interview_undo(self, tab=None):
+        """`tab` is the tab the person is in. If the step to take back was
+        made in the other one, nothing changes and the reply says `switch`."""
 
-    def interview_redo(self):
-        return self._edit(lambda interview: interview.redo())
+        return self._edit(lambda interview: interview.undo(tab))
+
+    def interview_redo(self, tab=None):
+        return self._edit(lambda interview: interview.redo(tab))
 
     def interview_check(self, guide="", notes=""):
         """Runs the proofreading checks on the transcript as it stands, with
@@ -399,13 +409,83 @@ class AppApi:
             return _failed(error)
         return {"ok": True, "revision": value.revision, **found}
 
-    def interview_dismiss(self, revision, span, kind):
-        """The person looked at a flag of this kind on these words and
-        leaves the text as it is."""
+    def interview_dismiss(self, revision, spans, kind):
+        """The person's "no" to what the program said about each of these
+        runs of words: a kind of proofreading flag, or "personal_data"."""
 
         return self._edit(
-            lambda interview: interview.dismiss(revision, (span[0], span[1]), str(kind))
+            lambda interview: interview.dismiss(revision, _spans(spans), str(kind))
         )
+
+    # -- anonymization: every reply carries what the tab shows ----------------
+
+    def interview_anonymization(self, fresh=False):
+        """What the anonymization tab shows. Searches the text for personal
+        data first if it has changed since the last search, or if `fresh`."""
+
+        return self._edit(lambda interview: interview.anonymization(bool(fresh)))
+
+    def interview_accept(self, revision, spans, entity=None, category="", pseudonym=None):
+        """These runs of words name an entity: the existing one `entity`,
+        or a new one with this category and pseudonym (none: left visible)."""
+
+        return self._edit(
+            lambda interview: interview.accept(
+                revision,
+                _spans(spans),
+                None if entity is None else int(entity),
+                str(category or ""),
+                pseudonym,
+            )
+        )
+
+    def interview_mark(self, revision, span, category):
+        return self._edit(
+            lambda interview: interview.mark(revision, (span[0], span[1]), str(category))
+        )
+
+    def interview_remove_mention(self, revision, span):
+        return self._edit(
+            lambda interview: interview.remove_mention(revision, (span[0], span[1]))
+        )
+
+    def interview_set_category(self, revision, entity, category):
+        return self._edit(
+            lambda interview: interview.set_category(revision, int(entity), str(category))
+        )
+
+    def interview_set_pseudonym(self, revision, entity, pseudonym):
+        return self._edit(
+            lambda interview: interview.set_pseudonym(revision, int(entity), pseudonym)
+        )
+
+    def interview_join_entities(self, revision, entity, into):
+        return self._edit(
+            lambda interview: interview.join_entities(revision, int(entity), int(into))
+        )
+
+    def interview_name_speaker(self, revision, speaker, name):
+        return self._edit(
+            lambda interview: interview.name_speaker(revision, int(speaker), str(name or ""))
+        )
+
+    def _anonymized(self):
+        """The open interview with nothing left undecided, or the reply
+        that says why its anonymized text cannot be had."""
+
+        interview = self._interview
+        if interview is None:
+            return None, {"ok": False, "error": t("api.interview_not_open")}
+        try:
+            return interview.anonymized(), None
+        except OpenFindings as left:
+            # A text with undecided findings must not leave the device:
+            # quotes from it spread into reports and can never be pulled back.
+            return None, {"ok": False, "error": t("project.unresolved", count=left.count)}
+        except StaleRevision:
+            return None, {"ok": False, "stale": True, **interview.view()}
+        except Exception as error:
+            return None, _failed(error)
 
     def interview_set_topic(self, revision, turn_id, title=""):
         """A new topic begins at a turn; the title may be empty."""
@@ -416,37 +496,6 @@ class AppApi:
 
     def interview_remove_topic(self, revision, turn_id):
         return self._edit(lambda interview: interview.remove_topic(revision, int(turn_id)))
-
-    def interview_mark_anonymized(self, left=0, turns=None):
-        """Records that anonymization was carried through, with the
-        anonymized text of each turn: that text is what gets exported, not
-        the original. `left` is the number of findings still undecided."""
-
-        with self._interview_lock:
-            if self._interview is None:
-                return {"ok": False, "error": t("api.no_project")}
-            transcript = self._interview.transcript
-            anonymized = []
-            for item in turns or []:
-                index = transcript.turn_indexes.get(item.get("id"))
-                if index is None:
-                    continue
-                turn = transcript.turns[index]
-                anonymized.append(
-                    {
-                        "id": turn.id,
-                        "ordinal": index,
-                        "speaker": turn.speaker,
-                        "start": turn.start,
-                        "end": turn.end,
-                        "text": str(item.get("text") or ""),
-                    }
-                )
-            try:
-                self._interview_store.save_anonymized(anonymized, max(0, int(left)))
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True}
 
     def _keep_key_archive(self, archive, entries):
         """Puts the encrypted key into the interview file: the very same
@@ -894,23 +943,16 @@ class AppApi:
         that the lead put in the same folder: the network is none of the
         program's business."""
 
+        anonymized, refusal = self._anonymized()
+        if refusal is not None:
+            return refusal
         with self._interview_lock:
-            if self._interview is None:
+            if self._interview_store is None:
                 return {"ok": False, "error": t("api.interview_not_open")}
             try:
-                anonymized = self._interview_store.anonymized()
                 details = self._interview_store.details()
             except Exception as error:
                 return _failed(error)
-        # A transcript that is not anonymized must not leave the device:
-        # quotes from it spread into reports and can never be pulled back.
-        if anonymized is None:
-            return {"ok": False, "error": t("project.not_anonymized")}
-        if anonymized["unresolved"] > 0:
-            return {
-                "ok": False,
-                "error": t("project.unresolved", count=anonymized["unresolved"]),
-            }
 
         with self._study_lock:
             study_store = self._study_store(create=False)
@@ -937,9 +979,9 @@ class AppApi:
                     "respondent": parsed_name.respondent,
                     "duration": details.duration,
                     "moderator": details.moderator,
-                    "anonymized_at": anonymized["finished_at"],
+                    "anonymized_at": time.time(),
                 },
-                turns=anonymized["turns"],
+                turns=rendering.turns_for_export(anonymized),
                 notes=details.notes,
                 coder=self.researcher_name(),
             )
@@ -1304,7 +1346,16 @@ class AppApi:
         except Exception as error:
             return _failed(error)
 
-    def save_key_archive(self, suggested_name, content, password, entries=0):
+    def save_anonymized_text(self, suggested_name):
+        """Saves the anonymized transcript as a text file. Refused while a
+        finding is undecided."""
+
+        anonymized, refusal = self._anonymized()
+        if refusal is not None:
+            return refusal
+        return self.save_text(suggested_name, rendering.transcript_text(anonymized, anonymized=True))
+
+    def save_key_archive(self, suggested_name, password):
         """The anonymisation key exists only under a password.
 
         The archive is an ordinary zip: 7-Zip, WinRAR or the program itself
@@ -1317,6 +1368,11 @@ class AppApi:
             return {"ok": False, "error": t("api.window_not_ready")}
         if not str(password or ""):
             return {"ok": False, "error": t("api.key_needs_password")}
+        if self._interview is None:
+            return {"ok": False, "error": t("api.interview_not_open")}
+        interview = self._interview.value
+        content = rendering.key_text(interview)
+        entries = len(rendering.key(interview))
 
         safe_name = re.sub(
             r'[<>:"/\\|?*\x00-\x1f]', "_", Path(str(suggested_name)).name

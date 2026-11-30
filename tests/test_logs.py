@@ -49,14 +49,6 @@ class WindowErrorTests(unittest.TestCase):
             self.post("/page-error", {"level": "warning", "message": "interview_load: no interview"})
         self.assertTrue(logged.output[0].startswith("WARNING"))
 
-    def test_an_exception_in_a_request_is_logged_with_its_traceback(self):
-        with patch("alumenans.server.find_spans", side_effect=ValueError("boom")):
-            with self.assertLogs("alumenans.server", "ERROR") as logged:
-                with self.assertRaises(urllib.error.HTTPError):
-                    self.post("/analyze", {"text": "Text."})
-        self.assertIn("Traceback", logged.output[0])
-        self.assertIn("boom", logged.output[0])
-
 
 class ApplicationErrorTests(unittest.TestCase):
     def test_a_request_that_raises_is_logged_with_its_traceback(self):

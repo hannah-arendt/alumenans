@@ -5,7 +5,8 @@ transcript as transcription returned it, written once and never changed,
 and the interview as it stands now: the transcript and what the person
 decided about it. A change rewrites the rows of the turns it touched and
 the decisions that differ, in one transaction. Beside that it holds what
-the person wrote about the interview, and what anonymization produced.
+the person wrote about the interview, and the anonymization key under its
+password.
 
 A file made by another version of the program is refused: there is no
 conversion between versions.
@@ -15,7 +16,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import zlib
 from contextlib import closing
 from dataclasses import dataclass
@@ -24,7 +24,7 @@ from pathlib import Path
 # The SQLCipher driver under the stdlib name: its exceptions are its own.
 from sqlcipher3 import dbapi2 as sqlite3
 
-from alumenans.document.interview import Dismissal, Entity, Interview, Mention
+from alumenans.document.interview import Dismissal, Entity, Interview, Mention, SpeakerName
 from alumenans.document.transcript import Author, Transcript, Turn, Word, changed_turns
 from alumenans.i18n import t
 from alumenans.interview_name import parse_interview_name
@@ -34,7 +34,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -122,18 +122,11 @@ CREATE TABLE topic_marks (
     title   TEXT NOT NULL
 );
 
-CREATE TABLE speaker_labels (
+-- A speaker's real name, and the entity it names.
+CREATE TABLE speakers (
     speaker INTEGER PRIMARY KEY,
-    label   TEXT NOT NULL
-);
-
--- The text as it was when anonymization was last finished: the turns that
--- are exported, compressed. One row, absent until then.
-CREATE TABLE anonymized_transcript (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    finished_at REAL NOT NULL,
-    unresolved  INTEGER NOT NULL,  -- findings the person has not decided on
-    content     BLOB NOT NULL
+    name    TEXT NOT NULL,
+    entity  INTEGER NOT NULL REFERENCES entities (id)
 );
 
 -- The anonymization key, only as the password-protected archive that was
@@ -202,14 +195,13 @@ class InterviewStore:
 
     def create(self, machine: Transcript, details: Details) -> None:
         """Starts the interview from a fresh transcription, replacing the
-        interview, the details and the anonymized text that the file held.
+        interview and the details that the file held.
         A key archive stays: it may be the key to a text already sent out."""
 
         connection = self.connect()
         with connection:
             connection.execute("DELETE FROM turns")
             connection.execute("DELETE FROM document")
-            connection.execute("DELETE FROM anonymized_transcript")
             connection.execute(
                 "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?)",
                 (
@@ -270,7 +262,10 @@ class InterviewStore:
                 row[0]: Entity(*row) for row in connection.execute("SELECT * FROM entities")
             },
             topics=dict(connection.execute("SELECT * FROM topic_marks")),
-            speaker_labels=dict(connection.execute("SELECT * FROM speaker_labels")),
+            speakers={
+                speaker: SpeakerName(name, entity)
+                for speaker, name, entity in connection.execute("SELECT * FROM speakers")
+            },
             revision=revision,
             next_entity_id=next_entity_id,
         )
@@ -304,31 +299,6 @@ class InterviewStore:
         connection = self.connect()
         with connection:
             connection.execute("UPDATE interview SET guide = ?, notes = ?", (guide, notes))
-
-    def save_anonymized(self, turns: list[dict], unresolved: int) -> None:
-        """Keeps the anonymized turns, as they will be exported."""
-
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "INSERT OR REPLACE INTO anonymized_transcript VALUES (1, ?, ?, ?)",
-                (time.time(), unresolved, zlib.compress(json.dumps(turns).encode("utf-8"))),
-            )
-
-    def anonymized(self) -> dict | None:
-        """`finished_at`, `unresolved` and `turns`; None if anonymization was
-        never finished."""
-
-        row = self.connect().execute(
-            "SELECT finished_at, unresolved, content FROM anonymized_transcript"
-        ).fetchone()
-        if row is None:
-            return None
-        return {
-            "finished_at": row[0],
-            "unresolved": row[1],
-            "turns": json.loads(zlib.decompress(row[2])),
-        }
 
     def save_key_archive(self, content: bytes, entries: int) -> None:
         connection = self.connect()
@@ -397,22 +367,26 @@ class InterviewStore:
         def differs(name: str) -> bool:
             return previous is None or getattr(interview, name) != getattr(previous, name)
 
-        if differs("mentions") or differs("entities"):
-            # Mentions refer to entities, so they leave first and return last.
+        if differs("mentions") or differs("entities") or differs("speakers"):
+            # Mentions and speakers refer to entities, so they leave first
+            # and return last.
             connection.execute("DELETE FROM mentions")
+            connection.execute("DELETE FROM speakers")
             rewrite(
                 "entities",
                 [(entity.id, entity.category, entity.pseudonym) for entity in interview.entities.values()],
             )
             rewrite("mentions", [(*mention.span, mention.entity) for mention in interview.mentions])
+            rewrite(
+                "speakers",
+                [(speaker, named.name, named.entity) for speaker, named in interview.speakers.items()],
+            )
         if differs("dismissals"):
             rewrite(
                 "dismissals", [(*dismissal.span, dismissal.of) for dismissal in interview.dismissals]
             )
         if differs("topics"):
             rewrite("topic_marks", list(interview.topics.items()))
-        if differs("speaker_labels"):
-            rewrite("speaker_labels", list(interview.speaker_labels.items()))
 
 
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')

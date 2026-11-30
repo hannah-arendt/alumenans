@@ -7,7 +7,9 @@ One immutable value. Besides the transcript it holds:
   replaced by; an entity without a pseudonym is left visible.
 * dismissals: the program pointed at these words (a proofreading flag, a
   piece of personal data) and the person said no.
-* topic marks on turns, and the names of the speakers.
+* topic marks on turns, and the real names of the speakers, each of which
+  is an entity too: what stands in front of a speaker's turns follows from
+  what was decided for that entity.
 
 What the program finds is not here. Findings are computed from the
 transcript and laid over these decisions.
@@ -30,6 +32,7 @@ from alumenans.document.transcript import (
     Transcript,
     TurnId,
     letters,
+    same_wording,
     span_words,
 )
 from alumenans.document.transcript import validate as validate_transcript
@@ -38,6 +41,8 @@ EntityId = int
 
 # What a dismissal is a "no" to, when it is not a kind of proofreading flag.
 PERSONAL_DATA = "personal_data"
+# The category of a speaker's entity.
+PERSON = "person"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,10 +70,20 @@ class Entity:
     pseudonym: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class SpeakerName:
+    """A speaker's real name, as the person typed it, and the entity it
+    names."""
+
+    name: str
+    entity: EntityId
+
+
 @dataclass(frozen=True)
 class Interview:
     """Mentions do not overlap each other, so a mention is named by its
-    span. An entity exists exactly as long as it has a mention."""
+    span. An entity exists exactly as long as it has a mention or is a
+    speaker."""
 
     transcript: Transcript = Transcript()
     mentions: frozenset[Mention] = frozenset()
@@ -76,7 +91,7 @@ class Interview:
     entities: dict[EntityId, Entity] = field(default_factory=dict)
     # The title of the topic that starts at a turn; may be empty.
     topics: dict[TurnId, str] = field(default_factory=dict)
-    speaker_labels: dict[int, str] = field(default_factory=dict)
+    speakers: dict[int, SpeakerName] = field(default_factory=dict)
     revision: int = 0
     next_entity_id: EntityId = 1
 
@@ -220,6 +235,23 @@ def _mention(interview: Interview, spans: Iterable[Span], entity: Entity) -> Int
     )
 
 
+def mark(interview: Interview, span: Span, category: str, pseudonym: str | None) -> Interview:
+    """The person points at words the program did not find: a new entity,
+    mentioned there and at every other place where the same words stand and
+    nothing is mentioned yet. The person should not have to hunt for the
+    other places."""
+
+    transcript = interview.transcript
+    chosen = _place(transcript, span)
+    mentioned = [_place(transcript, mention.span) for mention in interview.mentions]
+    spans = [span]
+    for other in same_wording(transcript, span):
+        place = _place(transcript, other)
+        if not _overlap(place, chosen) and not any(_overlap(place, taken) for taken in mentioned):
+            spans.append(other)
+    return add_entity(interview, spans, category, pseudonym)
+
+
 def remove_mention(interview: Interview, span: Span) -> Interview:
     """These words name nothing after all."""
 
@@ -231,7 +263,7 @@ def remove_mention(interview: Interview, span: Span) -> Interview:
 
 def join_entities(interview: Interview, entity: EntityId, into: EntityId) -> Interview:
     """Two entities are one: the mentions of `entity` become mentions of
-    `into`, which keeps its category and pseudonym."""
+    `into`, which keeps its category and pseudonym. So does a speaker."""
 
     _entity(interview, entity)
     _entity(interview, into)
@@ -241,6 +273,10 @@ def join_entities(interview: Interview, entity: EntityId, into: EntityId) -> Int
             Mention(mention.span, into) if mention.entity == entity else mention
             for mention in interview.mentions
         ),
+        speakers={
+            speaker: replace(named, entity=into) if named.entity == entity else named
+            for speaker, named in interview.speakers.items()
+        },
     )
 
 
@@ -267,8 +303,29 @@ def _pseudonym(text: str | None) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Dismissals, topic marks, speakers
+# Speakers, dismissals, topic marks
 # ---------------------------------------------------------------------------
+
+
+def name_speaker(interview: Interview, speaker: int, name: str, pseudonym: str | None) -> Interview:
+    """Gives a speaker their real name. The first time, the name becomes a
+    new entity, a person with this pseudonym; after that the entity stays,
+    whatever the name is changed to. A blank name takes it back."""
+
+    name = " ".join(name.split())
+    speakers = dict(interview.speakers)
+    entities = interview.entities
+    next_entity_id = interview.next_entity_id
+    if not name:
+        speakers.pop(speaker, None)
+    elif speaker in speakers:
+        speakers[speaker] = replace(speakers[speaker], name=name)
+    else:
+        entity = Entity(next_entity_id, PERSON, _pseudonym(pseudonym))
+        entities = {**entities, entity.id: entity}
+        next_entity_id += 1
+        speakers[speaker] = SpeakerName(name, entity.id)
+    return _changed(interview, speakers=speakers, entities=entities, next_entity_id=next_entity_id)
 
 
 def dismiss(interview: Interview, spans: Sequence[Span], of: str) -> Interview:
@@ -295,15 +352,6 @@ def remove_topic(interview: Interview, turn_id: TurnId) -> Interview:
     )
 
 
-def set_speaker_label(interview: Interview, speaker: int, label: str) -> Interview:
-    """Names a speaker. A blank label takes the name back."""
-
-    labels = {**interview.speaker_labels, speaker: label.strip()}
-    if not labels[speaker]:
-        del labels[speaker]
-    return _changed(interview, speaker_labels=labels)
-
-
 # ---------------------------------------------------------------------------
 # Shared
 # ---------------------------------------------------------------------------
@@ -311,16 +359,24 @@ def set_speaker_label(interview: Interview, speaker: int, label: str) -> Intervi
 
 def _changed(interview: Interview, **fields) -> Interview:
     """The interview with these fields, as the next revision. Entities left
-    without a mention are removed."""
+    without a mention and without a speaker are removed."""
 
     after = replace(interview, **fields)
-    named = {mention.entity for mention in after.mentions}
+    named = _named(after)
     if named != after.entities.keys():
         entities = {key: entity for key, entity in after.entities.items() if key in named}
         after = replace(after, entities=entities)
     if after == interview:
         return interview
     return replace(after, revision=interview.revision + 1)
+
+
+def _named(interview: Interview) -> set[EntityId]:
+    """The entities that something refers to."""
+
+    return {mention.entity for mention in interview.mentions} | {
+        named.entity for named in interview.speakers.values()
+    }
 
 
 def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
@@ -365,7 +421,7 @@ def validate(interview: Interview) -> None:
     for key, entity in interview.entities.items():
         if entity.id != key or not 0 < key < interview.next_entity_id:
             raise InvalidInterview(f"entity {key} was not issued by this interview")
-    if {mention.entity for mention in interview.mentions} != interview.entities.keys():
+    if _named(interview) != interview.entities.keys():
         raise InvalidInterview("the entities are not exactly those that are mentioned")
     for turn in interview.topics:
         if turn not in transcript.turn_indexes:

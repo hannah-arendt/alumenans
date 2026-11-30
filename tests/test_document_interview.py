@@ -14,18 +14,20 @@ from alumenans.document.interview import (
     Interview,
     InvalidInterview,
     Mention,
+    SpeakerName,
     add_entity,
     add_mentions,
     dismiss,
     edit,
     follow,
     join_entities,
+    mark,
     remove_mention,
     remove_topic,
     retext,
     set_category,
     set_pseudonym,
-    set_speaker_label,
+    name_speaker,
     set_topic,
     validate,
 )
@@ -181,6 +183,17 @@ class AnonymizationTests(unittest.TestCase):
         after = checked(add_entity(start, [(2, 3)], "person", None))
         self.assertEqual(after.dismissals, {Dismissal((2, 2), "hearing")})
 
+    def test_marking_by_hand_takes_every_other_place_with_the_same_words(self):
+        start = interview_of("у Анны Павловны был «Анны Павловны» дом", "Анны Павловны, да. анны павловны")
+        start = add_entity(start, [(6, 6)], "person", None)  # the second "Павловны»"
+        marked = checked(mark(start, (2, 3), "person", "Персона 2"))
+        # Not where something is mentioned already, and not in lower case.
+        self.assertEqual(mentioned(marked), [("Анны Павловны", 2), ("Павловны»", 1), ("Анны Павловны,", 2)])
+        # The chosen words themselves replace what was mentioned there.
+        over = checked(mark(start, (5, 6), "org", "Организация 1"))
+        self.assertEqual(mentioned(over)[1], ("«Анны Павловны»", 2))
+        self.assertEqual(over.entities.keys(), {2})
+
     def test_mentions_that_do_not_fit_are_refused(self):
         start = add_entity(interview_of("звонил Иван Петров", "да"), [(2, 2)], "person", None)
         for spans, entity in (
@@ -248,12 +261,28 @@ class OtherDecisionTests(unittest.TestCase):
         with self.assertRaises(EditError):
             set_topic(start, 3, "Детство")
 
-    def test_a_speaker_is_named_and_a_blank_name_takes_it_back(self):
-        start = interview_of("раз", "два")
-        named = set_speaker_label(start, 2, " Респондент ")
-        self.assertEqual(named.speaker_labels, {2: "Респондент"})
-        self.assertEqual(set_speaker_label(named, 2, " ").speaker_labels, {})
-        self.assertIs(set_speaker_label(start, 2, ""), start)
+    def test_a_named_speaker_is_an_entity(self):
+        start = interview_of("раз", "два Ирина")
+        named = checked(name_speaker(start, 2, "  Ирина   Михайлова ", "Персона 1"))
+        self.assertEqual(named.speakers, {2: SpeakerName("Ирина Михайлова", 1)})
+        self.assertEqual(named.entities, {1: Entity(1, "person", "Персона 1")})
+        # Another name for the same speaker keeps the entity as it is.
+        renamed = checked(name_speaker(named, 2, "Ира", "Персона 5"))
+        self.assertEqual(renamed.speakers, {2: SpeakerName("Ира", 1)})
+        self.assertEqual(renamed.entities, named.entities)
+        # The entity lives while the speaker or a mention needs it.
+        both = checked(add_mentions(renamed, [(3, 3)], 1))
+        unnamed = checked(name_speaker(both, 2, " ", None))
+        self.assertEqual((unnamed.speakers, unnamed.entities.keys()), ({}, {1}))
+        self.assertEqual(checked(name_speaker(renamed, 2, "", None)).entities, {})
+        self.assertIs(name_speaker(start, 2, "", None), start)
+
+    def test_a_speaker_goes_with_the_entity_it_is_joined_into(self):
+        start = add_entity(interview_of("раз", "два Ирина"), [(3, 3)], "person", "Персона 1")
+        named = name_speaker(start, 2, "Ирина Михайлова", "Персона 2")
+        joined = checked(join_entities(named, 2, 1))
+        self.assertEqual(joined.speakers, {2: SpeakerName("Ирина Михайлова", 1)})
+        self.assertEqual(joined.entities.keys(), {1})
 
 
 class ValidateTests(unittest.TestCase):
@@ -344,7 +373,11 @@ class AnySequenceOfActionsTests(unittest.TestCase):
     def decision(self, rng, before):
         span = random_span(rng, before.transcript)
         entities = sorted(before.entities)
-        kind = rng.choice(("entity", "mention", "remove", "join", "pseudonym", "dismiss", "topic"))
+        kind = rng.choice(("entity", "mention", "remove", "join", "pseudonym", "dismiss", "topic", "speaker", "mark"))
+        if kind == "speaker":
+            return name_speaker(before, rng.randint(1, 2), rng.choice(("Ирина", "", "Иван")), "Персона 3")
+        if kind == "mark":
+            return mark(before, span, "person", None)
         if kind == "entity":
             return add_entity(before, [span], "person", rng.choice(("Персона 1", None)))
         if kind == "mention" and entities:
