@@ -105,8 +105,10 @@ class WiringTests(unittest.TestCase):
         encoding="utf-8"
     )
 
-    def test_the_rule_is_used_when_spans_are_collected(self):
-        self.assertIn("spans.extend(vocative_name_spans(text))", self.SOURCE)
+    def test_the_rule_is_one_of_the_sources_of_findings(self):
+        from alumenans.detection import findings, spans
+
+        self.assertIn(spans.vocative_name_spans, findings.SOURCES)
 
     def test_a_missing_morphology_does_not_break_the_rest(self):
         # The morphology dictionary is not a mandatory part of parsing.

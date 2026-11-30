@@ -103,31 +103,6 @@ class CacheTests(TemporaryCorpus):
         self.assertEqual(corpus.cache_status(case), "ok")
 
 
-class TranscriptTextTests(unittest.TestCase):
-    def test_turns_of_one_speaker_are_joined_and_located(self):
-        text, ranges = corpus.transcript_text(TURNS)
-        self.assertEqual(
-            text,
-            "Спикер 1: Расскажите, пожалуйста, о себе.\n\n"
-            "Спикер 2: Меня зовут Мария. Я живу в Казани.",
-        )
-        for turn, (start, end) in zip(TURNS, ranges):
-            self.assertEqual(text[start:end], turn["text"])
-
-    def test_a_topic_start_gets_a_time_mark_and_breaks_the_block(self):
-        turns = [dict(turn) for turn in TURNS]
-        turns[2]["topic_start"] = True
-        text, ranges = corpus.transcript_text(turns)
-        self.assertIn("\n\n[00:09]\n\nСпикер 2: Я живу в Казани.", text)
-        start, end = ranges[2]
-        self.assertEqual(text[start:end], "Я живу в Казани.")
-
-    def test_an_empty_turn_has_no_place(self):
-        turns = [TURNS[0], {"speaker": 2, "text": "  "}, TURNS[1]]
-        _, ranges = corpus.transcript_text(turns)
-        self.assertEqual(ranges[1], (-1, -1))
-
-
 class SnapshotTests(TemporaryCorpus):
     def test_canonical_text_does_not_depend_on_key_order_or_float_noise(self):
         first = corpus.canonical({"b": 0.1 + 0.2, "a": [1, {"y": 1, "x": 2}]})

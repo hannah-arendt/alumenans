@@ -18,15 +18,11 @@ UI = HTML + PACKAGE_DIR.joinpath("resources", "i18n.js").read_text(encoding="utf
 
 
 class WorkflowContractTests(unittest.TestCase):
-    def test_both_anonymization_entries_use_reviewed_text_flow(self):
+    def test_both_anonymization_entries_open_the_interview(self):
         self.assertIn('$("tabAnonymizer").onclick = openAnonymizer;', HTML)
         self.assertIn('$("btnProofToAnonymizer").onclick = openAnonymizer;', HTML)
-        # keepKey — so that returning to proofreading doesn't wipe out the replacements
-        # already made together with their key.
-        self.assertIn(
-            'load(mapped.text, proofFileName(PROOF.sourceName), {focusFirst:false, keepKey:true});',
-            HTML,
-        )
+        # The text is searched when the tab is opened, unless it was already.
+        self.assertIn("if (!ANON.view) await searchPersonalData();", HTML)
 
     def test_anonymizer_warmup_starts_from_proofreading(self):
         self.assertIn(
@@ -119,20 +115,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("Показать в тексте", HTML)
         self.assertNotIn('id="btnBackToTranscript"', HTML)
 
-    def test_the_anonymized_text_is_saved_only_when_nothing_is_pending(self):
-        # An undecided finding stays as the original words in buildClean().
-        self.assertIn(
-            "button.disabled = left > 0 || (!state.ents.length && !state.speakerRoles.size);",
-            HTML,
-        )
-        self.assertIn("const left = pendingEntities();", HTML)
-        handler = HTML.split('$("btnSaveTxt").onclick = () => {')[1].split("};")[0]
-        self.assertLess(
-            handler.index("if (pendingEntities() > 0) return;"),
-            handler.index("save(anonymisedName()"),
-        )
+    def test_the_anonymized_text_is_saved_only_when_nothing_is_open(self):
+        # The application refuses; the button says so beforehand.
+        self.assertIn("save.disabled = !view || ANON.scanning || view.open.length > 0;", HTML)
         # No other place may enable the button on its own terms.
-        self.assertEqual(HTML.count('$("btnSaveTxt").disabled = '), 2)
+        self.assertEqual(HTML.count("save.disabled = "), 1)
+        self.assertNotIn('$("btnSaveTxt").disabled = ', HTML)
 
     def test_proofreading_leads_only_to_anonymization(self):
         # No button saves the proofread text: it is not anonymized yet, and
@@ -148,7 +136,7 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_new_issue_is_centred_on_screen(self):
         self.assertIn("function centerInProof(node)", HTML)
-        self.assertIn("if (next) focusProofIssue(next);", HTML)
+        self.assertIn("if (active) focusProofIssue(active);", HTML)
 
     def test_batch_replacement_is_guarded(self):
         self.assertIn('data-proof-action="everywhere"', HTML)
@@ -236,8 +224,9 @@ class WorkflowContractTests(unittest.TestCase):
             'appCall("interview_split", revision, turn.id, before, after)',
             'appCall("interview_merge", revision, second.id)',
             'appCall("interview_set_speaker", revision, turn.id, Number(choice.value))',
-            'appCall("interview_undo")',
-            'appCall("interview_redo")',
+            'appCall(method, tab)',
+            'undoIn("proofreading", "interview_undo")',
+            'undoIn("anonymization", "interview_undo")',
         ):
             self.assertIn(call, HTML)
         # The window keeps no history and no word timings of its own.
@@ -249,8 +238,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_replace", revision, [[issue.span, text]])', HTML)
         self.assertIn('appCall("interview_replace", revision, replacements)', HTML)
         # Every edit is followed by a check, and a dismissed flag stays dismissed.
-        self.assertIn("takeTranscript(reply);\n        scheduleCheck();", HTML)
-        self.assertIn("found.flags.filter(flag => !PROOF.dismissed.has(flag.id))", HTML)
+        self.assertIn("if (check || reply.stale) scheduleCheck();", HTML)
+        self.assertIn('appCall("interview_dismiss", revision, [issue.span], issue.kind)', HTML)
+        self.assertIn("PROOF.issues = found.flags;", HTML)
         # The window no longer cuts text into words or asks over HTTP.
         for removed in ("PROOF_WORD_PATTERN", "/proofread", "issue.start"):
             self.assertNotIn(removed, HTML)
@@ -275,35 +265,37 @@ class WorkflowContractTests(unittest.TestCase):
     def test_the_anonymised_file_is_named_afresh(self):
         # The name must keep neither the part number nor any trace of «неанонимизирована» ("not anonymised").
         self.assertIn("function anonymisedName()", HTML)
-        self.assertIn('save(anonymisedName() + ".txt", buildClean());', HTML)
+        self.assertIn('appCall("save_anonymized_text", anonymisedName() + ".txt")', HTML)
         self.assertNotIn("btnSaveText", HTML)
         self.assertIn("Сохранить анонимизированный текст", UI)
 
-    def test_a_public_name_is_left_alone_by_default(self):
-        # The names dictionary is a protective list: Greenpeace and «Нужна помощь» ("Help Needed")
-        # give nobody away, and a transcript without them is unreadable.
-        self.assertIn("if (entity.public) publicIds.add(", HTML)
-        self.assertIn('g.status = "kept";', HTML)
-        self.assertIn("g.public = true;", HTML)
+    def test_the_tab_decides_nothing_and_computes_nothing(self):
+        # What is found, grouped, suggested and shown in place of a name
+        # comes from the application; the page draws it and sends back what
+        # the person does.
+        for removed in (
+            "const RULES", "function detect(", "function buildGroups(", "function takenNumbers(",
+            "function inflect(", "function buildClean(", "ANON_HISTORY", "/analyze", "/inflect",
+            "interview_mark_anonymized",
+        ):
+            with self.subTest(removed=removed):
+                self.assertNotIn(removed, HTML)
+        for call in (
+            'appCall("interview_anonymization", fresh)',
+            '"interview_accept", revision, ticked(), target ? target.id : null, category,',
+            'appCall("interview_dismiss", revision, ticked(), "personal_data")',
+            '"interview_set_pseudonym", revision, entity.id, input.value.trim()',
+            '"interview_set_category", revision, entity.id, button.dataset.recat',
+            '"interview_remove_mention", revision, button.dataset.remove.split("-").map(Number)',
+            'appCall("interview_join_entities", revision, entity.id, into)',
+            '"interview_name_speaker", revision, Number(input.dataset.speaker), input.value.trim()',
+        ):
+            with self.subTest(call=call):
+                self.assertIn(call, HTML)
 
-    def test_finishing_anonymisation_is_recorded(self):
-        # Exporting non-anonymised text is not allowed, and it is the program, not
-        # the person, that has to remember this.
-        self.assertIn("function markAnonymizationDone()", HTML)
-        self.assertIn(
-            'appCall("interview_mark_anonymized", pendingEntities(), anonymisedTurns())',
-            HTML,
-        )
-        self.assertIn("function pendingEntities()", HTML)
-
-    def test_one_person_gets_one_pseudonym(self):
-        # Entities come from the program: it knows cases and pronunciation and
-        # so sees that «Ирина Михайлова» and «Михайлова» are one person.
-        self.assertIn("function buildGroups(entities)", HTML)
-        self.assertIn("buildGroups(data.entities);", HTML)
-        self.assertIn("byMention.get(`${e.start}:${e.end}`)", HTML)
-        # Our own crude grouping remains: the html is also opened without the program.
-        self.assertIn("groupKey(e)", HTML)
+    def test_both_tabs_draw_a_turn_with_the_same_code(self):
+        self.assertIn("function turnArticle(turn, index, readOnly)", HTML)
+        self.assertEqual(HTML.count("turnArticle(turn, "), 3)
 
     def test_listening_to_a_turn_is_an_icon_not_a_caption(self):
         # The button is on every turn; a label repeated twenty times
@@ -340,14 +332,15 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("if (anonymizer) void loadSubjectTerms({suggest:true});", HTML)
         # The tick changes what counts as personal data,
         # so the findings are rebuilt.
-        self.assertIn("if (state.raw) await askModel();", HTML)
+        self.assertEqual(HTML.count("if (ANON.view) await searchPersonalData(true);"), 2)
 
     def test_work_is_written_to_the_project_file(self):
         self.assertIn('appCall(\n      "interview_create"', HTML)
         self.assertIn('appCall("interview_save_context", PROOF.guide, PROOF.notes)', HTML)
         self.assertIn('appCall("interview_load")', HTML)
         self.assertIn('id="btnResumeProject"', HTML)
-        self.assertIn('appCall("interview_set_topic", turn.id, turn.topic_start, turn.topic_title || "")', HTML)
+        self.assertIn('appCall("interview_set_topic", revision, turn.id, title)', HTML)
+        self.assertIn('appCall("interview_remove_topic", revision, turn.id)', HTML)
 
     def test_new_words_go_to_the_study_dictionary_first(self):
         # A word gets into the program's shared dictionary in a new version, and only
@@ -380,18 +373,6 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("export_interview")', HTML)
         self.assertNotIn("XMLHttpRequest", HTML)
 
-    def test_the_respondent_gets_the_pseudonym_from_the_file_name(self):
-        # Suggesting «Персона 1» ("Person 1") here would mean making
-        # the person type in every time what is already written in the file name.
-        self.assertIn("state.pseudonym = data.pseudonym", HTML)
-        self.assertIn("if (entity.self) selfIds.add(", HTML)
-        self.assertIn(
-            "if (g.self && state.pseudonym){ g.suggest = state.pseudonym; continue; }",
-            HTML,
-        )
-        # It's still a suggestion: the person makes the replacement with the button.
-        self.assertIn('value="${escAttr(g.pseudonym || g.suggest)}"', HTML)
-
     def test_the_study_folder_is_not_a_document_manager(self):
         """Documents arrive as a file from the lead rather than being picked by hand.
 
@@ -413,33 +394,25 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("В папке нет интервью с номерами", HTML)
 
     def test_a_missed_fragment_can_be_marked_by_hand(self):
-        """The right column missed something — we mark it ourselves, with a right-click.
-
-        A manual finding then behaves like any other: it goes into the
-        list, gets a pseudonym for its kind, is replaced with the same
-        button. There is deliberately no separate path for "manual"."""
+        """The program missed something: the person selects it and marks it,
+        with a right-click. The application makes it an entity, here and
+        wherever else the same words stand."""
 
         self.assertIn('id="anonMenu"', HTML)
-        self.assertIn('$("text").addEventListener("contextmenu"', HTML)
-        self.assertIn("function markSelection(cat, kind)", HTML)
-        self.assertIn("const MANUAL_KINDS = [", HTML)
-        # Place kinds are chosen right away: «Страна», «Регион», «Город», «Адрес» (country, region, city, address).
-        for kind in ('kind:"country"', 'kind:"region"', 'kind:"city"', 'kind:"address"'):
-            with self.subTest(kind=kind):
-                self.assertIn(kind, HTML)
-        # A kind chosen by hand beats what the model decided.
-        self.assertIn("g.placeKind = ownKind || placeKindsByKey.get(g.key)", HTML)
-        # All occurrences are added, not just the selected one.
-        self.assertIn("while ((idx = state.raw.indexOf(frag, idx + 1)) !== -1)", HTML)
+        self.assertIn('$("anonTurns").addEventListener("contextmenu"', HTML)
+        self.assertIn('appCall("interview_mark", revision, span, category)', HTML)
+        # The kind of place is chosen right away.
+        for category in ('"place:country"', '"place:region"', '"place:city"', '"place:address"'):
+            with self.subTest(category=category):
+                self.assertIn(category, HTML)
 
     def test_the_key_leaves_only_under_a_password(self):
         # The key restores personal data, so it never leaves the program
         # as plain text.
         self.assertIn('id="keyPassword"', HTML)
         self.assertIn("function askPassword()", HTML)
-        self.assertIn(
-            'appCall("save_key_archive", name, body, password, rows.length)', HTML
-        )
+        # The application writes the key; the page does not hold its text.
+        self.assertIn('appCall("save_key_archive", name, password)', HTML)
         # The key is no longer put into the project as plain text.
         self.assertNotIn("project_save_key", HTML)
         self.assertNotIn('save("КЛЮЧ-" + baseName()', HTML)

@@ -1,4 +1,4 @@
-"""The local HTTP server: the screen, the open recording, and text analysis.
+"""The local HTTP server: the screen and the open recording.
 
 Listens on 127.0.0.1 only and answers only the program's own window."""
 
@@ -11,15 +11,10 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from alumenans.current_audio import AUDIO_STATE, current_pseudonym
-from alumenans.detection.curated import dict_spans
+from alumenans.current_audio import AUDIO_STATE
 from alumenans.detection.models import MODEL_STATE, request_anonymizer_warmup
-from alumenans.detection.morphology import inflect_word
-from alumenans.detection.spans import entity_groups, find_spans
 from alumenans.i18n import t
-from alumenans.introduction import respondent_speaker
 from alumenans.paths import RESOURCES
-from alumenans.places import KINDS as PLACE_KINDS
 
 SCREEN = RESOURCES / "app.html"
 
@@ -240,17 +235,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(204, "")
             return
 
-        if self.path == "/inflect":
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                request = json.loads(self.rfile.read(length).decode("utf-8"))
-                word = inflect_word(request.get("phrase") or "", request.get("gram") or {})
-            except Exception:
-                log.exception("%s failed", self.path)
-                word = (request.get("phrase") if isinstance(request, dict) else "") or ""
-            self._send(200, json.dumps({"phrase": word}, ensure_ascii=False))
-            return
-
         if self.path == "/known-words":
             # Replacing throughout the text has to tell a proper name from
             # an ordinary word: «Морем» is a name, «морем» is the
@@ -273,56 +257,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"known": known}, ensure_ascii=False))
             return
 
-        if self.path != "/analyze":
-            self._send(404, json.dumps({"error": t("http.not_found")}))
-            return
-
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > LIMIT:
-            self._send(413, json.dumps({"error": t("http.file_too_large")}))
-            return
-
-        try:
-            request = json.loads(self.rfile.read(length).decode("utf-8"))
-            text = request.get("text") or ""
-        except Exception:
-            log.exception("%s failed", self.path)
-            self._send(400, json.dumps({"error": t("http.bad_request")}))
-            return
-
-        try:
-            spans = find_spans(text)
-        except ImportError:
-            # No Natasha — serve at least the dictionary findings.
-            spans = dict_spans(text)
-        except Exception as error:
-            log.exception("%s failed", self.path)
-            self._send(500, json.dumps({"error": str(error)}))
-            return
-
-        self._send(
-            200,
-            json.dumps(
-                {
-                    "spans": spans,
-                    "entities": entity_groups(text, spans),
-                    "model": dict(MODEL_STATE),
-                    # The pseudonym from the file name: the respondent is
-                    # labelled with it everywhere they are talked about —
-                    # and in the transcript itself it belongs wherever the
-                    # respondent names themselves.
-                    "pseudonym": current_pseudonym(),
-                    # Which of the speakers is the respondent. Needed to
-                    # label the turns with names rather than «Спикер 1»
-                    # ("Speaker 1"): on import MAXQDA and ATLAS.ti create a
-                    # code for every speaker, and the code «Спикер 1» across
-                    # twenty interviews means twenty different people.
-                    "respondent": respondent_speaker(text),
-                    "place_kinds": PLACE_KINDS,
-                },
-                ensure_ascii=False,
-            ),
-        )
+        self._send(404, json.dumps({"error": t("http.not_found")}))
 
 
 def free_port():

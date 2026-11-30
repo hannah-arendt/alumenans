@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from alumenans.api import AppApi
 from alumenans.detection.filters import keep_entity_span
+from alumenans.detection.models import MODEL_STATE
 from alumenans.launch import (
     is_incomplete_build,
     missing_packages,
@@ -137,7 +138,9 @@ class AppApiTests(unittest.TestCase):
         # Cleanup was applied to the fresh transcription.
         self.assertEqual(self.texts(created["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
         self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
-        self.assertEqual(call(self.api.interview_set_topic, 2, True, "Name")["ok"], True)
+        marked = call(self.api.interview_set_topic, 0, 2, "Name")
+        self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
+        self.assertEqual(call(self.api.interview_remove_topic, 0, 2)["stale"], True)
         loaded = call(self.api.interview_load)
         self.assertEqual(loaded["path"], created["path"])
         self.assertEqual(
@@ -147,9 +150,9 @@ class AppApiTests(unittest.TestCase):
                 "duration": 20.0,
                 "guide": "Another guide.",
                 "notes": "",
-                "topics": [{"turn": 2, "shown": True, "title": "Name"}],
             },
         )
+        self.assertEqual(loaded["state"]["transcript"]["topics"], [(2, "Name")])
         self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
 
     def test_without_a_finished_transcription_no_interview_is_created(self):
@@ -178,30 +181,33 @@ class AppApiTests(unittest.TestCase):
 
     def test_only_a_fully_anonymized_interview_is_exported(self):
         self.addCleanup(self.api._close_interview)
+        MODEL_STATE["gliner"] = "off"
         self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         self.api.interview_create("", "Notes.")
-        self.assertIn("ещё не", self.api.export_interview()["error"])
-
-        turns = [{"id": 2, "text": "Меня зовут [Персона 1]."}, {"id": 99, "text": "no such turn"}]
-        self.assertTrue(self.api.interview_mark_anonymized(1, turns)["ok"])
+        # The name was found and nothing is decided about it.
         self.assertIn("1", self.api.export_interview()["error"])
+        self.assertIn("1", self.api.save_anonymized_text("anonymized.txt")["error"])
 
-        self.assertTrue(self.api.interview_mark_anonymized(0, turns)["ok"])
+        view = self.api.interview_anonymization()["anonymization"]
+        [suggestion] = view["suggestions"]
+        accepted = self.api.interview_accept(
+            0, suggestion["spans"], suggestion["entity"], suggestion["category"], suggestion["pseudonym"]
+        )
+        self.assertTrue(accepted["ok"], accepted)
+        self.assertEqual(accepted["anonymization"]["open"], [])
         exported = self.api.export_interview()
         self.assertTrue(exported["ok"], exported)
         export = json.loads(Path(exported["path"]).read_text(encoding="utf-8"))
         self.assertEqual(
-            export["turns"],
-            [
-                {
-                    "id": "2",
-                    "ordinal": 1,
-                    "speaker": 2,
-                    "start": 10.0,
-                    "end": 12.8,
-                    "text": "Меня зовут [Персона 1].",
-                }
-            ],
+            export["turns"][1],
+            {
+                "id": "2",
+                "ordinal": 1,
+                "speaker": 2,
+                "start": 10.0,
+                "end": 12.8,
+                "text": "Меня зовут Персона 1.",
+            },
         )
         self.assertEqual(export["notes"], "Notes.")
         self.assertEqual(export["interview"]["moderator"], 1)
@@ -253,10 +259,17 @@ class AppApiTests(unittest.TestCase):
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 
-        replaced = self.api.interview_replace(0, [[[7, 7], "универмаг,"]])
+        # A flag the person dismissed stays away, also after a reopening.
+        kept = self.api.interview_dismiss(0, [[7, 7]], "hearing")
+        self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
+        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+        self.api.interview_load()
+        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+
+        replaced = self.api.interview_replace(1, [[[7, 7], "универмаг,"]])
         self.assertTrue(replaced["ok"], replaced)
         after = self.api.interview_check("Guide.", "Notes.")
-        self.assertEqual((after["revision"], after["flags"]), (1, []))
+        self.assertEqual((after["revision"], after["flags"]), (2, []))
 
     def test_choosing_another_recording_closes_the_interview(self):
         self.transcriber.result = transcription((1, "Как вас зовут?"))

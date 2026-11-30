@@ -5,6 +5,7 @@ import sys
 import unittest
 
 from alumenans.document.editing import retext
+from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import Author, from_machine_turns, validate
 from alumenans.paths import PACKAGE_DIR
 from alumenans.proofreading import (
@@ -248,33 +249,6 @@ class SuggestionTests(unittest.TestCase):
 
 
 class TopicTests(unittest.TestCase):
-    def test_explicit_topic_change_can_be_started_by_any_speaker(self):
-        result = analyze_proofreading(
-            [
-                {"start": 0, "end": 40, "speaker": 1, "text": "Мы говорим о работе."},
-                {"start": 40, "end": 120, "speaker": 2, "text": "Большой ответ о работе."},
-                {
-                    "start": 190,
-                    "end": 205,
-                    "speaker": 2,
-                    "text": "А теперь давайте поговорим про переезд.",
-                },
-            ]
-        )
-
-        self.assertEqual([topic["time"] for topic in result["topics"]], [190])
-
-    def test_uncertain_short_question_does_not_force_a_timecode(self):
-        result = analyze_proofreading(
-            [
-                {"start": 0, "end": 100, "speaker": 1, "text": "Начало разговора."},
-                {"start": 200, "end": 205, "speaker": 2, "text": "Как дела?"},
-                {"start": 205, "end": 260, "speaker": 1, "text": "Всё хорошо."},
-            ]
-        )
-
-        self.assertEqual(result["topics"], [])
-
     def test_reviewed_render_uses_exact_time_and_one_label_per_block(self):
         text = render_reviewed_transcript(
             [
@@ -351,6 +325,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(check(elsewhere)["flags"][0]["id"], first)
         self.assertEqual(check(nearby)["flags"][0]["id"], first)
 
+    def test_a_dismissed_flag_is_left_out(self):
+        transcript = self.transcript()
+        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "repeat")])["flags"][0]["id"], "hearing-7-7")
+        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "hearing")])["flags"], [])
+
     def test_a_flag_follows_its_word_when_the_turn_is_edited(self):
         edited, _ = retext(self.transcript(), 2, "Я потом ходила в магазин, потом домой.")
         self.assertEqual(check(edited)["flags"][0]["span"], [7, 7])
@@ -368,10 +347,6 @@ class CheckTests(unittest.TestCase):
              for turn in typed.turns]
         )
         self.assertEqual([turn["text"] for turn in found["turns"]], [turn.text for turn in typed.turns])
-
-    def test_topics_are_turns(self):
-        topics = check(self.transcript())["topics"]
-        self.assertLessEqual(set(topics), {1, 2})
 
 
 class CorpusTests(unittest.TestCase):

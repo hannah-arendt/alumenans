@@ -3,7 +3,6 @@
 import time
 from pathlib import Path
 
-from alumenans.interview_name import parse_interview_name
 from alumenans.transcription.core import probe_media_duration
 
 # ---------------------------------------------------------------------------
@@ -55,14 +54,3 @@ def audio_parts(paths):
         )
         start += length
     return file_parts
-
-
-def current_pseudonym():
-    """The respondent's pseudonym — the one in the audio file's name.
-    The trailing digit belongs to the recording number, not the name, and is not included here."""
-
-    path = AUDIO_STATE.get("paths") or []
-    if not path:
-        return ""
-    parsed_name = parse_interview_name(path[0])
-    return parsed_name.respondent if parsed_name.recognised else ""

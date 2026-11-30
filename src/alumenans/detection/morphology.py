@@ -57,33 +57,50 @@ def morph_tools():
     return _morph, _pymorphy
 
 
-def grammar_of(text, spans):
-    """For each finding, determine its case, number and gender in context."""
+@lru_cache(maxsize=4096)
+def _tagged(text):
+    """The words of a text that have grammar, each as (start, stop, part of
+    speech, grammar). Kept by text: the same turn is asked about again
+    every time the anonymized text is drawn."""
     from natasha import Doc
 
     (segmenter, morph), _ = morph_tools()
     doc = Doc(text)
     doc.segment(segmenter)
     doc.tag_morph(morph)
+    return tuple(
+        (
+            token.start,
+            token.stop,
+            token.pos,
+            {
+                "case": UD_CASE.get(token.feats.get("Case"), "nomn"),
+                "number": "plur" if token.feats.get("Number") == "Plur" else "sing",
+                "gender": (token.feats.get("Gender") or "").lower(),
+            },
+        )
+        for token in doc.tokens
+        if token.feats
+    )
 
-    tokens = [t for t in doc.tokens if t.feats]
+
+def grammar_of(text, spans):
+    """For each finding, determine its case, number and gender in context."""
+
+    tokens = _tagged(text)
     for span in spans:
         # Take the last content word of the finding: in «Мария Петровна»
         # ("Maria Petrovna") the whole group carries the case, but the tail
         # sets the form.
-        inside = [t for t in tokens if t.start >= span["start"] and t.stop <= span["stop"]]
+        inside = [token for token in tokens if token[0] >= span["start"] and token[1] <= span["stop"]]
         chosen = None
         for token in inside:
-            if token.pos in ("PROPN", "NOUN", "ADJ"):
+            if token[2] in ("PROPN", "NOUN", "ADJ"):
                 chosen = token
         if chosen is None and inside:
             chosen = inside[-1]
         if chosen is not None:
-            span["gram"] = {
-                "case": UD_CASE.get(chosen.feats.get("Case"), "nomn"),
-                "number": "plur" if chosen.feats.get("Number") == "Plur" else "sing",
-                "gender": (chosen.feats.get("Gender") or "").lower(),
-            }
+            span["gram"] = dict(chosen[3])
     return spans
 
 

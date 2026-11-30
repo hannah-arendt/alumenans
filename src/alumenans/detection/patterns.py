@@ -106,3 +106,132 @@ def caseless_spans(text):
 
 
 WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
+
+
+# ---------------------------------------------------------------------------
+# Rules that rely on the capital letter, and contacts.
+#
+# Where a rule is about the word after a lead word ("street", "company"), the
+# pattern matches both and the finding is its group `name`: the lead word
+# stays in the text.
+# ---------------------------------------------------------------------------
+
+_LB = r"(?<![0-9A-Za-zА-Яа-яЁё_])"
+_RB = r"(?![0-9A-Za-zА-Яа-яЁё_])"
+_CAP = r"[А-ЯЁ][а-яё-]+"
+_SURNAME = r"(?:ов|ев|ёв|ин|ын|енко|швили|дзе|ян|ук|юк)(?:[ауыме]|ым|ом|ой|ых|их)?"
+_PATRONYMIC = r"(?:ович|евич|ьевич|овна|евна|ьевна|инична)(?:[ауые]|ем|ой|ны)?"
+_HOUSE = r"(?:\s*,?\s*д(?:ом)?\.?\s*\d+[а-я]?)?(?:\s*,?\s*кв\.?\s*\d+)?"
+_GEO_LEAD = (
+    r"(?:город|улиц|проспект|переулк|переул|набережн|бульвар|шоссе|площад|"
+    r"деревн|сел|посёлк|поселк|микрорайон|район|област|кра[йея]|станиц|хутор)[а-яё]*"
+)
+_LEGAL_FORMS = r"ООО|ЗАО|ОАО|ПАО|АО|ИП|НКО|АНО|ФГБОУ|ФГБУ|МБОУ|ГБОУ|ГБУ|МУП|ГУП"
+# Words after which quotation marks do mean an organization. Without one,
+# «...» is direct speech, irony or a term.
+_ORG_LEAD = (
+    r"(?:" + _LEGAL_FORMS + r"|"
+    r"компани|фирм|заво[дт]|фабрик|банк|магазин|кафе|ресторан|издательств|газет|журнал|"
+    r"телеканал|радиостанци|центр|фонд|агентств|бюро|институт|университет|академи|колледж|"
+    r"техникум|школ|гимнази|лице[йя]|садик|больниц|поликлиник|клиник|санатори|комбинат|"
+    r"холдинг|корпораци|концерн|студи|салон|ателье|аптек|гостиниц|отел|театр|музе|"
+    r"библиотек|ансамбл|организаци|предприяти|учреждени|ассоциаци|профсоюз|"
+    r"проект|платформ|сервис)[а-яё]*"
+)
+
+CONTACT_RES = [
+    re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    re.compile(r"https?://\S+|" + _LB + r"(?:www|вк|vk)\.[a-zа-я0-9./_-]+", re.IGNORECASE),
+    re.compile(r"(?:\+7|" + _LB + r"8)[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}" + _RB),
+    re.compile(r"@[A-Za-z][A-Za-z0-9_]{3,}"),
+    # SNILS, the Russian social insurance number.
+    re.compile(_LB + r"\d{3}-\d{3}-\d{3}[\s-]?\d{2}" + _RB),
+    re.compile(_LB + r"ИНН[\s№:]*\d{10,12}" + _RB, re.IGNORECASE),
+    re.compile(_LB + r"паспорт[а-яё]*[\s№:]*\d{2}\s?\d{2}\s?\d{6}" + _RB, re.IGNORECASE),
+]
+
+# Common nouns that end like surnames.
+_NOT_SURNAMES = frozenset(
+    "один магазин причин мужчин женщин машин картин величин господин середин половин "
+    "витрин корзин гостин долин равнин морщин единственн россиян христиан апельсин "
+    "карантин бензин магнитин".split()
+)
+_SENTENCE_START = re.compile(r"(?:[.!?…]|\n)\s*[«\"(—–-]*\s*$")
+_INFLECTED_SURNAME = re.compile(r"(?:ов|ев|ёв|ин|ын)(?:а|у|ы|е|ой|ым|ом|ых|их)$", re.IGNORECASE)
+
+
+def _doubtful_surname(match: re.Match) -> bool:
+    """A lone word with a surname's ending that may well be an ordinary one.
+    At the start of a sentence the capital letter proves nothing, unless
+    the word is in a form that common nouns of this shape do not take."""
+
+    word = match.group(0)
+    if word.lower() in _NOT_SURNAMES:
+        return True
+    before = "\n" + match.string[max(0, match.start() - 80) : match.start()]
+    return bool(_SENTENCE_START.search(before)) and not _INFLECTED_SURNAME.search(word)
+
+
+# (category, pattern, doubtful): `doubtful` is True, False, or a function of
+# the match. In order: on a tie the earlier rule wins.
+CAPITAL_RULES = [
+    # The name after "street", "town" and the like, with a house number.
+    ("place", re.compile(_GEO_LEAD + r"\s{1,2}(?P<name>" + _CAP + _HOUSE + r")"), False),
+    (
+        "place",
+        re.compile(
+            _LB + r"(?:ул|пр-т|просп|пер|наб|бул|ш|г|гор|д|пос|с)\.\s{0,2}"
+            r"(?P<name>" + _CAP + _HOUSE + r")"
+        ),
+        False,
+    ),
+    # Given name, patronymic, surname; given name and patronymic.
+    ("person", re.compile(_LB + _CAP + r"\s" + _CAP + r"\s[А-ЯЁ][а-яё]+" + _SURNAME + _RB), False),
+    ("person", re.compile(_LB + _CAP + r"\s[А-ЯЁ][а-яё]+" + _PATRONYMIC + _RB), False),
+    # Initials on either side of a capitalized word.
+    ("person", re.compile(_LB + _CAP + r"\s?[А-ЯЁ]\.\s?[А-ЯЁ]\."), False),
+    ("person", re.compile(_LB + r"[А-ЯЁ]\.\s?[А-ЯЁ]\.\s?" + _CAP), False),
+    # A surname next to another capitalized word, in either order.
+    ("person", re.compile(_LB + _CAP + r"\s[А-ЯЁ][а-яё]{2,}" + _SURNAME + _RB), False),
+    ("person", re.compile(_LB + r"[А-ЯЁ][а-яё]{2,}" + _SURNAME + r"\s" + _CAP + _RB), False),
+    # A lone surname.
+    ("person", re.compile(_LB + r"[А-ЯЁ][а-яё]{2,}" + _SURNAME + _RB), _doubtful_surname),
+    # These endings are adjectives first of all.
+    (
+        "person",
+        re.compile(_LB + r"[А-ЯЁ][а-яё]{2,}(?:ский|ская|цкий|цкая|ского|скому|ской)" + _RB),
+        True,
+    ),
+    ("org", re.compile(_LB + r"(?:" + _LEGAL_FORMS + r")\s*«[^»\n]{2,60}»"), False),
+    (
+        "org",
+        re.compile(_ORG_LEAD + r"\s{1,2}(?P<name>«[^»\n]{2,60}»)", re.IGNORECASE),
+        False,
+    ),
+    ("org", re.compile(_ORG_LEAD + r"\s{1,2}(?P<name>[А-ЯЁ][А-Яа-яЁё-]{2,})"), False),
+]
+
+
+def _rule_spans(rules, by):
+    def spans(text):
+        out = []
+        for category, pattern, doubtful in rules:
+            for match in pattern.finditer(text):
+                group = "name" if "name" in pattern.groupindex else 0
+                weak = doubtful(match) if callable(doubtful) else doubtful
+                out.append(
+                    {
+                        "start": match.start(group),
+                        "stop": match.end(group),
+                        "cat": category,
+                        "conf": "weak" if weak else "strong",
+                        "by": by,
+                    }
+                )
+        return out
+
+    return spans
+
+
+contact_spans = _rule_spans([("contact", pattern, False) for pattern in CONTACT_RES], "contact")
+capital_spans = _rule_spans(CAPITAL_RULES, "rule")

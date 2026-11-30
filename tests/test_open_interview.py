@@ -5,10 +5,14 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from alumenans.document.editing import EditError
-from alumenans.document.transcript import from_machine_turns, validate
-from alumenans.open_interview import OpenInterview, StaleRevision
+from alumenans.document.interview import Interview, validate
+from alumenans.document.transcript import from_machine_turns
+from alumenans.detection import models
+from alumenans.detection.findings import detect
+from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import Details, InterviewStore
 
@@ -44,15 +48,15 @@ class OpenInterviewTests(unittest.TestCase):
         )
         machine = from_machine_turns(turns)
         self.store.create(machine, Details())
-        self.interview = OpenInterview(self.store, machine)
+        self.interview = OpenInterview(self.store, Interview(transcript=machine))
         return self.interview
 
     def texts(self):
         return [(turn.speaker, turn.text) for turn in self.interview.transcript.turns]
 
     def assert_saved(self):
-        validate(self.interview.transcript)
-        self.assertEqual(self.store.load(), self.interview.transcript)
+        validate(self.interview.value)
+        self.assertEqual(self.store.load(), self.interview.value)
 
     # -- reports -------------------------------------------------------------
 
@@ -115,7 +119,7 @@ class OpenInterviewTests(unittest.TestCase):
         ):
             with self.assertRaises(EditError):
                 action()
-        self.assertEqual(interview.transcript.revision, 0)
+        self.assertEqual(interview.value.revision, 0)
         self.assertFalse(interview.view()["can_undo"])
         self.assert_saved()
 
@@ -269,6 +273,146 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertFalse(change["can_redo"])
         self.assertEqual(interview.redo()["changed"], [])
 
+    def test_a_topic_mark_is_a_step_like_any_other(self):
+        interview = self.open()
+        marked = interview.set_topic(0, 2, "Work")
+        self.assertEqual((marked["revision"], marked["topics"], marked["changed"]), (1, [(2, "Work")], []))
+        self.assert_saved()
+        # The mark goes with its turn, and comes back with it.
+        self.assertEqual(interview.retext(1, 2, "")["topics"], [])
+        self.assertEqual(interview.undo()["topics"], [(2, "Work")])
+        self.assertEqual(interview.remove_topic(3, 2)["topics"], [])
+        self.assertEqual(interview.undo()["topics"], [(2, "Work")])
+        self.assertEqual(interview.undo()["topics"], [])
+        self.assert_saved()
+        with self.assertRaises(EditError):
+            interview.set_topic(6, 9, "")
+
+    def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
+        interview = self.open()
+        dismissed = interview.dismiss(0, [(2, 3)], "repeat")
+        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["can_undo"]), (1, [], True))
+        self.assertEqual(len(interview.value.dismissals), 1)
+        self.assert_saved()
+        interview.retext(1, 1, "Привет, как твои дела?")
+        self.assertEqual(interview.value.dismissals, frozenset())
+        interview.undo()
+        self.assertEqual(len(interview.value.dismissals), 1)
+        interview.undo()
+        self.assertEqual(interview.value.dismissals, frozenset())
+        self.assert_saved()
+        with self.assertRaises(EditError):
+            interview.dismiss(4, [(3, 4)], "repeat")
+
+    # -- anonymization -------------------------------------------------------
+
+    def anonymizing(self):
+        """An interview of two turns: words 1-5 and 6-8. Zarema (3) and
+        Kazan (5) are found in the first, Zarema (6) in the second."""
+
+        models.MODEL_STATE["gliner"] = "off"
+        return self.open(
+            machine_turn(1, "Вчера звонила Зарема из Казани.", 0.0),
+            machine_turn(2, "Зарема приедет завтра.", 10.0),
+        )
+
+    def test_the_text_is_searched_when_the_tab_asks_and_not_again_for_a_decision(self):
+        interview = self.anonymizing()
+        self.assertIsNone(interview.view()["anonymization"])
+        with patch("alumenans.open_interview.detect", wraps=detect) as search:
+            view = interview.anonymization()["anonymization"]
+            self.assertEqual([found["span"] for found in view["open"]], [(3, 3), (5, 5), (6, 6)])
+            self.assertEqual(
+                [(s["spans"], s["entity"], s["category"], s["pseudonym"]) for s in view["suggestions"]],
+                [(((3, 3), (6, 6)), None, "person", "Персона 1"), (((5, 5),), None, "place:city", "Город 1")],
+            )
+            accepted = interview.accept(0, [(3, 3)], None, "person", "Персона 1")
+            interview.anonymization()
+            self.assertEqual(search.call_count, 1)
+            # The text changed: the findings are those of another text.
+            edited = interview.retext(1, 2, "Зарема приедет послезавтра.")
+            self.assertIsNone(edited["anonymization"])
+            interview.anonymization()
+            self.assertEqual(search.call_count, 2)
+            interview.anonymization(fresh=True)
+            self.assertEqual(search.call_count, 3)
+
+        view = accepted["anonymization"]
+        self.assertEqual(accepted["changed"], [])
+        self.assertEqual(view["mentions"], [{"span": (3, 3), "entity": 1, "shown": "Персона 1"}])
+        self.assertEqual(
+            view["entities"],
+            [{"id": 1, "category": "person", "pseudonym": "Персона 1", "wordings": ["Зарема"], "mentions": 1}],
+        )
+        # What is left of the group is now suggested for the entity.
+        self.assertEqual(view["suggestions"][0]["spans"], ((6, 6),))
+        self.assertEqual(view["suggestions"][0]["entity"], 1)
+        self.assert_saved()
+
+    def test_decisions_about_names_are_steps_that_are_saved(self):
+        interview = self.anonymizing()
+        interview.anonymization()
+        interview.accept(0, [(3, 3), (6, 6)], None, "person", "Персона 1")
+        view = interview.accept(1, [(5, 5)], None, "place:city", None)["anonymization"]
+        self.assertEqual(view["open"], [])
+        self.assertEqual([mention["shown"] for mention in view["mentions"]], ["Персона 1", None, "Персона 1"])
+
+        view = interview.set_pseudonym(2, 2, "Город 1")["anonymization"]
+        self.assertEqual(view["mentions"][1]["shown"], "Города 1.")
+        view = interview.set_category(3, 2, "place:region")["anonymization"]
+        self.assertEqual(view["entities"][1]["category"], "place:region")
+        view = interview.remove_mention(4, (6, 6))["anonymization"]
+        self.assertEqual([found["span"] for found in view["open"]], [(6, 6)])
+        view = interview.dismiss(5, [(6, 6)], "personal_data")["anonymization"]
+        self.assertEqual(view["open"], [])
+        view = interview.mark(6, (2, 2), "other")["anonymization"]
+        self.assertEqual(view["mentions"][0], {"span": (2, 2), "entity": 3, "shown": "[скрыто]"})
+        view = interview.join_entities(7, 3, 1)["anonymization"]
+        self.assertEqual([entity["id"] for entity in view["entities"]], [1, 2])
+        self.assert_saved()
+        self.assertEqual(interview.undo()["anonymization"]["mentions"][0]["entity"], 3)
+        self.assert_saved()
+
+    def test_a_named_speaker_stands_under_the_pseudonym(self):
+        interview = self.anonymizing()
+        self.assertEqual(interview.view()["labels"], [(1, "Спикер 1"), (2, "Спикер 2")])
+        interview.anonymization()
+        named = interview.name_speaker(0, 1, "Зарема")
+        self.assertEqual(named["labels"], [(1, "Персона 1"), (2, "Спикер 2")])
+        view = named["anonymization"]
+        self.assertEqual(view["speakers"], [{"speaker": 1, "name": "Зарема", "entity": 1}])
+        # The same name in the text is suggested for the speaker's entity.
+        self.assertEqual((view["suggestions"][0]["spans"], view["suggestions"][0]["entity"]), (((3, 3), (6, 6)), 1))
+        self.assertEqual(interview.set_pseudonym(1, 1, "")["labels"][0], (1, "Зарема"))
+        self.assertEqual(interview.name_speaker(2, 1, "")["labels"][0], (1, "Спикер 1"))
+        self.assert_saved()
+
+    def test_undo_first_shows_the_tab_where_the_step_was_made(self):
+        interview = self.anonymizing()
+        interview.anonymization()
+        interview.set_topic(0, 2, "")
+        interview.accept(1, [(5, 5)], None, "place:city", "Город 1")
+        # Asked from proofreading: nothing changes, the reply says where to look.
+        shown = interview.undo("proofreading")
+        self.assertEqual((shown["switch"], shown["revision"]), ("anonymization", 2))
+        undone = interview.undo("anonymization")
+        self.assertEqual((undone.get("switch"), undone["revision"]), (None, 3))
+        self.assertEqual(interview.undo("anonymization")["switch"], "proofreading")
+        self.assertEqual(interview.redo("proofreading")["switch"], "anonymization")
+        # A change of the text is seen in both tabs.
+        interview.retext(3, 2, "Зарема приедет.")
+        self.assertNotIn("switch", interview.undo("anonymization"))
+        self.assert_saved()
+
+    def test_the_anonymized_interview_is_had_only_when_nothing_is_open(self):
+        interview = self.anonymizing()
+        with self.assertRaises(OpenFindings) as refused:
+            interview.anonymized()
+        self.assertEqual(refused.exception.count, 3)
+        interview.accept(0, [(3, 3), (6, 6)], None, "person", "Персона 1")
+        interview.dismiss(1, [(5, 5)], "personal_data")
+        self.assertIs(interview.anonymized(), interview.value)
+
     # -- everything together -------------------------------------------------------
 
     def test_the_window_may_call_from_any_thread(self):
@@ -298,7 +442,7 @@ class OpenInterviewTests(unittest.TestCase):
                 turn = generator.choice(transcript.turns) if transcript.turns else None
                 word = generator.choice(turn.words).id if turn else 0
                 last = generator.choice(turn.words).id if turn else 0
-                revision = transcript.revision
+                revision = interview.value.revision
                 text = " ".join(generator.choices(vocabulary, k=generator.randint(0, 5)))
                 actions = [
                     lambda: interview.retext(
@@ -310,6 +454,8 @@ class OpenInterviewTests(unittest.TestCase):
                     ),
                     lambda: interview.merge(revision, turn.id if turn else 0),
                     lambda: interview.set_speaker(revision, turn.id if turn else 0, generator.randint(1, 3)),
+                    lambda: interview.set_topic(revision, turn.id if turn else 0, text),
+                    lambda: interview.remove_topic(revision, turn.id if turn else 0),
                     interview.undo,
                     interview.redo,
                 ]

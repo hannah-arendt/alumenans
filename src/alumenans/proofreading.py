@@ -13,6 +13,7 @@ from functools import lru_cache
 from typing import Iterable, Sequence
 
 from alumenans.document.editing import retext
+from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import Author, Transcript, words_in_range
 from alumenans.paths import RESOURCES
 from alumenans.phonetics import phonetic_similarity
@@ -39,20 +40,6 @@ INTERNAL_DIALOGUE_DASH_RE = re.compile(
     r"(?<=[.!?…])\s+[—–]\s+(?=[А-ЯЁA-Z])"
 )
 
-EXPLICIT_TOPIC_RE = re.compile(
-    r"(?:"
-    r"\b(?:а\s+)?(?:теперь|сейчас)\b[^.!?]{0,80}"
-    r"(?:поговорим|обсудим|перейд[её]м)|"
-    r"\b(?:давай|давайте)\b[^.!?]{0,60}"
-    r"(?:поговорим|обсудим|перейд[её]м)|"
-    r"\bперейд[её]м\b[^.!?]{0,40}\bк\b|"
-    r"\bследующ(?:ая|ий|ее|ую)\s+(?:тема|вопрос|блок|часть)\b|"
-    r"\b(?:ещ[её]\s+один|другой)\s+вопрос\b|"
-    r"\bхочу\s+(?:теперь\s+)?(?:спросить|поговорить)\s+(?:о|об|про)\b|"
-    r"\bчто\s+касается\b"
-    r")",
-    re.IGNORECASE,
-)
 QUESTION_START_RE = re.compile(
     r"^\s*(?:[—–-]\s*)?(?:"
     r"а\s+|и\s+)?(?:"
@@ -656,8 +643,6 @@ def _coerce_turns(turns: Iterable[dict]) -> list[dict]:
                 "end": end,
                 "speaker": speaker,
                 "text": text,
-                "topic_start": False,
-                "topic_reason": None,
                 "words": words,
             }
         )
@@ -1399,107 +1384,6 @@ def _inconsistent_name_issues(
     return result
 
 
-def _content_terms(text: str) -> Counter:
-    terms = []
-    for match in WORD_RE.finditer(text):
-        word = match.group(0)
-        lower = word.lower().replace("ё", "е")
-        if len(lower) < 4 or lower in CONTENT_STOPWORDS or FILLER_RE.fullmatch(word):
-            continue
-        terms.append(_lemma(lower))
-    return Counter(terms)
-
-
-def _cosine(left: Counter, right: Counter) -> float:
-    if not left or not right:
-        return 0.0
-    dot = sum(value * right.get(key, 0) for key, value in left.items())
-    left_length = math.sqrt(sum(value * value for value in left.values()))
-    right_length = math.sqrt(sum(value * value for value in right.values()))
-    if not left_length or not right_length:
-        return 0.0
-    return dot / (left_length * right_length)
-
-
-def _window_text(
-    turns: Sequence[dict],
-    index: int,
-    *,
-    before: bool,
-    seconds: float = 100.0,
-) -> str:
-    anchor = turns[index]["start"]
-    selected = []
-    if before:
-        for turn in turns[:index]:
-            if anchor - turn["end"] <= seconds:
-                selected.append(turn["text"])
-    else:
-        for turn in turns[index:]:
-            if turn["start"] - anchor <= seconds:
-                selected.append(turn["text"])
-    return " ".join(selected)
-
-
-def _detect_topics(turns: list[dict], note_terms: Sequence[dict]) -> None:
-    if len(turns) < 3:
-        return
-    last_topic_time = turns[0]["start"]
-    note_keys = {
-        _normalized_letters(alias)
-        for term in note_terms
-        for alias in term["aliases"]
-        if len(_normalized_letters(alias)) >= 5
-    }
-
-    for index in range(1, len(turns)):
-        turn = turns[index]
-        since_last = turn["start"] - last_topic_time
-        if turn["start"] < 60 or since_last < 60:
-            continue
-
-        explicit = bool(EXPLICIT_TOPIC_RE.search(turn["text"]))
-        question = "?" in turn["text"] or bool(QUESTION_START_RE.search(turn["text"]))
-        previous_text = _window_text(turns, index, before=True)
-        next_text = _window_text(turns, index, before=False)
-        similarity = _cosine(
-            _content_terms(previous_text),
-            _content_terms(next_text),
-        )
-        current_terms = _content_terms(turn["text"])
-        previous_terms = _content_terms(previous_text)
-        novelty = (
-            sum(value for key, value in current_terms.items() if key not in previous_terms)
-            / max(1, sum(current_terms.values()))
-        )
-        normalized_current = _normalized_letters(" " + next_text[:500])
-        normalized_previous = _normalized_letters(previous_text)
-        new_note_cue = any(
-            key in normalized_current and key not in normalized_previous
-            for key in note_keys
-        )
-
-        reason = None
-        if explicit:
-            reason = t("proof.topic_explicit")
-        elif new_note_cue and question and since_last >= 90 and similarity < 0.22:
-            reason = t("proof.topic_notes")
-        elif (
-            question
-            and since_last >= 150
-            and similarity < 0.12
-            and novelty >= 0.62
-            and len(current_terms) >= 3
-        ):
-            reason = t("proof.topic_shift")
-
-        if reason is None:
-            continue
-        turn["topic_start"] = True
-        turn["topic_reason"] = reason
-        last_topic_time = turn["start"]
-
-
 def format_timecode(seconds: float) -> str:
     value = max(0, int(round(float(seconds))))
     hours, remainder = divmod(value, 3600)
@@ -1597,30 +1481,15 @@ def analyze_proofreading(
         )
     )
 
-    _detect_topics(cleaned_turns, (*note_terms, *guide_terms))
-    topics = [
-        {
-            "turn_id": turn["id"],
-            "turn_index": index,
-            "time": turn["start"],
-            "reason": turn["topic_reason"],
-            "text": turn["text"],
-        }
-        for index, turn in enumerate(cleaned_turns)
-        if turn["topic_start"]
-    ]
-
     return {
         "schema": 1,
         "turns": cleaned_turns,
         "issues": issues,
-        "topics": topics,
         "notes_terms": [term["canonical"] for term in note_terms],
         "guide_terms": [term["canonical"] for term in guide_terms],
         "guide_questions": list(guide_questions),
         "stats": {
             "issues": len(issues),
-            "topics": len(topics),
         },
         "text": render_reviewed_transcript(cleaned_turns),
     }
@@ -1647,15 +1516,19 @@ def clean(transcript: Transcript) -> Transcript:
     return transcript
 
 
-def check(transcript: Transcript, notes: str = "", guide: str = "") -> dict:
+def check(
+    transcript: Transcript,
+    notes: str = "",
+    guide: str = "",
+    dismissals: Iterable[Dismissal] = (),
+) -> dict:
     """What a proofreader should look at.
 
     `flags`: each with the span of words it is about and the `text` the
     check pointed at. That text may be part of a word, such as a word
-    without its comma; the flag is on the whole word. A flag's `id` stays
-    the same while its words and its text do, so the same finding can be
-    recognised after other words were edited. `topics`: the turns where a
-    new topic seems to begin."""
+    without its comma; the flag is on the whole word. There is at most one
+    flag of a kind on a span, and its `id` names the two. A flag that one
+    of `dismissals` says no to is left out."""
 
     found = analyze_proofreading(
         [
@@ -1681,24 +1554,22 @@ def check(transcript: Transcript, notes: str = "", guide: str = "") -> dict:
         guide,
     )
     flags = []
+    taken = {(dismissal.of, dismissal.span) for dismissal in dismissals}
     for issue in found["issues"]:
         turn = transcript.turns[issue["turn_index"]]
         first, count = words_in_range(turn, issue["start"], issue["end"])
-        if not count:
+        span = (turn.words[first].id, turn.words[first + count - 1].id) if count else None
+        if span is None or (issue["kind"], span) in taken:
             continue
-        span = [turn.words[first].id, turn.words[first + count - 1].id]
-        text = hashlib.sha1(issue["text"].encode("utf-8")).hexdigest()[:8]
+        taken.add((issue["kind"], span))
         flags.append(
             {
-                "id": f"{issue['kind']}-{span[0]}-{span[1]}-{text}",
+                "id": f"{issue['kind']}-{span[0]}-{span[1]}",
                 "kind": issue["kind"],
-                "span": span,
+                "span": list(span),
                 "text": issue["text"],
                 "message": issue["message"],
                 "suggestion": issue["suggestion"],
             }
         )
-    return {
-        "flags": flags,
-        "topics": [transcript.turns[topic["turn_index"]].id for topic in found["topics"]],
-    }
+    return {"flags": flags}
