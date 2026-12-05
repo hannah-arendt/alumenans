@@ -175,6 +175,53 @@ class ReferenceTests(TemporaryCorpus):
         case.reference_path.write_text(draft, encoding="utf-8")
         self.assertEqual(corpus.metrics(case)["wer"], 0.0)
 
+    def test_an_interview_corrected_in_the_app_becomes_a_reference(self):
+        from alumenans.document.interview import Interview, mark
+        from alumenans.document.transcript import from_machine_turns
+        from alumenans.storage.cipher import StudySecret
+        from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
+
+        case = make_case(self.root, audio="a.m4a")
+        machine = from_machine_turns(
+            [
+                {
+                    "speaker": turn["speaker"],
+                    "words": [
+                        {"text": word, "start": turn["start"] + index, "end": turn["start"] + index + 0.5}
+                        for index, word in enumerate(turn["text"].split())
+                    ],
+                }
+                for turn in TURNS
+            ]
+        )
+        name, city = machine.turns[1].words[-1], machine.turns[2].words[-1]
+        opened = Interview(transcript=machine)
+        # One entity is masked and one is left visible: both are marks.
+        corrected = mark(opened, (name.id, name.id), "person", "Персона 1")
+        corrected = mark(corrected, (city.id, city.id), "place:city", None)
+        study = self.root / "study"
+        store = InterviewStore(
+            interview_path_for(case.audio, study), StudySecret.create("a password")
+        )
+        store.create(machine, Details("a.m4a", 14.0))
+        store.save(corrected, opened)
+        store.close()
+
+        reference = corpus.study_reference(case, study, "a password")
+        self.assertEqual(
+            reference.splitlines(),
+            [
+                "[00:00.0] Спикер 1: Расскажите, пожалуйста, о себе.",
+                "[00:04.0] Спикер 2: Меня зовут {{person:Мария}}.",
+                "[00:09.0] Спикер 2: Я живу в {{place:Казани}}.",
+                "[00:12.6]",
+            ],
+        )
+        with self.assertRaises(corpus.CorpusError):
+            corpus.study_reference(case, study, "another password")
+        with self.assertRaises(corpus.CorpusError):
+            corpus.study_reference(case, self.root / "empty", "a password")
+
     def test_recognition_is_measured_against_the_reference(self):
         case = make_case(self.root, audio="a.m4a")
         heard = [dict(turn) for turn in TURNS]

@@ -73,6 +73,23 @@ Because the draft starts from the machine's own words, the error rate measured
 against it comes out a little too low: an error nobody noticed stays in the
 reference.
 
+### Correcting it in the app
+
+The app is the easier place to listen and correct. Open the recording there
+(the same file as in the case folder), proofread it, and in the anonymization
+tab accept every real finding with the right category, mark what the program
+missed, and dismiss the false findings. Masking is not needed: an entity that
+is left visible is marked just the same. A finding that is neither accepted
+nor dismissed is not a mark. Then:
+
+```
+make corpus A="reference my-interview --study /path/to/study-folder"
+```
+
+It asks for the study password, reads the interview file that the app keeps in
+the study folder, and writes `reference.txt` from it, replacing the one that
+was there.
+
 ## Checking
 
 ```

@@ -10,6 +10,7 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py new my-interview
     python tools/corpus.py transcribe [CASE ...]
     python tools/corpus.py draft [CASE ...]
+    python tools/corpus.py reference CASE --study FOLDER
     python tools/corpus.py run [CASE ...]
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import difflib
+import getpass
 import hashlib
 import json
 import os
@@ -603,6 +605,66 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
     return "\n".join(lines) + "\n"
 
 
+def marked_reference(interview) -> str:
+    """An interview as reference.txt: the text as the person left it, each
+    mention marked with its entity's category. Whether the entity is masked
+    makes no difference, as it makes none in the reference."""
+
+    from alumenans import rendering
+    from alumenans.document.transcript import bare, span_words
+
+    transcript = interview.transcript
+    marked = {}
+    for mention in interview.mentions:
+        text = " ".join(word.text for word in span_words(transcript, mention.span))
+        # The mark goes around the words, inside the punctuation at their edges.
+        core = bare(text)
+        start = text.find(core)
+        category = interview.entities[mention.entity].category.split(":")[0]
+        marked[mention.span] = (
+            f"{text[:start]}{{{{{category}:{core}}}}}{text[start + len(core):]}"
+        )
+    lines = [
+        f"[{_precise_clock(turn.start)}] Спикер {turn.speaker}: {rendering.turn_text(turn, marked)}"
+        for turn in transcript.turns
+    ]
+    end = max((turn.end for turn in transcript.turns), default=0.0)
+    lines.append(f"[{_precise_clock(end + 0.1)}]")
+    return "\n".join(lines) + "\n"
+
+
+def study_reference(case: Case, study: Path, password: str) -> str:
+    """reference.txt from the case's recording as it was corrected in the
+    app: the interview file that the app keeps in the study folder."""
+
+    from alumenans.storage import cipher
+    from alumenans.storage.interview_store import (
+        InterviewFileError,
+        InterviewStore,
+        interview_path_for,
+    )
+
+    if not case.audio:
+        raise CorpusError(f"{case.name}: case.toml names no recording.")
+    path = interview_path_for(case.audio, study)
+    if not path.is_file():
+        raise CorpusError(
+            f"{case.name}: no interview file {path}. "
+            f"Open {case.audio.name} in the app with this study folder first."
+        )
+    try:
+        store = InterviewStore(path, cipher.StudySecret.for_file(path, password))
+        try:
+            interview = store.load()
+        finally:
+            store.close()
+    except (cipher.CipherError, InterviewFileError) as error:
+        raise CorpusError(f"{case.name}: {error}") from error
+    if interview is None:
+        raise CorpusError(f"{case.name}: {path} holds no transcript yet.")
+    return marked_reference(interview)
+
+
 def _precise_clock(seconds: float) -> str:
     value = max(0.0, float(seconds))
     hours, rest = divmod(value, 3600)
@@ -779,6 +841,16 @@ def command_draft(arguments) -> int:
     return 0
 
 
+def command_reference(arguments) -> int:
+    (case,) = select([arguments.case])
+    password = getpass.getpass("Study password: ")
+    case.reference_path.write_text(
+        study_reference(case, arguments.study, password), encoding="utf-8"
+    )
+    print(f"{case.name}: wrote {case.reference_path}")
+    return 0
+
+
 def command_run(arguments) -> int:
     changed = 0
     for case in select(arguments.cases):
@@ -864,6 +936,15 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument("cases", nargs="*")
     draft.add_argument("--no-marks", action="store_true", help="don't pre-mark personal data")
     draft.set_defaults(run=command_draft)
+
+    reference = commands.add_parser(
+        "reference", help="write reference.txt from the interview as corrected in the app"
+    )
+    reference.add_argument("case")
+    reference.add_argument(
+        "--study", type=Path, required=True, help="the study folder the app keeps the interview in"
+    )
+    reference.set_defaults(run=command_reference)
 
     for name, function, text in (
         ("run", command_run, "run the stages and show what changed since the accepted snapshots"),
