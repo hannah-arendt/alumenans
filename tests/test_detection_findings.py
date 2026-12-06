@@ -137,11 +137,12 @@ class DetectTests(unittest.TestCase):
         transcript = transcript_of("Вчера приходила Мария Петровна Соколова.")
         self.assertEqual([wording for wording, _, _ in found_in(transcript)], ["Мария Петровна Соколова."])
 
-    def test_a_place_says_what_kind_it_is(self):
+    def test_a_place_is_found_without_a_guess_at_its_kind(self):
+        # The person chooses the kind (city, country) in the anonymization tab.
         transcript = transcript_of("Мы переехали из Грузии в город Тверь.")
         self.assertEqual(
             [(wording, category) for wording, category, _ in found_in(transcript)],
-            [("Грузии", "place:country"), ("Тверь.", "place:city")],
+            [("Грузии", "place"), ("Тверь.", "place")],
         )
 
     def test_a_wording_found_once_is_found_in_every_turn(self):
@@ -267,7 +268,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(len(edited.mentions), 2)
         self.assertEqual(
             self.suggested(edited, detect(edited.transcript)),
-            [(["Зарема"], 1, "person", "Персона 1"), (["Казань."], 2, "place:city", "Город 1")],
+            [(["Зарема"], 1, "person", "Персона 1"), (["Казань."], 2, "place", "Место 1")],
         )
 
 

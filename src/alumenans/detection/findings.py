@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from alumenans.detection.curated import dict_spans
 from alumenans.detection.filters import keep_entity_span
 from alumenans.detection.models import MODEL_STATE
-from alumenans.detection.morphology import lemma_of
 from alumenans.detection.patterns import capital_spans, contact_spans
 from alumenans.detection.spans import (
     false_start_spans,
@@ -23,7 +22,6 @@ from alumenans.detection.spans import (
 )
 from alumenans.document.interview import PERSONAL_DATA, Interview
 from alumenans.document.transcript import Span, Transcript, Turn, bare, span_words, words_in_range
-from alumenans.places import place_kind
 
 # The sources that read one turn's text, each returning character ranges.
 # In this order: of two findings that are otherwise equal, the one from the
@@ -48,7 +46,7 @@ class Finding:
     """These words look like personal data of this category."""
 
     span: Span
-    # "person", "org", "place:city", "contact", "age", "birth".
+    # "person", "org", "place", "contact", "age", "birth".
     category: str
     # How sure the source is, from 0 to 1.
     score: float
@@ -97,15 +95,10 @@ def _in_turn(turn: Turn) -> list[_Placed]:
             first, count = words_in_range(turn, span["start"], span["stop"])
             if not count or not keep_entity_span(text, span):
                 continue
-            category = span["cat"]
-            if category == "place":
-                before = text[max(0, span["start"] - 40) : span["start"]]
-                kind = place_kind(text[span["start"] : span["stop"]], before=before, lemma=lemma_of)
-                category = "place" if kind == "place" else f"place:{kind}"
             score = 0.5 if span.get("conf") == "weak" else 1.0
             finding = Finding(
                 (turn.words[first].id, turn.words[first + count - 1].id),
-                category,
+                span["cat"],
                 score,
                 span["by"],
             )
