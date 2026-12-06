@@ -40,6 +40,7 @@ def machine_turn(speaker, text, start=0.0, step=1.0, length=0.8):
                 "start": start + step * index,
                 "end": start + step * index + length,
                 "confidence": 0.9,
+                "alternatives": [["иначе", 0.3]],
             }
             for index, word in enumerate(text.split())
         ],
@@ -67,16 +68,18 @@ class ReplaceWordsTests(unittest.TestCase):
         word = after.turns[0].words[0]
         self.assertEqual((word.id, word.text, word.start, word.end), (1, "Привет,", 0.0, 0.8))
         self.assertEqual(word.confidence, 0.9)
+        self.assertEqual(word.alternatives, (("иначе", 0.3),))
         self.assertEqual(word.author, Author.SPEECH_MODEL)
         self.assertEqual(mapping, Mapping())
 
-    def test_retyped_letters_keep_the_word_and_its_time_but_not_the_confidence(self):
+    def test_retyped_letters_keep_the_word_and_its_time_but_not_what_the_model_said_of_it(self):
         before = one_turn("по Морем гуляли")
         after, mapping = apply(before, ReplaceWords(1, 1, 1, ("Марем",)))
         validate(after)
         word = after.turns[0].words[1]
         self.assertEqual((word.id, word.text, word.start, word.end), (2, "Марем", 1.0, 1.8))
         self.assertIsNone(word.confidence)
+        self.assertEqual(word.alternatives, ())
         self.assertEqual(word.author, Author.HUMAN)
         self.assertEqual(word.origin, (2,))
         self.assertEqual(mapping, Mapping({}, frozenset({2})))
@@ -488,9 +491,11 @@ class AnySequenceOfEditsTests(unittest.TestCase):
             if word_id in mapping.retyped:
                 self.assertNotEqual(letters(new[word_id].text), letters(old[word_id].text))
                 self.assertIsNone(new[word_id].confidence)
+                self.assertEqual(new[word_id].alternatives, ())
             else:
                 self.assertEqual(letters(new[word_id].text), letters(old[word_id].text))
                 self.assertEqual(new[word_id].confidence, old[word_id].confidence)
+                self.assertEqual(new[word_id].alternatives, old[word_id].alternatives)
                 self.assertEqual(new[word_id].origin, old[word_id].origin)
 
         # New words that replaced old ones are heard inside the old ones' time.

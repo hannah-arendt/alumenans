@@ -162,27 +162,30 @@ class RecognitionWorkerTests(unittest.TestCase):
 
     def test_audio_is_recognized_once_before_words_are_assigned_to_speakers(self):
         class Model:
+            """The speech model as the worker uses it: the table of a
+            fragment, one row for every 40 ms."""
+
+            _vocab = {
+                0: "<blk>", 1: " Первая", 2: " реплика", 3: ".", 4: " Вторая",
+                5: " а", 6: " и", 7: ",",
+            }
+            _blank_idx = 0
+
             def __init__(self):
+                self.asr = self
                 self.calls = []
 
-            def with_timestamps(self):
-                return self
+            def _preprocessor(self, waveforms, lengths):
+                self.calls.append(int(lengths[0]))
+                return waveforms, lengths
 
-            def recognize(self, samples, *, sample_rate):
-                self.calls.append((len(samples), sample_rate))
-                self.sample_rate = sample_rate
-                return SimpleNamespace(
-                    text="Первая реплика. Вторая реплика.",
-                    tokens=[
-                        " Первая",
-                        " реплика",
-                        ".",
-                        " Вторая",
-                        " реплика",
-                        ".",
-                    ],
-                    timestamps=[1, 3, 4, 12, 14, 15],
-                )
+            def _encode(self, features, lengths):
+                frames = int(lengths[0]) // 640
+                table = np.full((1, frames, len(self._vocab)), -20.0, dtype=np.float32)
+                said = {25: 1, 75: 2, 100: 3, 300: 4, 350: 2, 375: 3}
+                for frame in range(frames):
+                    table[0, frame, said.get(frame, 0)] = 0.0
+                return table, np.asarray([frames])
 
         class Vad:
             @staticmethod
@@ -211,7 +214,7 @@ class RecognitionWorkerTests(unittest.TestCase):
             samples, words, spans, paths, progress=JsonProgress()
         )
 
-        self.assertEqual(model.calls, [(23 * 16_000, 16_000)])
+        self.assertEqual(model.calls, [23 * 16_000])
         self.assertEqual(
             [(turn.speaker, turn.text) for turn in turns],
             [(1, "Первая реплика."), (2, "Вторая реплика.")],

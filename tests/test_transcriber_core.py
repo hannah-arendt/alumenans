@@ -18,7 +18,6 @@ from alumenans.transcription.core import (
     plan_asr_chunks,
     renumber_speakers,
     render_transcript,
-    timed_words_from_tokens,
     validate_media_path,
     validate_speaker_count,
     viterbi_path,
@@ -170,30 +169,6 @@ class RecognitionWindowTests(unittest.TestCase):
         self.assertTrue(
             all(chunk.end - chunk.start <= 24 for chunk in continuous)
         )
-
-    def test_tokens_become_timestamped_words(self):
-        words = timed_words_from_tokens(
-            [" Пр", "и", "вет", ",", " ", "мир", "!"],
-            [0.0, 0.1, 0.2, 0.3, 0.7, 0.8, 1.1],
-            chunk_start=10,
-            chunk_end=12,
-        )
-
-        self.assertEqual([word.text for word in words], ["Привет,", "мир!"])
-        self.assertEqual(words[0].start, 10)
-        self.assertGreaterEqual(words[1].start, 10.8)
-
-    def test_low_token_score_is_preserved_as_word_confidence(self):
-        words = timed_words_from_tokens(
-            [" Сло", "во", "."],
-            [0.0, 0.2, 0.4],
-            chunk_start=0,
-            chunk_end=1,
-            logprobs=[-0.01, -0.6, -0.02],
-        )
-
-        self.assertEqual(len(words), 1)
-        self.assertLess(words[0].confidence, 0.56)
 
     def test_words_are_assigned_after_recognition(self):
         turns = words_to_transcript_turns(

@@ -49,7 +49,6 @@ from alumenans.transcription.core import (
     split_timed_words_into_phrases,
     frames_to_spans,
     glue_chunk_words,
-    timed_words_from_tokens,
     validate_media_path,
     validate_speaker_count,
     viterbi_path,
@@ -988,15 +987,23 @@ def recognize_words(
     in recognition."""
 
     _offline_model_environment()
+    import numpy as np
     import onnx_asr
 
+    from alumenans.transcription.decoding import recognized_words
+
     progress.emit("speech", t("transcription.loading_recognition"))
+    # The words are read from the model's whole table (see `decoding`),
+    # which the package computes and has no public way to hand out. Its
+    # `recognize` does these same two steps and then keeps only the chosen
+    # pieces. The names are private to the package: check them when its
+    # version in pyproject.toml changes.
     model = onnx_asr.load_model(
         ASR_MODEL_NAME,
         paths.asr,
         quantization="int8",
         providers=["CPUExecutionProvider"],
-    ).with_timestamps()
+    ).asr
     vad = onnx_asr.load_vad(
         "silero",
         paths.vad,
@@ -1029,19 +1036,17 @@ def recognize_words(
         fragment = samples[start_frame:end_frame]
         chunk_words.append([])
         if len(fragment) >= int(0.18 * TARGET_SAMPLE_RATE):
-            recognized = model.recognize(
-                fragment,
-                sample_rate=TARGET_SAMPLE_RATE,
+            tables, lengths = model._encode(
+                *model._preprocessor(
+                    fragment[None, :], np.asarray([len(fragment)], dtype=np.int64)
+                )
             )
-            tokens = recognized.tokens or []
-            timestamps = recognized.timestamps or []
-            logprobs = getattr(recognized, "logprobs", None) or None
-            chunk_words[-1] = timed_words_from_tokens(
-                tokens,
-                timestamps,
+            chunk_words[-1] = recognized_words(
+                tables[0, : int(lengths[0])],
+                model._vocab,
+                model._blank_idx,
                 chunk_start=start_frame / TARGET_SAMPLE_RATE,
                 chunk_end=end_frame / TARGET_SAMPLE_RATE,
-                logprobs=logprobs,
             )
         progress.emit(
             "speech",

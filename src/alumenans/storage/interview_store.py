@@ -34,7 +34,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -75,7 +75,8 @@ CREATE TABLE words (
     end        REAL NOT NULL,
     confidence REAL,
     author     TEXT NOT NULL,
-    origin     TEXT NOT NULL  -- machine word identifiers, as a JSON list
+    origin     TEXT NOT NULL, -- machine word identifiers, as a JSON list
+    alternatives TEXT NOT NULL -- [wording, relative probability] pairs, as a JSON list
 );
 
 CREATE INDEX words_by_turn ON words (turn_id, ordinal);
@@ -235,12 +236,13 @@ class InterviewStore:
             return None
         revision, next_word_id, next_turn_id, next_entity_id = document
         words: dict[int, list[Word]] = {}
-        for turn_id, word_id, text, start, end, confidence, author, origin in connection.execute(
-            "SELECT turn_id, id, text, start, end, confidence, author, origin"
+        for turn_id, *word in connection.execute(
+            "SELECT turn_id, id, text, start, end, confidence, author, origin, alternatives"
             " FROM words ORDER BY turn_id, ordinal"
         ):
+            *plain, origin, alternatives = word
             words.setdefault(turn_id, []).append(
-                Word(word_id, text, start, end, confidence, Author(author), tuple(json.loads(origin)))
+                _word(*plain, json.loads(origin), json.loads(alternatives))
             )
         turns = tuple(
             Turn(turn_id, speaker, tuple(words[turn_id]))
@@ -324,7 +326,7 @@ class InterviewStore:
             "INSERT INTO turns VALUES (?, 0, ?)", [(turn.id, turn.speaker) for turn in turns]
         )
         connection.executemany(
-            "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             [
                 (
                     word.id,
@@ -336,6 +338,7 @@ class InterviewStore:
                     word.confidence,
                     word.author.value,
                     json.dumps(word.origin),
+                    json.dumps(word.alternatives, ensure_ascii=False),
                 )
                 for turn in turns
                 for ordinal, word in enumerate(turn.words)
@@ -477,6 +480,15 @@ def _schema_version(connection: sqlite3.Connection) -> str | None:
     return None if row is None else str(row[0])
 
 
+def _word(word_id, text, start, end, confidence, author, origin, alternatives) -> Word:
+    """A word from its stored fields, the last two as JSON gave them."""
+
+    return Word(
+        word_id, text, start, end, confidence, Author(author), tuple(origin),
+        tuple((other, share) for other, share in alternatives),
+    )
+
+
 def _as_json(transcript: Transcript) -> dict:
     return {
         "next_word_id": transcript.next_word_id,
@@ -487,7 +499,7 @@ def _as_json(transcript: Transcript) -> dict:
                 "speaker": turn.speaker,
                 "words": [
                     [word.id, word.text, word.start, word.end, word.confidence,
-                     word.author.value, list(word.origin)]
+                     word.author.value, word.origin, word.alternatives]
                     for word in turn.words
                 ],
             }
@@ -502,10 +514,7 @@ def _from_json(data: dict) -> Transcript:
             Turn(
                 turn["id"],
                 turn["speaker"],
-                tuple(
-                    Word(word_id, text, start, end, confidence, Author(author), tuple(origin))
-                    for word_id, text, start, end, confidence, author, origin in turn["words"]
-                ),
+                tuple(_word(*word) for word in turn["words"]),
             )
             for turn in data["turns"]
         ),

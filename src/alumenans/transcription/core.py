@@ -122,7 +122,11 @@ class TimedWord:
     start: float
     end: float
     text: str
+    # How sure the speech model was of the word, from 0 to 1.
     confidence: float | None = None
+    # The model's other wordings for the word's stretch of audio, most
+    # probable first, each with its probability relative to this wording.
+    alternatives: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -290,85 +294,6 @@ def plan_asr_chunks(
     if content_end - cursor >= 0.08:
         chunks.append(AudioChunk(cursor, content_end))
     return chunks
-
-
-def timed_words_from_tokens(
-    tokens: Sequence[str],
-    timestamps: Sequence[float],
-    *,
-    chunk_start: float,
-    chunk_end: float,
-    logprobs: Sequence[float] | None = None,
-) -> list[TimedWord]:
-    """Assembles model tokens into words with absolute timestamps."""
-
-    if len(tokens) != len(timestamps):
-        raise ValueError("Число токенов и временных меток не совпадает.")
-    if logprobs is not None and len(tokens) != len(logprobs):
-        raise ValueError("Число токенов и акустических оценок не совпадает.")
-
-    words: list[TimedWord] = []
-    parts: list[str] = []
-    part_logprobs: list[float] = []
-    word_start: float | None = None
-    last_time = chunk_start
-
-    def flush(end: float) -> None:
-        nonlocal parts, part_logprobs, word_start
-        text = clean_recognized_text("".join(parts))
-        if text and word_start is not None:
-            confidence = None
-            if part_logprobs:
-                # One poorly recognised fragment inside a word matters more than
-                # the average: that is exactly how invented names and broken
-                # terms show up.
-                confidence = math.exp(min(0.0, min(part_logprobs)))
-            words.append(
-                TimedWord(
-                    word_start,
-                    max(word_start + 0.04, min(chunk_end, end)),
-                    text,
-                    confidence,
-                )
-            )
-        parts = []
-        part_logprobs = []
-        word_start = None
-
-    score_values = logprobs if logprobs is not None else [None] * len(tokens)
-    for raw_token, raw_timestamp, raw_logprob in zip(
-        tokens,
-        timestamps,
-        score_values,
-        strict=True,
-    ):
-        token = str(raw_token)
-        timestamp = min(
-            chunk_end,
-            max(chunk_start, chunk_start + float(raw_timestamp)),
-        )
-        starts_word = bool(token[:1].isspace())
-        if starts_word and parts:
-            flush(timestamp)
-        piece = token.lstrip() if starts_word else token
-        if not piece:
-            flush(timestamp)
-            last_time = timestamp
-            continue
-        if word_start is None:
-            word_start = timestamp
-        parts.append(piece)
-        if raw_logprob is not None and piece.strip():
-            try:
-                score = float(raw_logprob)
-            except (TypeError, ValueError):
-                score = math.nan
-            if math.isfinite(score):
-                part_logprobs.append(score)
-        last_time = timestamp
-
-    flush(min(chunk_end, last_time + 0.12))
-    return words
 
 
 # Two chunks that overlap have both heard the overlap, and the words are

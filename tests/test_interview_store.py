@@ -45,7 +45,10 @@ def machine_transcript():
         return {
             "speaker": speaker,
             "words": [
-                {"text": word, "start": start + index, "end": start + index + 0.8, "confidence": 0.9}
+                {
+                    "text": word, "start": start + index, "end": start + index + 0.8,
+                    "confidence": 0.9, "alternatives": [["иначе", 0.3]],
+                }
                 for index, word in enumerate(text.split())
             ],
         }
