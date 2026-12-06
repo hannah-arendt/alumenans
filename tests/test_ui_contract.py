@@ -323,17 +323,6 @@ class WorkflowContractTests(unittest.TestCase):
         # Work continues from proofreading rather than starting over.
         self.assertIn("if (PROJECT.candidate) resumeSavedProject();", HTML)
 
-    def test_subject_of_the_study_is_confirmed_by_hand(self):
-        self.assertIn('id="subjectBlock"', HTML)
-        self.assertIn('appCall("study_terms")', HTML)
-        self.assertIn('"study_suggest_terms"', HTML)
-        self.assertIn('appCall("study_set_term", term, confirmed)', HTML)
-        # The list is shown before anonymisation, not after.
-        self.assertIn("if (anonymizer) void loadSubjectTerms({suggest:true});", HTML)
-        # The tick changes what counts as personal data,
-        # so the findings are rebuilt.
-        self.assertEqual(HTML.count("if (ANON.view) await searchPersonalData(true);"), 2)
-
     def test_work_is_written_to_the_project_file(self):
         self.assertIn('appCall(\n      "interview_create"', HTML)
         self.assertIn('appCall("interview_save_context", PROOF.guide, PROOF.notes)', HTML)

@@ -21,10 +21,6 @@ Replace throughout the text. Different spellings of one name can be replaced at 
 
 A word can be deleted, not only replaced: the program removes the extra space and any dangling punctuation by itself.
 
-Guide coverage. If you attach the interview guide, the program shows which questions were asked and where, which were skipped, what came up beyond the plan, and how long the blocks took compared with the plan. It also works out which speaker is the interviewer.
-
-The subject of the study is not anonymized. From the guide and the study programme the program suggests a list of names that are being studied and are therefore not personal data. Nothing is protected until you mark it yourself.
-
 The finished transcript is saved as a .docx document.
 
 Transcription is faster: speech recognition and speaker separation run at the same time.

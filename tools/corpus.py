@@ -309,13 +309,11 @@ def load_transcript(case: Case) -> dict:
 
 
 def _reset_shared_state(case: Case) -> None:
-    """The analysis code keeps the open study and recording in module
-    globals. A stage must not see what the previous case left there."""
+    """The analysis code keeps the open recording in a module global. A
+    stage must not see what the previous case left there."""
 
     from alumenans.current_audio import AUDIO_STATE
-    from alumenans.detection.subject import set_subject_terms
 
-    set_subject_terms(())
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
 
 

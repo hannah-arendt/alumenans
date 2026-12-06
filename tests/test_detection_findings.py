@@ -159,15 +159,6 @@ class DetectTests(unittest.TestCase):
             ["Зарема Ахмедова"],
         )
 
-    def test_the_subject_of_the_study_is_not_found(self):
-        from alumenans.detection.subject import set_subject_terms
-
-        self.addCleanup(set_subject_terms, ())
-        transcript = transcript_of("Я работала в фонде Вектор.")
-        self.assertIn("Вектор.", [wording for wording, _, _ in found_in(transcript)])
-        set_subject_terms(["Вектор"])
-        self.assertNotIn("Вектор.", [wording for wording, _, _ in found_in(transcript)])
-
 
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):

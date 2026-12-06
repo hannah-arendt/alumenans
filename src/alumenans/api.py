@@ -11,7 +11,6 @@ from pathlib import Path
 
 from alumenans import i18n, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
-from alumenans.detection.subject import set_subject_terms
 from alumenans.i18n import t
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Interview
@@ -38,7 +37,6 @@ from alumenans.storage.interview_store import (
     summaries,
 )
 from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
-from alumenans.subject_terms import suggest_from_documents
 from alumenans.transcription.core import (
     TranscriptionError,
     validate_media_path,
@@ -528,7 +526,6 @@ class AppApi:
         self._study = StudyStore(target, self._study_secret)
         self._study.connect()
         self._study_id = self._study.ensure_study()
-        self._refresh_subject_terms()
         return self._study
 
     def _close_study(self):
@@ -539,17 +536,6 @@ class AppApi:
                 pass
         self._study = None
         self._study_id = ""
-        set_subject_terms(())
-
-    def _refresh_subject_terms(self):
-        """Moves the confirmed terms to where the search for findings can see them."""
-
-        if self._study is None or not self._study_id:
-            set_subject_terms(())
-            return []
-        terms = self._study.subject_terms(self._study_id, confirmed_only=True)
-        set_subject_terms([item["term"] for item in terms])
-        return terms
 
     def _study_interviews(self, found):
         """The list of the series' interviews: first the work, then the recordings.
@@ -755,7 +741,6 @@ class AppApi:
                 "title": state.get("title", ""),
                 "guide": state.get("guide", ""),
                 "programme": state.get("programme", ""),
-                "terms": state.get("subject_terms", []),
                 "documents": store.documents(self._study_id),
                 "version": store.version(self._study_id),
                 "words": store.words(self._study_id),
@@ -835,8 +820,6 @@ class AppApi:
         )
         for word in data["words"]:
             store.add_word(self._study_id, word, source="исследование")
-        for term in data["terms"]:
-            store.set_subject_term(self._study_id, term, confirmed=True)
         for document in data["documents"]:
             if document["text"]:
                 store.save_document(
@@ -852,7 +835,6 @@ class AppApi:
                 "programme": data["programme"] or state.get("programme", ""),
             }
         )
-        self._refresh_subject_terms()
         return data
 
     # -- interview export ----------------------------------------------------
@@ -981,71 +963,6 @@ class AppApi:
         except OSError as error:
             return {"ok": False, "error": str(error)[:200]}
         return {"ok": True, "researcher": current}
-
-    def study_terms(self):
-        """What has been suggested and what has been confirmed as the subject of the study."""
-
-        with self._study_lock:
-            store = self._study_store(create=False)
-            if store is None:
-                return {"ok": True, "terms": [], "study": ""}
-            try:
-                terms = store.subject_terms(self._study_id)
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "terms": terms, "study": str(store.path)}
-
-    def study_suggest_terms(self, guide="", programme=""):
-        """Collects candidates from the guide and the programme. Confirms nothing."""
-
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.save_study(
-                    self._study_id,
-                    guide=str(guide or ""),
-                    programme=str(programme or ""),
-                )
-                store.suggest_subject_terms(
-                    self._study_id,
-                    suggest_from_documents(str(guide or ""), str(programme or "")),
-                )
-                terms = store.subject_terms(self._study_id)
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "terms": terms}
-
-    def study_set_term(self, term, confirmed):
-        """Confirms protection for a single term, or removes it."""
-
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.set_subject_term(
-                    self._study_id, str(term or ""), confirmed=bool(confirmed)
-                )
-                terms = self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "protected": [item["term"] for item in terms]}
-
-    def study_remove_term(self, term):
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.remove_subject_term(self._study_id, str(term or ""))
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True}
 
     def bind_window(self, window):
         self.window = window

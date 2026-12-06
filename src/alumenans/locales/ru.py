@@ -4,7 +4,6 @@
 
 MESSAGES = {
     'api.choose_media_first': 'Сначала выберите аудио или видео.',
-    'api.choose_recording_first': 'Сначала выберите запись.',
     'api.choose_study_first': 'Сначала выберите папку исследования.',
     'api.filetype_all': 'Все файлы (*.*)',
     'api.filetype_media': 'Аудио и видео (*.mp3;*.wav;*.wma;*.mp4;*.m4a;*.ogg)',

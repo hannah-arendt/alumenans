@@ -80,11 +80,6 @@ def read_study_file(path) -> dict:
         # The address where the script in the folder sends finished
         # interviews. The program only remembers it and passes it on.
         "inbox": str(data.get("inbox") or ""),
-        "terms": [
-            str(word).strip()
-            for word in data.get("terms") or []
-            if str(word).strip()
-        ],
         "words": [
             str(word).strip()
             for word in data.get("words") or []

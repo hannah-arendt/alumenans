@@ -2,9 +2,8 @@
 # -*- coding: utf-8 -*-
 """The study: what twenty interviews have in common.
 
-The guide, the study programme, and the list of what doesn't need to be
-anonymized belong not to an individual recording but to
-the whole series. Without this concept, every interview drags along its
+The guide and the study programme belong not to an individual recording
+but to the whole series. Without this concept, every interview drags along its
 own copy of the shared documents, and the program doesn't know that twenty
 recordings are one piece of work.
 
@@ -12,13 +11,6 @@ The design is deliberately simple: the study file sits in the study folder
 and knows nothing about the individual interviews. Each of them has its
 own file in the same folder, so it can be moved or handed to a colleague
 without dragging everything else along.
-
-A separate word about the "don't anonymize" list. It is the only place in
-the program where a decision reads "this data doesn't need to be hidden",
-so it is built as an explicit list you can see with your own eyes. The
-program may suggest things for it from the guide and the study programme,
-but never adds anything silently: an opaque decision not to hide personal
-data is a leak that will be discovered late.
 """
 
 from __future__ import annotations
@@ -27,7 +19,7 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from alumenans.i18n import t
 from alumenans.storage import cipher
@@ -38,7 +30,7 @@ from sqlcipher3 import dbapi2 as sqlite3
 
 
 STUDY_FILE_NAME = ".study.alumenans"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 # The kind of a study document that is a vocabulary.
 VOCABULARY_KIND = "vocabulary"
 
@@ -101,17 +93,6 @@ CREATE TABLE IF NOT EXISTS documents (
 
 CREATE UNIQUE INDEX IF NOT EXISTS documents_by_file
     ON documents (study_id, interview_id, filename);
-
--- The subject of the study: what doesn't need to be hidden.
-CREATE TABLE IF NOT EXISTS subject_terms (
-    study_id   TEXT NOT NULL,
-    term       TEXT NOT NULL,
-    kind       TEXT NOT NULL DEFAULT '',
-    source     TEXT NOT NULL DEFAULT '',
-    confirmed  INTEGER NOT NULL DEFAULT 0,
-    created_at REAL NOT NULL,
-    PRIMARY KEY (study_id, term)
-);
 """
 
 class StudyError(RuntimeError):
@@ -120,39 +101,6 @@ class StudyError(RuntimeError):
 
 def study_path_for(folder: str | Path) -> Path:
     return Path(folder).expanduser() / STUDY_FILE_NAME
-
-
-def normalize_term(value: str) -> str:
-    """A term's key: no case, no ё, no extra spaces."""
-
-    return re.sub(r"\s+", " ", str(value or "").strip()).lower().replace("ё", "е")
-
-
-TERM_STEM = 4
-_TERM_WORD = re.compile(r"[0-9a-zа-я-]+")
-
-
-def matches_subject_term(fragment: str, term: str) -> bool:
-    """Whether an anonymizer find matches a term from the subject of the study.
-
-    Compared by word beginnings, to survive declension: «Таких дел» is
-    «Такие дела» (the same name, inflected). But no further than that: the
-    list says "this data doesn't need to be hidden", and a spurious match
-    costs more here than a missed one. So the number of words must match
-    too, not just their beginnings.
-    """
-
-    left = _TERM_WORD.findall(normalize_term(fragment))
-    right = _TERM_WORD.findall(normalize_term(term))
-    if not left or len(left) != len(right):
-        return False
-    for spoken, expected in zip(left, right):
-        size = min(TERM_STEM, len(spoken), len(expected))
-        if size < 3 and spoken != expected:
-            return False
-        if spoken[:size] != expected[:size]:
-            return False
-    return True
 
 
 class StudyStore:
@@ -419,91 +367,4 @@ class StudyStore:
             "programme": str(row["programme"]),
             "notes": str(row["notes"]),
             "updated_at": float(row["updated_at"]),
-            "subject_terms": self.subject_terms(identifier),
         }
-
-    # -- subject of the study ----------------------------------------------
-
-    def suggest_subject_terms(
-        self,
-        study_id: str,
-        terms: Iterable[dict],
-    ) -> int:
-        """Stores suggestions without confirming them.
-
-        A suggestion changes nothing in the anonymizer's behaviour until the
-        person confirms it."""
-
-        connection = self.connect()
-        now = time.time()
-        rows = []
-        for item in terms:
-            if not isinstance(item, dict):
-                continue
-            term = re.sub(r"\s+", " ", str(item.get("term") or "")).strip()
-            if len(term) < 2:
-                continue
-            rows.append(
-                (
-                    study_id,
-                    term,
-                    str(item.get("kind") or ""),
-                    str(item.get("source") or ""),
-                    now,
-                )
-            )
-        with connection:
-            connection.executemany(
-                "INSERT INTO subject_terms "
-                "(study_id, term, kind, source, confirmed, created_at) "
-                "VALUES (?, ?, ?, ?, 0, ?) "
-                "ON CONFLICT (study_id, term) DO NOTHING",
-                rows,
-            )
-        return len(rows)
-
-    def set_subject_term(
-        self,
-        study_id: str,
-        term: str,
-        *,
-        confirmed: bool,
-        kind: str = "",
-    ) -> None:
-        connection = self.connect()
-        cleaned = re.sub(r"\s+", " ", str(term or "")).strip()
-        if not cleaned:
-            return
-        with connection:
-            connection.execute(
-                "INSERT INTO subject_terms "
-                "(study_id, term, kind, source, confirmed, created_at) "
-                "VALUES (?, ?, ?, 'вручную', ?, ?) "
-                "ON CONFLICT (study_id, term) DO UPDATE SET "
-                "confirmed = excluded.confirmed",
-                (study_id, cleaned, str(kind or ""), 1 if confirmed else 0, time.time()),
-            )
-
-    def remove_subject_term(self, study_id: str, term: str) -> None:
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "DELETE FROM subject_terms WHERE study_id = ? AND term = ?",
-                (study_id, re.sub(r"\s+", " ", str(term or "")).strip()),
-            )
-
-    def subject_terms(self, study_id: str, *, confirmed_only: bool = False) -> list[dict]:
-        connection = self.connect()
-        query = "SELECT * FROM subject_terms WHERE study_id = ?"
-        if confirmed_only:
-            query += " AND confirmed = 1"
-        query += " ORDER BY confirmed DESC, term"
-        return [
-            {
-                "term": str(row["term"]),
-                "kind": str(row["kind"]),
-                "source": str(row["source"]),
-                "confirmed": bool(row["confirmed"]),
-            }
-            for row in connection.execute(query, (study_id,))
-        ]

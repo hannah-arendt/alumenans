@@ -4,7 +4,6 @@
 
 MESSAGES = {
     'api.choose_media_first': 'Choose an audio or video file first.',
-    'api.choose_recording_first': 'Choose a recording first.',
     'api.choose_study_first': 'Choose the study folder first.',
     'api.filetype_all': 'All files (*.*)',
     'api.filetype_media': 'Audio and video (*.mp3;*.wav;*.wma;*.mp4;*.m4a;*.ogg)',

@@ -4,7 +4,6 @@ import re
 
 from alumenans.detection.morphology import morph_tools
 from alumenans.detection.patterns import GIVEN_NAMES
-from alumenans.detection.subject import is_subject_fragment
 
 _ENTITY_WORD = re.compile(r"[A-Za-zА-Яа-яЁё]+(?:-[A-Za-zА-Яа-яЁё]+)*")
 
@@ -115,12 +114,6 @@ def keep_entity_span(text, span):
     fragment = text[span["start"]:span["stop"]].strip()
     category = span.get("cat")
     if not fragment or category == "job":
-        return False
-
-    # The subject of the study is not personal data. This check comes first:
-    # whatever the models decide, what the person has confirmed takes
-    # precedence.
-    if is_subject_fragment(fragment):
         return False
 
     normalized = " ".join(
