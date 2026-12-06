@@ -19,7 +19,8 @@ from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
-from alumenans.proofreading import check, clean, set_study_words
+from alumenans.lexicon import study_lexicon
+from alumenans.proofreading import check, shown
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.exchange import (
@@ -49,12 +50,6 @@ RESEARCHER_FILE = state_file(".researcher", legacy=".исследователь"
 
 
 MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
-
-
-def _refresh_study_words(words):
-    """The study dictionary — into proofreading. The one place where it is read."""
-
-    return set_study_words(words or ())
 
 
 def _open_new_words_email_window(path, words):
@@ -227,8 +222,7 @@ class AppApi:
                 result, details = transcription
                 machine = from_machine_turns(result.get("turns") or [])
                 store.create(machine, details)
-                interview = Interview(transcript=clean(machine))
-                store.save(interview, Interview(transcript=machine))
+                interview = Interview(transcript=machine)
             else:
                 interview = store.load()
                 details = store.details()
@@ -404,10 +398,17 @@ class AppApi:
                 return _failed(error)
         value = interview.value
         try:
-            found = check(value.transcript, str(notes or ""), str(guide or ""), value.dismissals)
+            with self._study_lock:
+                store = self._study_store(create=False)
+                vocabularies = store.vocabularies(self._study_id) if store else ()
+            found = check(value.transcript, study_lexicon(vocabularies), value.dismissals)
         except Exception as error:
             return _failed(error)
-        return {"ok": True, "revision": value.revision, **found}
+        return {
+            "ok": True,
+            "revision": value.revision,
+            "flags": [shown(flag, value.transcript) for flag in found],
+        }
 
     def interview_dismiss(self, revision, spans, kind):
         """The person's "no" to what the program said about each of these
@@ -871,14 +872,12 @@ class AppApi:
                 return {"ok": False, "error": str(error)}
             except Exception as error:
                 return _failed(error)
-        _refresh_study_words(words)
         return {"ok": True, "word": added, "words": words}
 
     def study_words(self):
         with self._study_lock:
             store = self._study_store(create=False)
             words = store.words(self._study_id) if store else []
-        _refresh_study_words(words)
         return {"ok": True, "words": words}
 
     def study_remove_word(self, word):
@@ -888,7 +887,6 @@ class AppApi:
                 return {"ok": False, "error": t("api.study_not_open")}
             store.remove_word(self._study_id, word)
             words = store.words(self._study_id)
-        _refresh_study_words(words)
         return {"ok": True, "words": words}
 
     # -- study file from the lead --------------------------------------------
@@ -931,7 +929,6 @@ class AppApi:
             }
         )
         self._refresh_subject_terms()
-        _refresh_study_words(store.words(self._study_id))
         return data
 
     # -- interview export ----------------------------------------------------

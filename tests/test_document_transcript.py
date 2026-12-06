@@ -34,6 +34,7 @@ def machine_turn(speaker, text, start=0.0, step=1.0, length=0.8):
                 "start": start + step * index,
                 "end": start + step * index + length,
                 "confidence": 0.9,
+                "alternatives": [["иначе", 0.3]],
             }
             for index, word in enumerate(text.split())
         ],
@@ -61,6 +62,12 @@ class BuildingTests(unittest.TestCase):
             self.assertEqual(word.origin, (word.id,))
             self.assertEqual(word.author, Author.SPEECH_MODEL)
             self.assertEqual(word.confidence, 0.9)
+            self.assertEqual(word.alternatives, (("иначе", 0.3),))
+
+    def test_an_entry_of_several_words_does_not_pass_its_alternatives_on(self):
+        entry = {"text": "как дела", "start": 0.0, "end": 1.0, "alternatives": [["кадела", 0.3]]}
+        transcript = from_machine_turns([{"speaker": 1, "words": [entry]}])
+        self.assertEqual([word.alternatives for word in transcript.words()], [(), ()])
 
     def test_a_turn_has_the_text_and_times_of_its_words(self):
         turn = sample().turns[1]

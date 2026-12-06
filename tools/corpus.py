@@ -10,9 +10,11 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py new my-interview
     python tools/corpus.py transcribe [CASE ...]
     python tools/corpus.py draft [CASE ...]
+    python tools/corpus.py reference CASE --study FOLDER
     python tools/corpus.py run [CASE ...]
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
+    python tools/corpus.py flags [CASE ...]
 
 Two kinds of check, on purpose:
 
@@ -28,6 +30,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import difflib
+import getpass
 import hashlib
 import json
 import os
@@ -317,13 +320,11 @@ def _reset_shared_state(case: Case) -> None:
     """The analysis code keeps the open study and recording in module
     globals. A stage must not see what the previous case left there."""
 
-    from alumenans import proofreading
     from alumenans.current_audio import AUDIO_STATE
     from alumenans.detection.subject import set_subject_terms
 
     set_subject_terms(())
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
-    proofreading.STUDY_WORDS.clear()
 
 
 def _detection_models() -> dict:
@@ -416,17 +417,49 @@ def stage_transcript(case: Case, transcript: dict) -> dict:
     return {"turns": turns, "other": rest}
 
 
-def stage_proofreading(case: Case, transcript: dict) -> dict:
-    from alumenans.proofreading import analyze_proofreading, normalize_transcript_text
+def checked(case: Case, transcript: dict):
+    """The transcript as the app makes it from a transcription result, and
+    the flags of the proofreading check on it."""
+
+    from alumenans.document.transcript import from_machine_turns
+    from alumenans.lexicon import study_lexicon
+    from alumenans.proofreading import check, shown
 
     _reset_shared_state(case)
-    # The analysis expects text that has been through cleanup, as the app
-    # gives it.
-    turns = [
-        dict(turn, text=normalize_transcript_text(turn.get("text") or "")[0])
-        for turn in transcript["turns"]
+    made = from_machine_turns(transcript["turns"])
+    return made, [shown(flag, made) for flag in check(made, study_lexicon())]
+
+
+def stage_proofreading(case: Case, transcript: dict) -> dict:
+    return {"flags": checked(case, transcript)[1]}
+
+
+def stage_flag_quality(case: Case, transcript: dict) -> dict:
+    """How well the flags point at the words the reference corrects, and
+    how the speech model's confidence goes with being wrong."""
+
+    from alumenans.evaluation import confidence_bands, flag_quality, wrong_words
+
+    if not case.reference_path.is_file():
+        raise StageUnavailable(f"{case.name}: no reference.txt yet.")
+    reference, _ = parse_marked_reference(
+        case.reference_path.read_text(encoding="utf-8")
+    )
+    made, flags = checked(case, transcript)
+    # The same window as the word error rate: the turns that begin before
+    # the reference ends.
+    words = [
+        word for turn in made.turns if turn.start < reference.end for word in turn.words
     ]
-    return analyze_proofreading(turns, case.notes, case.guide)
+    wrong = wrong_words(
+        " ".join(turn.text for turn in reference.turns), [word.text for word in words]
+    )
+    place = {word.id: index for index, word in enumerate(words)}
+    spans = [flag["span"] for flag in flags if flag["span"][0] in place]
+    return {
+        **flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
+        "confidence": confidence_bands([word.confidence for word in words], wrong),
+    }
 
 
 def stage_detection(case: Case, transcript: dict) -> dict:
@@ -436,6 +469,7 @@ def stage_detection(case: Case, transcript: dict) -> dict:
 STAGES = {
     "transcript": stage_transcript,
     "proofreading": stage_proofreading,
+    "flag_quality": stage_flag_quality,
     "detection": stage_detection,
 }
 
@@ -601,6 +635,66 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
     end = max((float(turn.get("end") or 0) for turn in turns), default=0.0)
     lines.append(f"[{_precise_clock(end + 0.1)}]")
     return "\n".join(lines) + "\n"
+
+
+def marked_reference(interview) -> str:
+    """An interview as reference.txt: the text as the person left it, each
+    mention marked with its entity's category. Whether the entity is masked
+    makes no difference, as it makes none in the reference."""
+
+    from alumenans import rendering
+    from alumenans.document.transcript import bare, span_words
+
+    transcript = interview.transcript
+    marked = {}
+    for mention in interview.mentions:
+        text = " ".join(word.text for word in span_words(transcript, mention.span))
+        # The mark goes around the words, inside the punctuation at their edges.
+        core = bare(text)
+        start = text.find(core)
+        category = interview.entities[mention.entity].category.split(":")[0]
+        marked[mention.span] = (
+            f"{text[:start]}{{{{{category}:{core}}}}}{text[start + len(core):]}"
+        )
+    lines = [
+        f"[{_precise_clock(turn.start)}] Спикер {turn.speaker}: {rendering.turn_text(turn, marked)}"
+        for turn in transcript.turns
+    ]
+    end = max((turn.end for turn in transcript.turns), default=0.0)
+    lines.append(f"[{_precise_clock(end + 0.1)}]")
+    return "\n".join(lines) + "\n"
+
+
+def study_reference(case: Case, study: Path, password: str) -> str:
+    """reference.txt from the case's recording as it was corrected in the
+    app: the interview file that the app keeps in the study folder."""
+
+    from alumenans.storage import cipher
+    from alumenans.storage.interview_store import (
+        InterviewFileError,
+        InterviewStore,
+        interview_path_for,
+    )
+
+    if not case.audio:
+        raise CorpusError(f"{case.name}: case.toml names no recording.")
+    path = interview_path_for(case.audio, study)
+    if not path.is_file():
+        raise CorpusError(
+            f"{case.name}: no interview file {path}. "
+            f"Open {case.audio.name} in the app with this study folder first."
+        )
+    try:
+        store = InterviewStore(path, cipher.StudySecret.for_file(path, password))
+        try:
+            interview = store.load()
+        finally:
+            store.close()
+    except (cipher.CipherError, InterviewFileError) as error:
+        raise CorpusError(f"{case.name}: {error}") from error
+    if interview is None:
+        raise CorpusError(f"{case.name}: {path} holds no transcript yet.")
+    return marked_reference(interview)
 
 
 def _precise_clock(seconds: float) -> str:
@@ -779,6 +873,16 @@ def command_draft(arguments) -> int:
     return 0
 
 
+def command_reference(arguments) -> int:
+    (case,) = select([arguments.case])
+    password = getpass.getpass("Study password: ")
+    case.reference_path.write_text(
+        study_reference(case, arguments.study, password), encoding="utf-8"
+    )
+    print(f"{case.name}: wrote {case.reference_path}")
+    return 0
+
+
 def command_run(arguments) -> int:
     changed = 0
     for case in select(arguments.cases):
@@ -839,6 +943,49 @@ def command_metrics(arguments) -> int:
     return 0
 
 
+def command_flags(arguments) -> int:
+    """The flag_quality stage of each case and of all together, as a table."""
+
+    total: dict = {}
+    rows = []
+    for case in select(arguments.cases):
+        try:
+            numbers = json.loads(run_stage(case, "flag_quality"))
+        except StageUnavailable as reason:
+            print(f"{case.name}: skipped. {reason}")
+            continue
+        bands = numbers.pop("confidence")
+        rows.append((case.folder.name, numbers))
+        for name, value in numbers.items():
+            total[name] = total.get(name, 0) + value
+        for band, sums in zip(bands, total.setdefault("confidence", [dict(band, words=0, wrong=0) for band in bands])):
+            sums["words"] += band["words"]
+            sums["wrong"] += band["wrong"]
+    if not rows:
+        return 0
+    bands = total.pop("confidence")
+    rows.append(("all", total))
+
+    def share(part: int, whole: int) -> str:
+        return f"{part} of {whole} ({100 * part / whole:.0f}%)" if whole else f"{part} of 0"
+
+    print("| Case | Words | Wrong words | Flags on wrong words | Wrong words with a flag |")
+    print("|---|---|---|---|---|")
+    for name, numbers in rows:
+        print(
+            f"| {name} | {numbers['words']} | {numbers['wrong_words']} "
+            f"| {share(numbers['flags_on_wrong_words'], numbers['flags'])} "
+            f"| {share(numbers['wrong_words_with_a_flag'], numbers['wrong_words'])} |"
+        )
+    print()
+    print("| Confidence, all cases | Words | Wrong |")
+    print("|---|---|---|")
+    for band, following in zip(bands, [*bands[1:], None]):
+        label = f"{band['from']} to {following['from']}" if following else f"{band['from']} and over"
+        print(f"| {label} | {band['words']} | {share(band['wrong'], band['words'])} |")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="End-to-end test corpus")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -865,6 +1012,15 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument("--no-marks", action="store_true", help="don't pre-mark personal data")
     draft.set_defaults(run=command_draft)
 
+    reference = commands.add_parser(
+        "reference", help="write reference.txt from the interview as corrected in the app"
+    )
+    reference.add_argument("case")
+    reference.add_argument(
+        "--study", type=Path, required=True, help="the study folder the app keeps the interview in"
+    )
+    reference.set_defaults(run=command_reference)
+
     for name, function, text in (
         ("run", command_run, "run the stages and show what changed since the accepted snapshots"),
         ("accept", command_accept, "record the current output as the accepted one"),
@@ -877,6 +1033,12 @@ def build_parser() -> argparse.ArgumentParser:
     metrics_ = commands.add_parser("metrics", help="quality numbers against the reference")
     metrics_.add_argument("cases", nargs="*")
     metrics_.set_defaults(run=command_metrics)
+
+    flags = commands.add_parser(
+        "flags", help="how well the proofreading flags point at the wrong words"
+    )
+    flags.add_argument("cases", nargs="*")
+    flags.set_defaults(run=command_flags)
     return parser
 
 

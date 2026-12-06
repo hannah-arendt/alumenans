@@ -51,9 +51,9 @@ def _known_word(word: str) -> bool:
     """Whether the word is in the Russian dictionary. Without one, keep it."""
 
     try:
-        from alumenans.proofreading import is_known_russian_word
+        from alumenans.lexicon import in_dictionary
 
-        return is_known_russian_word(word)
+        return in_dictionary(word)
     except Exception:
         return False
 

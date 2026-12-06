@@ -9,6 +9,7 @@ from alumenans.document import editing
 from alumenans.document.editing import EditError, MergeTurns, ReplaceWords, SetSpeaker, SplitTurn
 from alumenans.document.interview import (
     PERSONAL_DATA,
+    PROOFREADING,
     Dismissal,
     Entity,
     Interview,
@@ -111,27 +112,27 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(mentioned(after), [("Иван Пет ров Аня", 1), ("Смирнова", 2)])
 
     def test_a_dismissal_stays_while_its_words_read_the_same(self):
-        before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], "repeat")
+        before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], PROOFREADING)
         after = retext(before, 1, "Ну, вот - вот! так")
         after = checked(retext(after, 2, "да нет"))
         [dismissal] = after.dismissals
-        self.assertEqual(dismissal.of, "repeat")
+        self.assertEqual(dismissal.of, PROOFREADING)
         self.assertEqual(
             [word.text for word in span_words(after.transcript, dismissal.span)],
             ["вот", "-", "вот!"],
         )
 
     def test_a_reworded_dismissal_goes(self):
-        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], "repeat")
+        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], PROOFREADING)
         for text in ("ну вот тот так", "ну вот и вот так", "ну вот так", "ну во т вот так"):
             with self.subTest(text=text):
                 after = checked(retext(before, 1, text))
                 self.assertEqual(after.dismissals, frozenset())
 
     def test_a_turn_split_inside_a_dismissal_cuts_it_in_two(self):
-        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], "repeat")
+        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], PROOFREADING)
         after = checked(edit(before, SplitTurn(1, 2)))
-        self.assertEqual(after.dismissals, {Dismissal((2, 2), "repeat"), Dismissal((3, 3), "repeat")})
+        self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((3, 3), PROOFREADING)})
 
     def test_a_topic_mark_goes_with_its_turn(self):
         before = set_topic(set_topic(interview_of("раз", "два"), 1, "Детство"), 2, "Работа")
@@ -179,9 +180,9 @@ class AnonymizationTests(unittest.TestCase):
     def test_a_mention_takes_back_not_personal_data_said_about_its_words(self):
         start = interview_of("звонил Иван Петров")
         start = dismiss(start, [(2, 2)], PERSONAL_DATA)
-        start = dismiss(start, [(2, 2)], "hearing")
+        start = dismiss(start, [(2, 2)], PROOFREADING)
         after = checked(add_entity(start, [(2, 3)], "person", None))
-        self.assertEqual(after.dismissals, {Dismissal((2, 2), "hearing")})
+        self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING)})
 
     def test_marking_by_hand_takes_every_other_place_with_the_same_words(self):
         start = interview_of("у Анны Павловны был «Анны Павловны» дом", "Анны Павловны, да. анны павловны")
@@ -242,14 +243,14 @@ class AnonymizationTests(unittest.TestCase):
 
 
 class OtherDecisionTests(unittest.TestCase):
-    def test_dismissals_are_kept_per_span_and_kind(self):
+    def test_dismissals_are_kept_per_span_and_what_they_say_no_to(self):
         start = interview_of("ну вот вот так", "да")
-        after = checked(dismiss(start, [(2, 3), (5, 5)], "repeat"))
-        after = checked(dismiss(after, [(2, 3)], "hearing"))
+        after = checked(dismiss(start, [(2, 3), (5, 5)], PROOFREADING))
+        after = checked(dismiss(after, [(2, 3)], PERSONAL_DATA))
         self.assertEqual(len(after.dismissals), 3)
-        self.assertIs(dismiss(after, [(2, 3)], "repeat"), after)
+        self.assertIs(dismiss(after, [(2, 3)], PROOFREADING), after)
         with self.assertRaises(EditError):
-            dismiss(after, [(4, 5)], "repeat")
+            dismiss(after, [(4, 5)], PROOFREADING)
 
     def test_topic_marks_are_placed_renamed_and_removed(self):
         start = interview_of("раз", "два")
@@ -293,7 +294,7 @@ class ValidateTests(unittest.TestCase):
         broken = {
             "not a run inside one turn": [
                 replace(sound, mentions=frozenset({Mention((3, 4), 1)})),
-                replace(sound, dismissals=frozenset({Dismissal((2, 99), "repeat")})),
+                replace(sound, dismissals=frozenset({Dismissal((2, 99), PROOFREADING)})),
             ],
             "overlap": [replace(sound, mentions=frozenset({Mention((1, 2), 1), Mention((2, 3), 1)}))],
             "not issued": [
@@ -389,7 +390,7 @@ class AnySequenceOfActionsTests(unittest.TestCase):
         if kind == "pseudonym" and entities:
             return set_pseudonym(before, rng.choice(entities), rng.choice(("Персона 2", None)))
         if kind == "dismiss":
-            return dismiss(before, [span], rng.choice(("repeat", PERSONAL_DATA)))
+            return dismiss(before, [span], rng.choice((PROOFREADING, PERSONAL_DATA)))
         return set_topic(before, rng.choice(before.transcript.turns).id, "тема")
 
     def test_random_actions_keep_the_interview_sound(self):

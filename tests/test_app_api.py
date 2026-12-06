@@ -135,8 +135,8 @@ class AppApiTests(unittest.TestCase):
         created = call(self.api.interview_create, "Guide.", "Notes.")
 
         self.assertEqual(created.get("error"), None)
-        # Cleanup was applied to the fresh transcription.
-        self.assertEqual(self.texts(created["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
+        # The fresh transcription is shown as the speech model wrote it.
+        self.assertEqual(self.texts(created["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
         self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
         marked = call(self.api.interview_set_topic, 0, 2, "Name")
         self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
@@ -153,7 +153,7 @@ class AppApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(loaded["state"]["transcript"]["topics"], [(2, "Name")])
-        self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
+        self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
 
     def test_without_a_finished_transcription_no_interview_is_created(self):
         reply = self.api.interview_create()
@@ -247,20 +247,22 @@ class AppApiTests(unittest.TestCase):
         self.addCleanup(self.api._close_interview)
         self.assertFalse(self.api.interview_check()["ok"])  # nothing is open
         result = transcription((1, "Где вы были?"), (2, "Я ходила в магазин, потом домой."))
-        result["turns"][1]["words"][3]["confidence"] = 0.2
+        result["turns"][1]["words"][3].update(text="мгазин,", confidence=0.2)
         self.transcriber.result = result
         self.api.interview_create()
 
         found = self.api.interview_check("Guide.", "Notes.")
         self.assertTrue(found["ok"], found)
         self.assertEqual(found["revision"], 0)
-        self.assertEqual([(flag["kind"], flag["span"], flag["text"]) for flag in found["flags"]],
-                         [("hearing", [7, 7], "магазин")])
+        self.assertEqual(found["flags"], [{
+            "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
+            "reasons": ["lexicon", "speech_model"], "suggestion": None,
+        }])
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 
         # A flag the person dismissed stays away, also after a reopening.
-        kept = self.api.interview_dismiss(0, [[7, 7]], "hearing")
+        kept = self.api.interview_dismiss(0, [[7, 7]], "proofreading")
         self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
         self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
         self.api.interview_load()
@@ -270,6 +272,18 @@ class AppApiTests(unittest.TestCase):
         self.assertTrue(replaced["ok"], replaced)
         after = self.api.interview_check("Guide.", "Notes.")
         self.assertEqual((after["revision"], after["flags"]), (2, []))
+
+    def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):
+        self.addCleanup(self.api._close_interview)
+        self.transcriber.result = transcription((1, "Она задонатила фонду."))
+        self.api.interview_create()
+
+        flags = self.api.interview_check()["flags"]
+        self.assertEqual([(flag["reasons"], flag["text"]) for flag in flags], [(["lexicon"], "задонатила")])
+        self.assertTrue(self.api.study_add_word("задонатить")["ok"])
+        self.assertEqual(self.api.interview_check()["flags"], [])
+        self.assertTrue(self.api.study_remove_word("задонатить")["ok"])
+        self.assertEqual(len(self.api.interview_check()["flags"]), 1)
 
     def test_choosing_another_recording_closes_the_interview(self):
         self.transcriber.result = transcription((1, "Как вас зовут?"))

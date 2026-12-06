@@ -23,14 +23,13 @@ import sys
 import threading
 import urllib.request
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable, Sequence
 
 from alumenans.paths import INSTALL_ROOT, models_home
 from alumenans.transcription.core import (
-    AudioChunk,
     MAX_SPEAKERS,
     MIN_SPEAKERS,
     TARGET_SAMPLE_RATE,
@@ -47,10 +46,9 @@ from alumenans.transcription.core import (
     probe_media_duration,
     renumber_speakers,
     speaker_for_timed_word,
-    split_joined_utterance_words,
     split_timed_words_into_phrases,
     frames_to_spans,
-    timed_words_from_tokens,
+    glue_chunk_words,
     validate_media_path,
     validate_speaker_count,
     viterbi_path,
@@ -778,41 +776,6 @@ def _speech_ranges(samples, vad) -> list[tuple[float, float]]:
     ]
 
 
-def _owned_words(
-    words: list[TimedWord],
-    chunks: list[AudioChunk],
-    index: int,
-) -> list[TimedWord]:
-    chunk = chunks[index]
-    left = chunk.start
-    right = chunk.end
-    if index and chunks[index - 1].end > chunk.start:
-        left = (chunks[index - 1].end + chunk.start) / 2
-    if index + 1 < len(chunks) and chunks[index + 1].start < chunk.end:
-        right = (chunk.end + chunks[index + 1].start) / 2
-
-    result = []
-    for word in words:
-        midpoint = (word.start + word.end) / 2
-        if midpoint < left:
-            continue
-        if midpoint > right or (
-            midpoint == right and index + 1 < len(chunks)
-        ):
-            continue
-        near_overlap_edge = (
-            (left > chunk.start and abs(midpoint - left) <= 0.65)
-            or (right < chunk.end and abs(midpoint - right) <= 0.65)
-        )
-        result.append(
-            replace(
-                word,
-                boundary_risk=word.boundary_risk or near_overlap_edge,
-            )
-        )
-    return result
-
-
 def _speaker_embedding_extractor(paths: ModelPaths):
     import sherpa_onnx
 
@@ -1024,15 +987,23 @@ def recognize_words(
     in recognition."""
 
     _offline_model_environment()
+    import numpy as np
     import onnx_asr
 
+    from alumenans.transcription.decoding import recognized_words
+
     progress.emit("speech", t("transcription.loading_recognition"))
+    # The words are read from the model's whole table (see `decoding`),
+    # which the package computes and has no public way to hand out. Its
+    # `recognize` does these same two steps and then keeps only the chosen
+    # pieces. The names are private to the package: check them when its
+    # version in pyproject.toml changes.
     model = onnx_asr.load_model(
         ASR_MODEL_NAME,
         paths.asr,
         quantization="int8",
         providers=["CPUExecutionProvider"],
-    ).with_timestamps()
+    ).asr
     vad = onnx_asr.load_vad(
         "silero",
         paths.vad,
@@ -1056,29 +1027,27 @@ def recognize_words(
     if not chunks:
         raise TranscriptionError(t("transcription.no_speech"))
 
-    words: list[TimedWord] = []
+    chunk_words: list[list[TimedWord]] = []
     for index, chunk in enumerate(chunks):
         if _cancelled(cancel):
             raise TranscriptionCancelled(t("transcription.cancelled"))
         start_frame = max(0, int(chunk.start * TARGET_SAMPLE_RATE))
         end_frame = min(len(samples), int(chunk.end * TARGET_SAMPLE_RATE))
         fragment = samples[start_frame:end_frame]
+        chunk_words.append([])
         if len(fragment) >= int(0.18 * TARGET_SAMPLE_RATE):
-            recognized = model.recognize(
-                fragment,
-                sample_rate=TARGET_SAMPLE_RATE,
+            tables, lengths = model._encode(
+                *model._preprocessor(
+                    fragment[None, :], np.asarray([len(fragment)], dtype=np.int64)
+                )
             )
-            tokens = recognized.tokens or []
-            timestamps = recognized.timestamps or []
-            logprobs = getattr(recognized, "logprobs", None) or None
-            chunk_words = timed_words_from_tokens(
-                tokens,
-                timestamps,
+            chunk_words[-1] = recognized_words(
+                tables[0, : int(lengths[0])],
+                model._vocab,
+                model._blank_idx,
                 chunk_start=start_frame / TARGET_SAMPLE_RATE,
                 chunk_end=end_frame / TARGET_SAMPLE_RATE,
-                logprobs=logprobs,
             )
-            words.extend(_owned_words(chunk_words, chunks, index))
         progress.emit(
             "speech",
             t("transcription.recognising"),
@@ -1088,7 +1057,7 @@ def recognize_words(
         )
 
     progress.emit("speech", t("transcription.recognised"), 1.0)
-    return words
+    return glue_chunk_words(chunks, chunk_words)
 
 
 def build_turns(
@@ -1102,7 +1071,6 @@ def build_turns(
 ) -> list[TranscriptTurn]:
     """Assigns speakers to recognised words. The fast part of the work."""
 
-    words = split_joined_utterance_words(words, spans)
     progress.emit("speech", t("transcription.short_turns"), 1.0)
     speaker_overrides = refine_dialogue_speakers(
         samples,

@@ -7,8 +7,8 @@ anything attached to them (a decision, a code) can follow the edit.
 The rules for words, when a run of n old words becomes m new ones:
 
 * n = m: the words keep their identity and their time. A word whose letters
-  changed loses the speech model's confidence; a change of case or
-  punctuation alone does not.
+  changed loses the speech model's confidence and its alternatives; a
+  change of case or punctuation alone does not.
 * n ≠ m, both at least 1: the new words are new. They share the time from
   the start of the first old word to the end of the last, in proportion to
   their letter count.
@@ -62,7 +62,6 @@ class ReplaceWords:
     first: int
     count: int
     texts: tuple[str, ...]
-    author: Author = Author.HUMAN
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,8 +142,8 @@ def apply(transcript: Transcript, edit: Edit) -> tuple[Transcript, Mapping]:
     mapping = Mapping()
 
     match edit:
-        case ReplaceWords(first=first, count=count, texts=texts, author=author):
-            change = _Rewrite(turn.words, next_word_id, author)
+        case ReplaceWords(first=first, count=count, texts=texts):
+            change = _Rewrite(turn.words, next_word_id)
             change.replace(first, count, texts)
             if change.unchanged:
                 return transcript, mapping
@@ -196,7 +195,6 @@ def retext(
     transcript: Transcript,
     turn_id: TurnId,
     text: str,
-    author: Author = Author.HUMAN,
 ) -> tuple[Transcript, Mapping]:
     """Makes a turn read `text`, keeping as many words as it can.
 
@@ -210,7 +208,7 @@ def retext(
     if index is None:
         raise EditError(f"no turn {turn_id}")
     turn = transcript.turns[index]
-    change = _Rewrite(turn.words, transcript.next_word_id, author)
+    change = _Rewrite(turn.words, transcript.next_word_id)
     runs = align([word.text for word in turn.words], text.split())
     # From the right, so that the indexes of the runs still to do stay valid.
     for first, count, texts in reversed(runs):
@@ -343,11 +341,10 @@ class _Rewrite:
     """The words of one turn while they are being replaced, with a record of
     what happened to them."""
 
-    def __init__(self, words: Sequence[Word], next_word_id: WordId, author: Author) -> None:
+    def __init__(self, words: Sequence[Word], next_word_id: WordId) -> None:
         self.original = tuple(words)
         self.words = list(words)
         self.next_word_id = next_word_id
-        self.author = author
         self.replaced: dict[WordId, tuple[WordId, ...]] = {}
         self.retyped: set[WordId] = set()
 
@@ -391,7 +388,7 @@ class _Rewrite:
         if letters(text) == letters(word.text):
             return replace(word, text=text)
         self.retyped.add(word.id)
-        return replace(word, text=text, confidence=None, author=self.author)
+        return replace(word, text=text, confidence=None, author=Author.HUMAN, alternatives=())
 
     def _instead_of(self, old: Sequence[Word], texts: Sequence[str], ceiling: float) -> list[Word]:
         start = old[0].start
@@ -448,6 +445,6 @@ class _Rewrite:
     ) -> list[Word]:
         created = []
         for text, (start, end) in zip(texts, times):
-            created.append(Word(self.next_word_id, text, start, end, None, self.author, origin))
+            created.append(Word(self.next_word_id, text, start, end, None, Author.HUMAN, origin))
             self.next_word_id += 1
         return created

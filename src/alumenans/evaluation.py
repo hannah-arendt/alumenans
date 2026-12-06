@@ -12,8 +12,11 @@ three quantities are computed over a hand-annotated stretch of recording:
   and how much was needlessly hidden along the way.
 
 After that, any change either improves the number or it doesn't, and the
-argument is over. The module deliberately depends on nothing but the
-standard library.
+argument is over.
+
+The proofreading flags are measured against the same reference: a word of
+the transcript is wrong when the reference has something else in its place,
+and a flag is good when it is on a wrong word.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from dataclasses import dataclass, field
 from itertools import permutations
 from pathlib import Path
 from typing import Iterable, Sequence
+
+import numpy as np
 
 
 REFERENCE_LINE = re.compile(
@@ -42,6 +47,10 @@ WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁё]+(?:[-'’][0-9A-Za-zА-Яа-яЁё
 FILLER = re.compile(
     r"^(?:[аэоумх](?:-[аэоумх])*|угу|ага|мг+|хм+|эм+|ээ+|мм+|ну|вот)$"
 )
+# A word made of these letters alone is a filler sound.
+FILLER_LETTERS = frozenset("аэоумх")
+# The lower edges of the bands of the speech model's confidence.
+CONFIDENCE_BANDS = (0.0, 0.42, 0.62, 0.72, 0.85, 0.95)
 
 
 @dataclass(frozen=True)
@@ -259,8 +268,21 @@ def load_hypothesis(path: str | Path) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def fold_filler(word: str) -> str:
+    """One spelling for a filler sound, however long it was drawn out:
+    «ээ», «э-э» and «э-э-э» are the same word. Other words come back as
+    they are."""
+
+    joined = word.replace("-", "")
+    drawn_out = set(joined) <= FILLER_LETTERS or len(set(joined)) == 1
+    if joined and drawn_out and not joined.isdigit():
+        return re.sub(r"(.)\1+", r"\1", joined)
+    return word
+
+
 def normalize_words(text: str, *, keep_fillers: bool = True) -> list[str]:
-    """Words in comparable form: no case, no ё, no punctuation, no hyphen seams."""
+    """Words in comparable form: no case, no ё, no punctuation, fillers in
+    one spelling."""
 
     words = []
     for match in WORD.finditer(str(text or "")):
@@ -268,8 +290,66 @@ def normalize_words(text: str, *, keep_fillers: bool = True) -> list[str]:
         word = word.replace("’", "'")
         if not keep_fillers and FILLER.fullmatch(word.replace("-", "")):
             continue
-        words.append(word)
+        words.append(fold_filler(word))
     return words
+
+
+def alignment(
+    reference: Sequence[str],
+    hypothesis: Sequence[str],
+) -> list[tuple[str, int | None, int | None]]:
+    """The shortest way from the reference's words to the hypothesis's
+    (Levenshtein), as operations in order, each with the place of its word
+    in the reference and in the hypothesis: ("=", r, h) the same word,
+    ("S", r, h) another word in its place, ("D", r, None) a word left out,
+    ("I", None, h) a word added.
+
+    Of the ways that are equally short, one with the fewest substitutions:
+    a word that both have is then not counted as replaced."""
+
+    codes: dict[str, int] = {}
+    ref = np.asarray([codes.setdefault(word, len(codes)) for word in reference], dtype=np.int64)
+    hyp = np.asarray([codes.setdefault(word, len(codes)) for word in hypothesis], dtype=np.int64)
+    rows, columns = len(ref), len(hyp)
+    # One number orders the ways by length and then by substitutions: every
+    # operation costs `step`, and a substitution one more.
+    step = min(rows, columns) + 1
+    added = np.arange(columns + 1, dtype=np.int64) * step
+    # For each cell, the operation that led to it: 0 for a word kept or
+    # substituted, 1 for a word left out, 2 for a word added.
+    came = np.empty((rows + 1, columns + 1), dtype=np.uint8)
+    came[0] = 2
+    previous = added
+    for row in range(1, rows + 1):
+        kept = previous[:-1] + (hyp != ref[row - 1]) * (step + 1)
+        left_out = previous[1:] + step
+        current = np.empty(columns + 1, dtype=np.int64)
+        current[0] = row * step
+        current[1:] = np.minimum(kept, left_out)
+        # A word added costs one step more than the cell to the left: the
+        # running minimum does that for the whole row at once.
+        current = np.minimum.accumulate(current - added) + added
+        came[row, 0] = 1
+        came[row, 1:] = np.where(
+            current[1:] == kept, 0, np.where(current[1:] == left_out, 1, 2)
+        )
+        previous = current
+
+    operations: list[tuple[str, int | None, int | None]] = []
+    row, column = rows, columns
+    while row or column:
+        move = came[row, column]
+        if move == 0:
+            row, column = row - 1, column - 1
+            operations.append(("=" if ref[row] == hyp[column] else "S", row, column))
+        elif move == 1:
+            row -= 1
+            operations.append(("D", row, None))
+        else:
+            column -= 1
+            operations.append(("I", None, column))
+    operations.reverse()
+    return operations
 
 
 def align_words(
@@ -278,31 +358,8 @@ def align_words(
 ) -> ErrorCounts:
     """Word-level Levenshtein distance, counting each kind of error separately."""
 
-    rows = len(reference)
-    columns = len(hypothesis)
-    # Each cell holds (cost, substitutions, deletions, insertions).
-    previous: list[tuple[int, int, int, int]] = [
-        (index, 0, 0, index) for index in range(columns + 1)
-    ]
-    for row in range(1, rows + 1):
-        current = [(row, 0, row, 0)]
-        for column in range(1, columns + 1):
-            if reference[row - 1] == hypothesis[column - 1]:
-                cost, subs, dels, ins = previous[column - 1]
-                current.append((cost, subs, dels, ins))
-                continue
-            substitute = previous[column - 1]
-            delete = previous[column]
-            insert = current[column - 1]
-            best = min(
-                (substitute[0] + 1, substitute[1] + 1, substitute[2], substitute[3]),
-                (delete[0] + 1, delete[1], delete[2] + 1, delete[3]),
-                (insert[0] + 1, insert[1], insert[2], insert[3] + 1),
-            )
-            current.append(best)
-        previous = current
-    _, substitutions, deletions, insertions = previous[columns]
-    return ErrorCounts(substitutions, deletions, insertions, rows)
+    kinds = [kind for kind, _, _ in alignment(reference, hypothesis)]
+    return ErrorCounts(kinds.count("S"), kinds.count("D"), kinds.count("I"), len(reference))
 
 
 def word_error_rate(
@@ -327,6 +384,71 @@ def word_error_rate(
         normalize_words(reference_text, keep_fillers=keep_fillers),
         normalize_words(hypothesis_text, keep_fillers=keep_fillers),
     )
+
+
+# ---------------------------------------------------------------------------
+# Proofreading flags
+# ---------------------------------------------------------------------------
+
+
+def wrong_words(reference: str, words: Sequence[str]) -> list[bool | None]:
+    """For each word of a transcript, whether it is wrong: the reference
+    has another word in its place, or none. None for a word with nothing
+    to compare, such as a lone dash.
+
+    A word the transcript lacks is not counted here: there is nothing to
+    put a flag on."""
+
+    tokens: list[str] = []
+    owner: list[int] = []
+    for index, word in enumerate(words):
+        for token in normalize_words(word):
+            tokens.append(token)
+            owner.append(index)
+    wrong: list[bool | None] = [None] * len(words)
+    for kind, _, place in alignment(normalize_words(reference), tokens):
+        if place is not None:
+            wrong[owner[place]] = bool(wrong[owner[place]]) or kind != "="
+    return wrong
+
+
+def flag_quality(
+    wrong: Sequence[bool | None],
+    flags: Iterable[Iterable[int]],
+) -> dict:
+    """How well the flags point at the wrong words. Each flag is given as
+    the places of the words it is on."""
+
+    flags = [tuple(flag) for flag in flags]
+    flagged = {place for flag in flags for place in flag}
+    return {
+        "words": sum(1 for value in wrong if value is not None),
+        "wrong_words": sum(1 for value in wrong if value),
+        "flags": len(flags),
+        "flags_on_wrong_words": sum(
+            1 for flag in flags if any(wrong[place] for place in flag)
+        ),
+        "wrong_words_with_a_flag": sum(1 for place in flagged if wrong[place]),
+    }
+
+
+def confidence_bands(
+    confidences: Sequence[float | None],
+    wrong: Sequence[bool | None],
+    edges: Sequence[float] = CONFIDENCE_BANDS,
+) -> list[dict]:
+    """How many words the speech model wrote with a confidence in each
+    band, and how many of them are wrong. A band runs from its edge up to
+    the next one."""
+
+    bands = [{"from": edge, "words": 0, "wrong": 0} for edge in edges]
+    for confidence, value in zip(confidences, wrong):
+        if confidence is None or value is None:
+            continue
+        band = bands[max(0, bisect.bisect_right(edges, confidence) - 1)]
+        band["words"] += 1
+        band["wrong"] += int(value)
+    return bands
 
 
 # ---------------------------------------------------------------------------

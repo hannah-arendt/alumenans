@@ -242,12 +242,12 @@ class Handler(BaseHTTPRequestHandler):
             # already installed alongside.
             length = int(self.headers.get("Content-Length") or 0)
             try:
-                from alumenans.proofreading import is_known_russian_word
+                from alumenans.lexicon import in_dictionary
 
                 request = json.loads(self.rfile.read(length).decode("utf-8"))
                 words = request.get("words") or []
                 known = {
-                    str(word): is_known_russian_word(str(word))
+                    str(word): in_dictionary(str(word))
                     for word in words[:400]
                     if isinstance(word, (str, int))
                 }

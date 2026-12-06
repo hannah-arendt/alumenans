@@ -13,10 +13,13 @@ from alumenans.evaluation import (
     ReferenceTurn,
     SpeakerBlock,
     align_words,
+    alignment,
     anonymization_scores,
     best_mapping,
+    confidence_bands,
     evaluate,
     evaluate_speakers,
+    flag_quality,
     format_report,
     format_speaker_report,
     looks_timecoded,
@@ -26,6 +29,7 @@ from alumenans.evaluation import (
     speaker_error_rate,
     speaker_word_error_rate,
     word_error_rate,
+    wrong_words,
 )
 
 
@@ -102,6 +106,61 @@ class WordErrorTests(unittest.TestCase):
         counts = word_error_rate("Мне сорок лет.", "мне сорок лет")
         self.assertEqual(counts.errors, 0)
         self.assertAlmostEqual(counts.rate, 0.0)
+
+    def test_a_filler_is_the_same_word_however_it_is_drawn_out(self):
+        self.assertEqual(normalize_words("Ээ, э-э-э, э. Ммм, и-и-и!"), ["э", "э", "э", "м", "и"])
+        self.assertEqual(normalize_words("Мама, сумма, 11."), ["мама", "сумма", "11"])
+        self.assertEqual(word_error_rate("Э-э, да.", "Ээ, да.").errors, 0)
+
+    def test_the_alignment_says_what_happened_to_each_word(self):
+        self.assertEqual(
+            alignment(["один", "два", "три", "четыре"], ["один", "две", "четыре", "пять"]),
+            [("=", 0, 0), ("D", 1, None), ("S", 2, 1), ("=", 3, 2), ("I", None, 3)],
+        )
+        self.assertEqual(alignment([], ["да"]), [("I", None, 0)])
+        self.assertEqual(alignment(["да"], []), [("D", 0, None)])
+
+
+class FlagQualityTests(unittest.TestCase):
+    def test_a_word_is_wrong_when_the_reference_has_another_or_none(self):
+        wrong = wrong_words(
+            "Я живу в Казани, ээ, давно.",
+            ["Я", "живу", "тут", "в", "Рязани,", "—", "э-э,", "давно."],
+        )
+        self.assertEqual(wrong, [False, False, True, False, True, None, False, False])
+
+    def test_a_word_written_as_several_is_wrong_if_any_part_is(self):
+        self.assertEqual(wrong_words("в 10 30", ["в", "10:30"]), [False, False])
+        self.assertEqual(wrong_words("в 10 40", ["в", "10:30"]), [False, True])
+
+    def test_flags_are_counted_against_the_wrong_words(self):
+        wrong = [False, True, True, None, False, True]
+        quality = flag_quality(wrong, [range(1, 3), range(4, 5), range(3, 4)])
+        self.assertEqual(
+            quality,
+            {
+                "words": 5,
+                "wrong_words": 3,
+                "flags": 3,
+                "flags_on_wrong_words": 1,
+                "wrong_words_with_a_flag": 2,
+            },
+        )
+
+    def test_words_are_counted_by_the_band_of_their_confidence(self):
+        bands = confidence_bands(
+            [0.1, 0.5, 0.5, 1.0, None, 0.9],
+            [True, True, False, False, True, None],
+            edges=(0.0, 0.5, 0.95),
+        )
+        self.assertEqual(
+            bands,
+            [
+                {"from": 0.0, "words": 1, "wrong": 1},
+                {"from": 0.5, "words": 2, "wrong": 1},
+                {"from": 0.95, "words": 1, "wrong": 0},
+            ],
+        )
 
 
 class SpeakerMappingTests(unittest.TestCase):
@@ -180,9 +239,9 @@ class KnownWordTests(unittest.TestCase):
     """The basis for replacing across the whole text: telling a name from an ordinary word."""
 
     def setUp(self):
-        from alumenans.proofreading import is_known_russian_word
+        from alumenans.lexicon import in_dictionary
 
-        self.known = is_known_russian_word
+        self.known = in_dictionary
 
     def test_ordinary_words_are_recognised(self):
         for word in ("морем", "хоспис", "работа"):

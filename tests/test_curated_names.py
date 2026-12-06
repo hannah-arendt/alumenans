@@ -14,7 +14,6 @@ from pathlib import Path
 
 
 from alumenans.detection import curated, models, morphology
-from alumenans import proofreading as P
 
 
 class DictionaryFileTests(unittest.TestCase):
@@ -35,16 +34,16 @@ class DictionaryFileTests(unittest.TestCase):
         ) as file:
             file.write(text)
             path = Path(file.name)
-        previous = P.CURATED_LEXICON_PATH
+        previous = curated.CURATED_PATH
         try:
-            P.CURATED_LEXICON_PATH = path
-            P._load_lexicon.cache_clear()
+            curated.CURATED_PATH = path
+            curated.curated_entries.cache_clear()
             return {
-                entry["canonical"]: entry["kind"] for entry in P.curated_entries()
+                entry["canonical"]: entry["kind"] for entry in curated.curated_entries()
             }
         finally:
-            P.CURATED_LEXICON_PATH = previous
-            P._load_lexicon.cache_clear()
+            curated.CURATED_PATH = previous
+            curated.curated_entries.cache_clear()
             path.unlink()
 
     def test_a_shortened_heading_is_still_understood(self):
@@ -67,7 +66,7 @@ class DictionaryFileTests(unittest.TestCase):
 
     def test_the_shipped_dictionary_has_both_kinds(self):
         # If parsing breaks again, the count for one of the kinds drops to zero.
-        kinds = {entry["kind"] for entry in P.curated_entries()}
+        kinds = {entry["kind"] for entry in curated.curated_entries()}
         self.assertEqual(kinds, {"person", "organization"})
 
 
@@ -137,19 +136,6 @@ class LemmaTests(unittest.TestCase):
 
     def test_case_and_yo_do_not_matter(self):
         self.assertEqual(morphology.lemma_of("КЁЛЬН"), morphology.lemma_of("кельн"))
-
-
-class DictionaryReachesAnonymiserTests(unittest.TestCase):
-    """Proofreading and the anonymizer look at one and the same dictionary."""
-
-    def test_both_layers_share_the_curated_list(self):
-        from alumenans.proofreading import curated_entries
-
-        entries = curated_entries()
-        self.assertTrue(entries)
-        kinds = {str(item.get("kind")) for item in entries}
-        self.assertTrue({"person", "organization"} & kinds)
-        self.assertTrue(curated.curated_index())
 
 
 if __name__ == "__main__":

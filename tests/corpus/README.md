@@ -73,11 +73,29 @@ Because the draft starts from the machine's own words, the error rate measured
 against it comes out a little too low: an error nobody noticed stays in the
 reference.
 
+### Correcting it in the app
+
+The app is the easier place to listen and correct. Open the recording there
+(the same file as in the case folder), proofread it, and in the anonymization
+tab accept every real finding with the right category, mark what the program
+missed, and dismiss the false findings. Masking is not needed: an entity that
+is left visible is marked just the same. A finding that is neither accepted
+nor dismissed is not a mark. Then:
+
+```
+make corpus A="reference my-interview --study /path/to/study-folder"
+```
+
+It asks for the study password, reads the interview file that the app keeps in
+the study folder, and writes `reference.txt` from it, replacing the one that
+was there.
+
 ## Checking
 
 ```
 make corpus A=run        # what changed since the accepted output, with a diff
 make corpus A=metrics    # the quality numbers, next to the baseline
+make corpus A=flags      # how well the proofreading flags point at the wrong words
 make corpus A=accept     # the current output and numbers become the accepted ones
 make test T=tests.test_corpus
 ```
@@ -86,6 +104,15 @@ A changed stage output is not necessarily a regression. It says the output is
 different: read the diff, and accept it if the change is intended. The quality
 numbers are the judge: the test fails when one of them is worse than the
 baseline by more than the margin (`margin` in `case.toml`, 0.01 by default).
+
+The `flag_quality` stage is a measurement kept as a snapshot. A word of the
+transcript is wrong when the reference has another word in its place, or none
+(fillers are compared in one spelling). The stage counts the flags that are on
+a wrong word and the wrong words that have a flag, and counts the words and
+the wrong words by the speech model's confidence. A change in the flags then
+shows in the diff as a change in these counts. No test judges them: more flags
+on wrong words and fewer flags elsewhere pull against each other, and which
+is worth more is for a person to say.
 
 ## What is not covered yet
 

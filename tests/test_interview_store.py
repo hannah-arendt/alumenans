@@ -10,6 +10,7 @@ from alumenans import i18n
 from alumenans.document.editing import MergeTurns, SetSpeaker, SplitTurn
 from alumenans.document.interview import (
     PERSONAL_DATA,
+    PROOFREADING,
     Interview,
     add_entity,
     dismiss,
@@ -45,7 +46,10 @@ def machine_transcript():
         return {
             "speaker": speaker,
             "words": [
-                {"text": word, "start": start + index, "end": start + index + 0.8, "confidence": 0.9}
+                {
+                    "text": word, "start": start + index, "end": start + index + 0.8,
+                    "confidence": 0.9, "alternatives": [["иначе", 0.3]],
+                }
                 for index, word in enumerate(text.split())
             ],
         }
@@ -141,7 +145,7 @@ class InterviewStoreTests(unittest.TestCase):
                         lambda: join_entities(current, dice.choice(entities), dice.choice(entities)),
                         lambda: set_pseudonym(current, dice.choice(entities), dice.choice(texts)),
                         lambda: remove_mention(current, (word, word)),
-                        lambda: dismiss(current, [(word, word)], dice.choice(["repeat", PERSONAL_DATA])),
+                        lambda: dismiss(current, [(word, word)], dice.choice([PROOFREADING, PERSONAL_DATA])),
                         lambda: set_topic(current, turn.id, dice.choice(texts)),
                         lambda: name_speaker(current, turn.speaker, dice.choice(texts), dice.choice(texts)),
                     ]
@@ -162,7 +166,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
         edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", "Персона 1")
-        edited = set_topic(dismiss(edited, [(5, 5)], "repeat"), 2, "Work")
+        edited = set_topic(dismiss(edited, [(5, 5)], PROOFREADING), 2, "Work")
         edited = name_speaker(edited, 1, "Anna", "Interviewer")
         self.store.save(edited, start)
         self.store.create(machine, DETAILS)
@@ -207,7 +211,7 @@ class InterviewStoreTests(unittest.TestCase):
         start = Interview(transcript=machine)
         decided = add_entity(start, [(1, 1), (4, 4)], "person", "Персона 1")
         decided = add_entity(decided, [(6, 7)], "place:city", None)
-        decided = dismiss(decided, [(2, 3)], "repeat")
+        decided = dismiss(decided, [(2, 3)], PROOFREADING)
         decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
         decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
         decided = name_speaker(decided, 2, "Maria", "Respondent")
@@ -223,7 +227,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.save(decided, start)
         connection = self.store.connect()
         before = connection.total_changes
-        self.store.save(dismiss(decided, [(2, 3)], "repeat"), decided)
+        self.store.save(dismiss(decided, [(2, 3)], PROOFREADING), decided)
         # The order of 3 turns, the counters, one dismissal.
         self.assertEqual(connection.total_changes - before, 3 + 1 + 1)
 

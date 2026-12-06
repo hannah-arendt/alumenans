@@ -9,9 +9,11 @@ import math
 import wave
 import re
 from dataclasses import asdict, dataclass, replace
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterable, Sequence
 
+from alumenans.document.transcript import letters
 from alumenans.i18n import t
 
 
@@ -120,9 +122,11 @@ class TimedWord:
     start: float
     end: float
     text: str
+    # How sure the speech model was of the word, from 0 to 1.
     confidence: float | None = None
-    boundary_risk: bool = False
-    speaker_hint: int | None = None
+    # The model's other wordings for the word's stretch of audio, most
+    # probable first, each with its probability relative to this wording.
+    alternatives: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -292,83 +296,99 @@ def plan_asr_chunks(
     return chunks
 
 
-def timed_words_from_tokens(
-    tokens: Sequence[str],
-    timestamps: Sequence[float],
-    *,
-    chunk_start: float,
-    chunk_end: float,
-    logprobs: Sequence[float] | None = None,
-) -> list[TimedWord]:
-    """Assembles model tokens into words with absolute timestamps."""
+# Two chunks that overlap have both heard the overlap, and the words are
+# taken from the earlier one up to some place and from the later one after
+# it. Next to a cut through speech the model's words are unreliable: the
+# word at the very edge is a fragment, and the model times the words of
+# the last and the first second of a chunk towards the inside of the chunk,
+# so that the two chunks place one word up to about half a second apart.
 
-    if len(tokens) != len(timestamps):
-        raise ValueError("Число токенов и временных меток не совпадает.")
-    if logprobs is not None and len(tokens) != len(logprobs):
-        raise ValueError("Число токенов и акустических оценок не совпадает.")
+# How far apart the two chunks may time a word that is the same word.
+SEAM_TIME_TOLERANCE = 0.6
+# How far outside the overlap a word may lie and still be looked at.
+SEAM_MARGIN = 0.5
 
-    words: list[TimedWord] = []
-    parts: list[str] = []
-    part_logprobs: list[float] = []
-    word_start: float | None = None
-    last_time = chunk_start
 
-    def flush(end: float) -> None:
-        nonlocal parts, part_logprobs, word_start
-        text = clean_recognized_text("".join(parts))
-        if text and word_start is not None:
-            confidence = None
-            if part_logprobs:
-                # One poorly recognised fragment inside a word matters more than
-                # the average: that is exactly how invented names and broken
-                # terms show up.
-                confidence = math.exp(min(0.0, min(part_logprobs)))
-            words.append(
-                TimedWord(
-                    word_start,
-                    max(word_start + 0.04, min(chunk_end, end)),
-                    text,
-                    confidence,
+def _midpoint(word: TimedWord) -> float:
+    return (word.start + word.end) / 2
+
+
+def _overlap_cut(
+    earlier: Sequence[TimedWord],
+    later: Sequence[TimedWord],
+    low: float,
+    high: float,
+) -> tuple[int, int]:
+    """Where to pass from one chunk to the next in their overlap, from
+    `low` to `high`: how many words of the earlier chunk to keep, and how
+    many of the later chunk to leave out.
+
+    The place is a word both chunks wrote, at about the same time: the
+    earlier chunk keeps everything up to it, the later chunk everything
+    after. Of such words, one in the middle of the longest run the chunks
+    agree on, and then the one nearest the middle of the overlap.
+
+    Where the chunks share no word, each keeps the words on its side of
+    the middle of the overlap, without the fragment at its own edge."""
+
+    middle = (low + high) / 2
+    tail = [
+        place for place, word in enumerate(earlier)
+        if _midpoint(word) >= low - SEAM_MARGIN and letters(word.text)
+    ]
+    head = [
+        place for place, word in enumerate(later)
+        if _midpoint(word) <= high + SEAM_MARGIN and letters(word.text)
+    ]
+    runs = SequenceMatcher(
+        None,
+        [letters(earlier[place].text) for place in tail],
+        [letters(later[place].text) for place in head],
+        autojunk=False,
+    ).get_matching_blocks()
+    common = []
+    for run in runs:
+        for offset in range(run.size):
+            ours, theirs = tail[run.a + offset], head[run.b + offset]
+            if abs(earlier[ours].start - later[theirs].start) <= SEAM_TIME_TOLERANCE:
+                depth = min(offset, run.size - 1 - offset)
+                common.append(
+                    (-depth, abs(_midpoint(earlier[ours]) - middle), ours, theirs)
                 )
+    if common:
+        _, _, ours, theirs = min(common)
+        return ours + 1, theirs + 1
+
+    kept = sum(1 for word in earlier if _midpoint(word) < middle)
+    left_out = sum(1 for word in later if _midpoint(word) < middle)
+    # The model marks a word that the edge of the chunk cut with dots.
+    if kept == len(earlier) and earlier and earlier[-1].text.endswith(".."):
+        kept -= 1
+    if not left_out and later and later[0].text.startswith(".."):
+        left_out = 1
+    return kept, left_out
+
+
+def glue_chunk_words(
+    chunks: Sequence[AudioChunk],
+    words: Sequence[Sequence[TimedWord]],
+) -> list[TimedWord]:
+    """The words of the recording, from the words recognized in each of its
+    chunks. Chunks that meet at a pause keep all their words; where two
+    overlap, the words of the overlap are taken once."""
+
+    first = [0] * len(chunks)
+    last = [len(chunk_words) for chunk_words in words]
+    for index, (earlier, later) in enumerate(zip(chunks, chunks[1:])):
+        if later.start < earlier.end:
+            last[index], first[index + 1] = _overlap_cut(
+                words[index], words[index + 1], later.start, earlier.end
             )
-        parts = []
-        part_logprobs = []
-        word_start = None
-
-    score_values = logprobs if logprobs is not None else [None] * len(tokens)
-    for raw_token, raw_timestamp, raw_logprob in zip(
-        tokens,
-        timestamps,
-        score_values,
-        strict=True,
-    ):
-        token = str(raw_token)
-        timestamp = min(
-            chunk_end,
-            max(chunk_start, chunk_start + float(raw_timestamp)),
-        )
-        starts_word = bool(token[:1].isspace())
-        if starts_word and parts:
-            flush(timestamp)
-        piece = token.lstrip() if starts_word else token
-        if not piece:
-            flush(timestamp)
-            last_time = timestamp
-            continue
-        if word_start is None:
-            word_start = timestamp
-        parts.append(piece)
-        if raw_logprob is not None and piece.strip():
-            try:
-                score = float(raw_logprob)
-            except (TypeError, ValueError):
-                score = math.nan
-            if math.isfinite(score):
-                part_logprobs.append(score)
-        last_time = timestamp
-
-    flush(min(chunk_end, last_time + 0.12))
-    return words
+    return [
+        word
+        for index, chunk_words in enumerate(words)
+        for word in chunk_words[first[index]:last[index]]
+    ]
 
 
 def split_timed_words_into_phrases(
@@ -404,9 +424,6 @@ def speaker_for_timed_word(
 ) -> int:
     """Chooses the voice for a word from the nearest time labels."""
 
-    if word.speaker_hint is not None:
-        return int(word.speaker_hint)
-
     midpoint = (word.start + word.end) / 2
 
     def score(span: DiarizedSpan) -> tuple[float, float, int]:
@@ -428,102 +445,6 @@ def speaker_for_timed_word(
     return max(spans, key=score).speaker
 
 
-_JOINED_UTTERANCE_BOUNDARY = re.compile(
-    r"(?<=[!?…])(?=[A-Za-zА-Яа-яЁё])|(?<=\.)(?=[A-ZА-ЯЁ])"
-)
-
-
-def split_joined_utterance_words(
-    words: Iterable[TimedWord],
-    spans: Iterable[DiarizedSpan],
-    *,
-    boundary_tolerance: float = 0.35,
-) -> list[TimedWord]:
-    """Splits glued tokens like ``вопрос?Ответ`` ("question?Answer") at a
-    voice change."""
-
-    ordered_spans = _valid_spans(spans)
-    transitions = []
-    for previous, current in zip(ordered_spans, ordered_spans[1:]):
-        if previous.speaker == current.speaker:
-            continue
-        transitions.append(
-            (
-                (previous.end + current.start) / 2,
-                previous.speaker,
-                current.speaker,
-            )
-        )
-
-    result: list[TimedWord] = []
-    for word in sorted(words, key=lambda item: (item.start, item.end)):
-        text_boundaries = [
-            match.start()
-            for match in _JOINED_UTTERANCE_BOUNDARY.finditer(word.text)
-        ]
-        nearby_transitions = [
-            transition
-            for transition in transitions
-            if word.start - boundary_tolerance <= transition[0] < word.end
-        ]
-        if not text_boundaries or not nearby_transitions:
-            result.append(word)
-            continue
-
-        available = list(text_boundaries)
-        chosen = []
-        duration = max(0.01, word.end - word.start)
-        for point, previous_speaker, current_speaker in nearby_transitions:
-            if not available:
-                break
-            expected_index = len(word.text) * (point - word.start) / duration
-            index = min(available, key=lambda value: abs(value - expected_index))
-            available.remove(index)
-            chosen.append(
-                (index, point, previous_speaker, current_speaker)
-            )
-        chosen.sort()
-        if not chosen:
-            result.append(word)
-            continue
-
-        segment_start = word.start
-        text_start = 0
-        speaker_hint = chosen[0][2]
-        for text_end, boundary, _previous_speaker, current_speaker in chosen:
-            split_time = min(
-                word.end - 0.01,
-                max(segment_start + 0.01, boundary),
-            )
-            part = word.text[text_start:text_end]
-            if part:
-                result.append(
-                    replace(
-                        word,
-                        start=segment_start,
-                        end=split_time,
-                        text=part,
-                        boundary_risk=True,
-                        speaker_hint=speaker_hint,
-                    )
-                )
-            segment_start = split_time
-            text_start = text_end
-            speaker_hint = current_speaker
-        part = word.text[text_start:]
-        if part:
-            result.append(
-                replace(
-                    word,
-                    start=segment_start,
-                    text=part,
-                    boundary_risk=True,
-                    speaker_hint=speaker_hint,
-                )
-            )
-    return result
-
-
 def words_to_transcript_turns(
     words: Iterable[TimedWord],
     spans: Iterable[DiarizedSpan],
@@ -537,11 +458,7 @@ def words_to_transcript_turns(
     if not ordered_spans:
         return []
 
-    separated_words = split_joined_utterance_words(words, ordered_spans)
-    phrases = split_timed_words_into_phrases(
-        separated_words,
-        maximum_gap=maximum_gap,
-    )
+    phrases = split_timed_words_into_phrases(words, maximum_gap=maximum_gap)
 
     turns: list[TranscriptTurn] = []
     previous_speaker: int | None = None
