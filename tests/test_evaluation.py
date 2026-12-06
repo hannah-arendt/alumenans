@@ -239,9 +239,9 @@ class KnownWordTests(unittest.TestCase):
     """The basis for replacing across the whole text: telling a name from an ordinary word."""
 
     def setUp(self):
-        from alumenans.proofreading import is_known_russian_word
+        from alumenans.lexicon import in_dictionary
 
-        self.known = is_known_russian_word
+        self.known = in_dictionary
 
     def test_ordinary_words_are_recognised(self):
         for word in ("морем", "хоспис", "работа"):

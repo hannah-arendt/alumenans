@@ -20,7 +20,7 @@ from alumenans.interview_name import group_parts, parse_interview_name, study_ti
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
 from alumenans.lexicon import study_lexicon
-from alumenans.proofreading import check
+from alumenans.proofreading import check, shown
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.exchange import (
@@ -401,13 +401,14 @@ class AppApi:
             with self._study_lock:
                 store = self._study_store(create=False)
                 vocabularies = store.vocabularies(self._study_id) if store else ()
-            found = check(
-                value.transcript, str(notes or ""), str(guide or ""), value.dismissals,
-                study_lexicon(vocabularies),
-            )
+            found = check(value.transcript, study_lexicon(vocabularies), value.dismissals)
         except Exception as error:
             return _failed(error)
-        return {"ok": True, "revision": value.revision, **found}
+        return {
+            "ok": True,
+            "revision": value.revision,
+            "flags": [shown(flag, value.transcript) for flag in found],
+        }
 
     def interview_dismiss(self, revision, spans, kind):
         """The person's "no" to what the program said about each of these

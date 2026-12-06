@@ -9,6 +9,7 @@ from alumenans.detection.patterns import capital_spans, contact_spans
 from alumenans.detection.suggestions import Suggestion, suggestions
 from alumenans.document.interview import (
     PERSONAL_DATA,
+    PROOFREADING,
     Interview,
     add_entity,
     add_mentions,
@@ -187,7 +188,7 @@ class OpenFindingsTests(unittest.TestCase):
         not_a_place = dismiss(whole, [(5, 5)], PERSONAL_DATA)
         self.assertEqual(open_findings(not_a_place, findings), [])
         # A dismissed proofreading flag on the same word settles nothing.
-        self.assertEqual(open_findings(dismiss(whole, [(5, 5)], "hearing"), findings), findings[1:])
+        self.assertEqual(open_findings(dismiss(whole, [(5, 5)], PROOFREADING), findings), findings[1:])
 
 
 class SuggestionTests(unittest.TestCase):

@@ -1,1061 +1,163 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Local, conservative proofreading of an interview transcript."""
+"""Proofreading support: which words of a transcript a person should look at.
+
+Sources look at a transcript one turn at a time and give evidence: a span
+of words, and how sure the source is that they are wrong. The policy turns
+the evidence into flags, at most one on a span, and proposes what to write
+instead where the speech model itself had another wording.
+
+    transcript ──▶ sources ──▶ evidence ──┐
+       lexicon ──┘                        ├──▶ policy ──▶ flags
+                 the person's dismissals ─┘
+"""
 
 from __future__ import annotations
 
-import hashlib
-import math
-import re
-from collections import Counter
-from difflib import SequenceMatcher
-from functools import lru_cache
-from typing import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Iterable, Mapping
 
-from alumenans.detection.curated import curated_entries
-from alumenans.document.interview import Dismissal
-from alumenans.document.transcript import Transcript, words_in_range
-from alumenans.lexicon import Lexicon, study_lexicon
-from alumenans.phonetics import phonetic_similarity
-
-
-WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
-CYRILLIC_WORD_RE = re.compile(r"^[А-Яа-яЁё][А-Яа-яЁё'-]*$")
-CAPITALIZED_RE = re.compile(r"^[А-ЯЁ][а-яё-]{2,}$")
-FILLER_RE = re.compile(
-    r"^(?:[аэоумх]-?){1,6}$|^(?:угу|ага|мг+|хм+|эм+|ээ+|мм+)$",
-    re.IGNORECASE,
+from alumenans.document.interview import PROOFREADING, Dismissal
+from alumenans.document.transcript import (
+    Span, Transcript, Turn, Word, WordId, bare, span_words,
 )
-NOTE_STOPWORDS = {
-    "интервью",
-    "заметка",
-    "заметки",
-    "респондент",
-    "респондентка",
-    "интервьюер",
-    "тема",
-    "вопрос",
-    "ответ",
-    "важно",
-    "правильно",
-    "название",
-    "организация",
-    "организации",
-    "это",
-    "для",
-}
+from alumenans.lexicon import Lexicon
 
-NAME_STOPWORDS = NOTE_STOPWORDS | {
-    "давайте",
-    "расскажите",
-    "почему",
-    "когда",
-    "сейчас",
-    "потом",
-    "далее",
-    "например",
-    "вообще",
-    "возможно",
-    "конечно",
-    "спикер",
-    "через",
-}
+SPEECH_MODEL = "speech_model"
+LEXICON = "lexicon"
+POLICY = "policy"
 
-COMMON_CORRECTION_WORDS = {
-    "будет",
-    "бывает",
-    "важно",
-    "вместе",
-    "возможно",
-    "вопрос",
-    "время",
-    "говорить",
-    "дальше",
-    "делать",
-    "должен",
-    "другая",
-    "другой",
-    "знаю",
-    "именно",
-    "интересно",
-    "кажется",
-    "когда",
-    "который",
-    "можно",
-    "наверное",
-    "например",
-    "нужно",
-    "обычно",
-    "очень",
-    "первый",
-    "почему",
-    "помню",
-    "потому",
-    "правильно",
-    "просто",
-    "работа",
-    "рассказать",
-    "сейчас",
-    "сказать",
-    "сначала",
-    "такой",
-    "тогда",
-    "хорошо",
-    "человек",
-}
-RUSSIAN_ALPHABET = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-
-from alumenans.i18n import t
-
-CONTENT_STOPWORDS = {
-    "а",
-    "без",
-    "бы",
-    "был",
-    "была",
-    "были",
-    "было",
-    "быть",
-    "в",
-    "вам",
-    "вас",
-    "весь",
-    "вот",
-    "вы",
-    "где",
-    "да",
-    "даже",
-    "для",
-    "до",
-    "его",
-    "ее",
-    "её",
-    "если",
-    "есть",
-    "ещё",
-    "же",
-    "за",
-    "здесь",
-    "и",
-    "из",
-    "или",
-    "им",
-    "их",
-    "как",
-    "когда",
-    "который",
-    "кто",
-    "ли",
-    "мне",
-    "может",
-    "мы",
-    "на",
-    "над",
-    "не",
-    "нет",
-    "но",
-    "ну",
-    "о",
-    "об",
-    "один",
-    "она",
-    "они",
-    "оно",
-    "от",
-    "по",
-    "под",
-    "потом",
-    "потому",
-    "при",
-    "про",
-    "просто",
-    "с",
-    "себя",
-    "сейчас",
-    "со",
-    "так",
-    "такой",
-    "там",
-    "то",
-    "тоже",
-    "только",
-    "у",
-    "уже",
-    "хорошо",
-    "что",
-    "чтобы",
-    "это",
-    "этот",
-    "я",
-}
-
-_morph = None
-_morph_failed = False
-
-
-def _normalized_letters(value: str) -> str:
-    return re.sub(r"[^a-zа-яё]", "", value.lower().replace("ё", "е"))
-
-
-def _similarity(left: str, right: str) -> float:
-    left_key = _normalized_letters(left)
-    right_key = _normalized_letters(right)
-    if not left_key or not right_key:
-        return 0.0
-    length_ratio = min(len(left_key), len(right_key)) / max(
-        len(left_key),
-        len(right_key),
-    )
-    if length_ratio < 0.48:
-        return 0.0
-    return SequenceMatcher(None, left_key, right_key).ratio()
-
-
-# Sound similarity runs systematically higher than letter similarity,
-# so it gets its own threshold rather than sharing the letters' one.
-SOUND_THRESHOLD = 0.78
-
-
-def _word_similarity(left: str, right: str) -> float:
-    """Similarity of two words, with the ear having the final say.
-
-    Recognition makes mistakes by ear: «Морен» instead of «Марем» is a
-    single sound substitution, but three letters out of five, and a
-    letter-based measure simply doesn't see such a pair. Letters remain
-    the fallback: they catch what a phonetic transcription coarsens —
-    abbreviations, Latin mixed in with Cyrillic, hyphenated spellings."""
-
-    letters = _similarity(left, right)
-    sound = phonetic_similarity(left, right)
-    if sound < SOUND_THRESHOLD:
-        return letters
-    # «Мария» (Maria) sounds almost like «Марем», but it's a name, not a
-    # mishearing. A word that is a known name in its own right isn't
-    # left to the ear: otherwise the program would offer to replace the
-    # respondent with the subject of the study.
-    if (_is_known_name(left) or _is_known_name(right)) and not _same_lemma(
-        left, right
-    ):
-        return letters
-    return max(sound, letters)
-
-
-def _starts_sentence(text: str, start: int) -> bool:
-    before = str(text or "")[: max(0, start)]
-    return not before.strip() or bool(
-        re.search(r'(?:^|[.!?…\r\n])\s*[«"(\[]*\s*$', before)
-    )
-
-
-def _note_terms(notes: str) -> tuple[dict, ...]:
-    notes = str(notes or "").strip()
-    if not notes:
-        return ()
-
-    candidates: list[tuple[str, str]] = []
-    for quoted in re.findall(r"[«\"]([^»\"\n]{2,80})[»\"]", notes):
-        candidates.append((quoted.strip(), "quoted"))
-
-    proper_name = re.compile(
-        r"(?<![0-9A-Za-zА-Яа-яЁё_])"
-        r"([А-ЯЁ][а-яё-]{2,}(?:\s+[А-ЯЁ][а-яё-]{2,}){0,2})"
-    )
-    for match in proper_name.finditer(notes):
-        candidate = match.group(1)
-        words = WORD_RE.findall(candidate)
-        if len(words) == 1:
-            lower = words[0].lower().replace("ё", "е")
-            if lower in (NAME_STOPWORDS | CONTENT_STOPWORDS):
-                continue
-            if _starts_sentence(notes, match.start(1)):
-                continue
-        candidates.append((candidate, "inline"))
-
-    for source_line in notes.splitlines():
-        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", source_line).strip()
-        words = WORD_RE.findall(line)
-        looks_like_term = words and all(
-            word[:1].isupper() or word.lower() in {"и", "имени"}
-            for word in words
-        )
-        if 1 <= len(words) <= 4 and len(line) <= 70 and looks_like_term:
-            if len(words) == 1:
-                lower = words[0].lower().replace("ё", "е")
-                if (
-                    lower in (NAME_STOPWORDS | CONTENT_STOPWORDS)
-                    or _known_russian_word(lower)
-                ):
-                    continue
-            candidates.append((line, "line"))
-
-    result = []
-    seen = set()
-    for raw, source in candidates:
-        canonical = re.sub(r"\s+", " ", raw).strip(" \t.,;:!?—–-")
-        words = WORD_RE.findall(canonical)
-        if not words:
-            continue
-        if (
-            len(words) == 1
-            and source != "quoted"
-            and words[0].lower().replace("ё", "е")
-            in (NAME_STOPWORDS | CONTENT_STOPWORDS)
-        ):
-            continue
-        if len(words) > 4:
-            continue
-        key = _normalized_letters(canonical)
-        if len(key) < 4 or key in seen:
-            continue
-        seen.add(key)
-        aliases = [canonical]
-        if len(words) >= 2:
-            aliases.append(words[-1])
-        result.append(
-            {
-                "canonical": canonical,
-                "aliases": tuple(dict.fromkeys(aliases)),
-                "kind": "note",
-                "source": "notes",
-                "threshold": 0.58,
-            }
-        )
-    return tuple(result)
-
-
-def _guide_terms(guide: str) -> tuple[dict, ...]:
-    return tuple(
-        {
-            **term,
-            "source": "guide",
-            "threshold": max(0.64, float(term.get("threshold") or 0.64)),
-        }
-        for term in _note_terms(guide)
-    )
-
-
-def _turn_id(turn: dict, index: int) -> str:
-    return f"{float(turn.get('start') or 0):.3f}:{int(turn.get('speaker') or 1)}:{index}"
-
-
-def _coerce_turns(turns: Iterable[dict]) -> list[dict]:
-    result = []
-    for index, raw in enumerate(turns or []):
-        if not isinstance(raw, dict):
-            continue
-        text = str(raw.get("text") or "").strip()
-        if not text:
-            continue
-        start = max(0.0, float(raw.get("start") or 0.0))
-        end = max(start, float(raw.get("end") or start))
-        try:
-            speaker = max(1, int(raw.get("speaker") or 1))
-        except (TypeError, ValueError):
-            speaker = 1
-        words = raw.get("words") if isinstance(raw.get("words"), list) else []
-        result.append(
-            {
-                "id": raw.get("id") or _turn_id(raw, index),
-                "start": start,
-                "end": end,
-                "speaker": speaker,
-                "text": text,
-                "words": words,
-            }
-        )
-    return result
-
-
-def _issue_id(kind: str, turn: dict, start: int, text: str) -> str:
-    raw = f"{kind}|{turn['id']}|{start}|{text}".encode("utf-8")
-    return f"{kind}-{hashlib.sha1(raw).hexdigest()[:12]}"
-
-
-def _make_issue(
-    kind: str,
-    turn: dict,
-    turn_index: int,
-    start: int,
-    end: int,
-    *,
-    message: str,
-    suggestion: str | None = None,
-    confidence: float | None = None,
-) -> dict:
-    text = turn["text"][start:end]
-    issue = {
-        "id": _issue_id(kind, turn, start, text),
-        "kind": kind,
-        "turn_id": turn["id"],
-        "turn_index": turn_index,
-        "start": start,
-        "end": end,
-        "text": text,
-        "message": message,
-        "suggestion": suggestion,
-        "time": turn["start"],
-    }
-    if confidence is not None and math.isfinite(confidence):
-        issue["confidence"] = max(0.0, min(1.0, float(confidence)))
-    return issue
-
-
-def _word_positions(text: str) -> list[re.Match]:
-    return list(WORD_RE.finditer(text))
-
-
-def _evidence_positions(turn: dict) -> list[tuple[dict, re.Match]]:
-    matches = _word_positions(turn["text"])
-    if not matches:
-        return []
-    cursor = 0
-    result = []
-    for raw in turn.get("words") or []:
-        if not isinstance(raw, dict):
-            continue
-        evidence_text = str(raw.get("text") or "")
-        evidence_words = WORD_RE.findall(evidence_text)
-        if not evidence_words:
-            continue
-        target = _normalized_letters(evidence_words[0])
-        best_index = None
-        for index in range(cursor, min(len(matches), cursor + 4)):
-            candidate = _normalized_letters(matches[index].group(0))
-            if candidate == target or _word_similarity(candidate, target) >= 0.72:
-                best_index = index
-                break
-        if best_index is None:
-            if cursor >= len(matches):
-                break
-            best_index = cursor
-        result.append((raw, matches[best_index]))
-        cursor = best_index + 1
-    return result
-
-
-def _acoustic_issues(turn: dict, turn_index: int) -> list[dict]:
-    issues = []
-    for evidence, match in _evidence_positions(turn):
-        try:
-            confidence = float(evidence.get("confidence"))
-        except (TypeError, ValueError):
-            confidence = math.nan
-        word = match.group(0)
-        if FILLER_RE.fullmatch(word):
-            continue
-        normalized = word.lower().replace("ё", "е")
-        known = _known_russian_word(normalized)
-        suggestion = None if known else _spelling_suggestion(word)
-        very_low = math.isfinite(confidence) and confidence < 0.42
-        linguistically_suspicious = not known or suggestion is not None
-        combined_risk = (
-            math.isfinite(confidence)
-            and confidence < 0.72
-            and linguistically_suspicious
-        )
-        if not very_low and not combined_risk:
-            continue
-        if len(_normalized_letters(word)) < 4 and not very_low:
-            continue
-        issues.append(
-            _make_issue(
-                "hearing",
-                turn,
-                turn_index,
-                match.start(),
-                match.end(),
-                message=t("proof.low_confidence"),
-                suggestion=suggestion,
-                confidence=confidence if math.isfinite(confidence) else None,
-            )
-        )
-    return issues
-
-
-def _morph_analyzer():
-    global _morph, _morph_failed
-    if _morph is not None or _morph_failed:
-        return _morph
-    try:
-        import pymorphy3
-
-        _morph = pymorphy3.MorphAnalyzer()
-    except Exception:
-        _morph_failed = True
-    return _morph
-
-
-@lru_cache(maxsize=8192)
-def _known_russian_word(word: str) -> bool:
-    analyzer = _morph_analyzer()
-    if analyzer is None:
-        return True
-    try:
-        return bool(analyzer.word_is_known(word))
-    except Exception:
-        return True
-
-
-def is_known_russian_word(word: str) -> bool:
-    """Whether such a word exists in the Russian-language dictionary.
-
-    Needed for replacing throughout the text: «Морем» and «морем» ("by the
-    sea") are spelled almost the same, but one is a name and the other an
-    ordinary word, and that one must not be touched.
-    """
-
-    normalized = re.sub(r"[^а-яёa-z-]", "", str(word or "").lower().replace("ё", "е"))
-    if len(normalized) < 2:
-        return False
-    return _known_russian_word(normalized)
-
-
-def _match_case(candidate: str, example: str) -> str:
-    if example.isupper():
-        return candidate.upper()
-    if example[:1].isupper():
-        return candidate[:1].upper() + candidate[1:]
-    return candidate
-
-
-@lru_cache(maxsize=4096)
-def _spelling_suggestion(word: str) -> str | None:
-    lower = word.lower().replace("ё", "е")
-    if (
-        len(lower) < 4
-        or len(lower) > 18
-        or not lower.isalpha()
-        or _known_russian_word(lower)
-    ):
-        return None
-
-    phases: list[set[str]] = []
-    phases.append(
-        {
-            lower[:index] + lower[index + 1 :]
-            for index in range(len(lower))
-        }
-        | {
-            lower[:index]
-            + lower[index + 1]
-            + lower[index]
-            + lower[index + 2 :]
-            for index in range(len(lower) - 1)
-            if lower[index] != lower[index + 1]
-        }
-    )
-    phases.append(
-        {
-            lower[:index] + letter + lower[index + 1 :]
-            for index in range(len(lower))
-            for letter in RUSSIAN_ALPHABET
-            if letter != lower[index]
-        }
-        | {
-            lower[:index] + letter + lower[index:]
-            for index in range(len(lower) + 1)
-            for letter in RUSSIAN_ALPHABET
-        }
-    )
-
-    candidates: set[str] = set()
-    for phase in phases:
-        candidates = {
-            candidate
-            for candidate in phase
-            if len(candidate) >= 3 and _known_russian_word(candidate)
-        }
-        if candidates:
-            break
-    if not candidates:
-        return None
-
-    def rank(candidate: str) -> tuple[int, int, int, int]:
-        return (
-            int(candidate in COMMON_CORRECTION_WORDS),
-            int(candidate[:1] == lower[:1]),
-            int(candidate[-1:] == lower[-1:]),
-            -abs(len(candidate) - len(lower)),
-        )
-
-    ordered = sorted(
-        candidates,
-        key=lambda candidate: (rank(candidate), candidate),
-        reverse=True,
-    )
-    if len(ordered) > 1 and rank(ordered[0]) == rank(ordered[1]):
-        return None
-    return _match_case(ordered[0], word)
-
-
-@lru_cache(maxsize=8192)
-def _lemma(word: str) -> str:
-    lower = word.lower().replace("ё", "е")
-    analyzer = _morph_analyzer()
-    if analyzer is None:
-        return lower
-    try:
-        parsed = analyzer.parse(lower)
-        if parsed and parsed[0].is_known:
-            return parsed[0].normal_form.replace("ё", "е")
-    except Exception:
-        pass
-    return lower
-
-
-NAME_TAGS = {"Name", "Surn", "Patr"}
-
-
-def _is_known_name(word: str) -> bool:
-    """The word on its own is a known personal name."""
-
-    analyzer = _morph_analyzer()
-    if analyzer is None:
-        return False
-    try:
-        parsed = analyzer.parse(str(word or "").lower().replace("ё", "е"))
-    except Exception:
-        return False
-    return any(
-        variant.is_known and NAME_TAGS & set(variant.tag.grammemes)
-        for variant in parsed[:3]
-    )
-
-
-def _same_lemma(left: str, right: str) -> bool:
-    """One word in different forms, not two recognition guesses.
-
-    The ear can't tell «Казань» (Kazan) from «Казани»: they sound almost
-    the same, and without morphological analysis proofreading would offer
-    a choice between grammatical cases of one and the same city."""
-
-    analyzer = _morph_analyzer()
-    if analyzer is None:
-        return False
-    left_lower, right_lower = left.lower().replace("ё", "е"), right.lower().replace("ё", "е")
-    if left_lower == right_lower:
-        return True
-    try:
-        parsed_left = analyzer.parse(left_lower)
-        parsed_right = analyzer.parse(right_lower)
-    except Exception:
-        return False
-    if not parsed_left or not parsed_right:
-        return False
-    # An unknown word is never a form of a known one: that is exactly what
-    # the mishearing looks like that this whole thing was built for.
-    if not parsed_left[0].is_known or not parsed_right[0].is_known:
-        return False
-    left_forms = {
-        variant.normal_form.replace("ё", "е") for variant in parsed_left
-    }
-    right_forms = {
-        variant.normal_form.replace("ё", "е") for variant in parsed_right
-    }
-    return bool(left_forms & right_forms)
-
-
-def _term_lemma_key(value: str) -> str:
-    return "".join(_lemma(word) for word in WORD_RE.findall(value))
-
-
-def _inflect_like(canonical: str, example: str) -> str:
-    canonical_words = WORD_RE.findall(canonical)
-    example_words = WORD_RE.findall(example)
-    analyzer = _morph_analyzer()
-    if analyzer is None or len(canonical_words) != len(example_words):
-        return canonical
-
-    inflected = []
-    for target, source in zip(canonical_words, example_words, strict=True):
-        try:
-            source_parse = analyzer.parse(source)[0]
-            target_parse = analyzer.parse(target)[0]
-            grammemes = {
-                value
-                for value in (source_parse.tag.case, source_parse.tag.number)
-                if value
-            }
-            changed = target_parse.inflect(grammemes) if grammemes else None
-            word = changed.word if changed is not None else target
-        except Exception:
-            word = target
-        if target[:1].isupper():
-            word = word[:1].upper() + word[1:]
-        inflected.append(word)
-    return " ".join(inflected)
-
-
-def _language_issues(
-    turn: dict,
-    turn_index: int,
-    occupied: Sequence[tuple[int, int]],
-    lexicon: Lexicon,
-) -> list[dict]:
-    issues = []
-    for match in _word_positions(turn["text"]):
-        word = match.group(0)
-        lower = word.lower().replace("ё", "е")
-        if any(match.start() < end and match.end() > start for start, end in occupied):
-            continue
-        if len(lower) < 4 or not CYRILLIC_WORD_RE.fullmatch(word):
-            continue
-        if word[:1].isupper() or lexicon.knows(word):
-            continue
-        issues.append(
-            _make_issue(
-                "language",
-                turn,
-                turn_index,
-                match.start(),
-                match.end(),
-                message=t("proof.unknown_word"),
-                suggestion=_spelling_suggestion(word),
-            )
-        )
-    return issues
-
-
-def _candidate_name_spans(turn: dict) -> list[tuple[int, int, str]]:
-    tokens = _word_positions(turn["text"])
-    result = []
-    for index, token in enumerate(tokens):
-        if not CAPITALIZED_RE.fullmatch(token.group(0)):
-            continue
-        if token.group(0).lower().replace("ё", "е") in (
-            NAME_STOPWORDS | CONTENT_STOPWORDS
-        ):
-            continue
-        for length in (3, 2, 1):
-            selected = tokens[index : index + length]
-            if len(selected) != length:
-                continue
-            between = turn["text"][selected[0].start() : selected[-1].end()]
-            if "\n" in between or len(between) > 70:
-                continue
-            if any(
-                not re.fullmatch(r"\s+", turn["text"][left.end() : right.start()])
-                for left, right in zip(selected, selected[1:])
-            ):
-                continue
-            if length > 1 and any(
-                not CAPITALIZED_RE.fullmatch(item.group(0)) for item in selected
-            ):
-                continue
-            if length == 1 and _starts_sentence(turn["text"], selected[0].start()):
-                continue
-            result.append((selected[0].start(), selected[-1].end(), between))
-    return result
-
-
-def _reference_issues(
-    turns: Sequence[dict],
-    references: Sequence[dict],
-) -> list[dict]:
-    proposals = []
-    for turn_index, turn in enumerate(turns):
-        for start, end, candidate in _candidate_name_spans(turn):
-            candidate_key = _normalized_letters(candidate)
-            if any(
-                candidate_key == _normalized_letters(alias)
-                or _term_lemma_key(candidate) == _term_lemma_key(alias)
-                for reference in references
-                for alias in reference["aliases"]
-            ):
-                continue
-            # An ordinary Russian word was heard correctly by the program,
-            # and it must not be swapped for a similar entry from the
-            # reference list: that's how «Наталья» (Natalya) turned into
-            # «Навальной» (Navalnaya), and «Грузии» (Georgia) into «Грозевым».
-            #
-            # This doesn't apply to the notes and the guide. Names there
-            # were written by a person specifically for this interview: if
-            # they wrote «Марем», then «Морен» is almost certainly just that.
-            is_ordinary = len(WORD_RE.findall(candidate)) == 1 and _known_russian_word(
-                candidate.lower().replace("ё", "е")
-            )
-            best = None
-            for reference in references:
-                if is_ordinary and reference["source"] == "reference":
-                    continue
-                for alias in reference["aliases"]:
-                    if " " not in candidate.strip() and " " in alias.strip():
-                        continue
-                    score = _word_similarity(candidate, alias)
-                    if score < reference["threshold"]:
-                        continue
-                    ranked = (
-                        score,
-                        int(reference["source"] == "notes"),
-                        len(alias),
-                    )
-                    if best is None or ranked > best[0]:
-                        best = (ranked, reference, alias)
-            if best is None:
-                continue
-            score, reference, matched_alias = best[0][0], best[1], best[2]
-            source = (
-                "proof.similar_in_notes"
-                if reference["source"] == "notes"
-                else "proof.similar_in_guide"
-                if reference["source"] == "guide"
-                else "proof.similar_in_reference"
-            )
-            candidate_words = WORD_RE.findall(candidate)
-            alias_words = WORD_RE.findall(matched_alias)
-            if (
-                len(candidate_words) == 1
-                and len(alias_words) == 1
-                and len(_normalized_letters(candidate)) < 10
-            ):
-                suggestion = matched_alias
-            else:
-                suggestion = _inflect_like(reference["canonical"], candidate)
-            proposals.append(
-                (
-                    turn_index,
-                    start,
-                    end,
-                    score,
-                    _make_issue(
-                        "term",
-                        turn,
-                        turn_index,
-                        start,
-                        end,
-                        message=t(source),
-                        suggestion=suggestion,
-                    ),
-                )
-            )
-
-    # A long phrase takes precedence over a single word nested inside it.
-    proposals.sort(key=lambda item: (-item[3], -(item[2] - item[1]), item[0], item[1]))
-    accepted = []
-    occupied: dict[int, list[tuple[int, int]]] = {}
-    for turn_index, start, end, _, issue in proposals:
-        ranges = occupied.setdefault(turn_index, [])
-        if any(start < right and end > left for left, right in ranges):
-            continue
-        ranges.append((start, end))
-        accepted.append(issue)
-    return accepted
-
-
-def _inconsistent_name_issues(
-    turns: Sequence[dict],
-    occupied: Sequence[dict],
-) -> list[dict]:
-    names = []
-    for turn_index, turn in enumerate(turns):
-        for match in _word_positions(turn["text"]):
-            word = match.group(0)
-            if not CAPITALIZED_RE.fullmatch(word):
-                continue
-            if word.lower().replace("ё", "е") in NAME_STOPWORDS:
-                continue
-            # «Э-э-э» and «М-м» ("uh", "mm") are capitalized and look like
-            # names, but they never become names: there's nothing to merge
-            # their variants into.
-            if FILLER_RE.fullmatch(word.replace("-", "")):
-                continue
-            before = turn["text"][: match.start()]
-            if not before.strip() or re.search(r"[.!?…]\s*$", before):
-                continue
-            names.append((word, turn_index, match.start(), match.end()))
-
-    frequencies = Counter(
-        word.lower().replace("ё", "е")
-        for word, _, _, _ in names
-    )
-    result = []
-    shown = set()
-    for index, left in enumerate(names):
-        variants = [left]
-        for right in names[index + 1 :]:
-            if _normalized_letters(left[0]) == _normalized_letters(right[0]):
-                continue
-            if left[0][0].lower() != right[0][0].lower():
-                continue
-            # «Казань» and «Казани» (Kazan) sound almost the same, but they
-            # aren't two recognition guesses — they're one word in different
-            # grammatical cases.
-            if _same_lemma(left[0], right[0]):
-                continue
-            if _word_similarity(left[0], right[0]) >= 0.72:
-                variants.append(right)
-        distinct = {item[0].lower().replace("ё", "е") for item in variants}
-        if len(distinct) < 2:
-            continue
-        # One name, one note
-        if distinct & shown:
-            continue
-        shown |= distinct
-        forms = ", ".join(dict.fromkeys(item[0] for item in variants))
-        ranked_forms = sorted(
-            dict.fromkeys(item[0] for item in variants),
-            key=lambda word: (
-                frequencies[word.lower().replace("ё", "е")],
-                len(word),
-            ),
-            reverse=True,
-        )
-        preferred = ranked_forms[0]
-        has_preferred = (
-            len(ranked_forms) == 1
-            or frequencies[preferred.lower().replace("ё", "е")]
-            > frequencies[ranked_forms[1].lower().replace("ё", "е")]
-        )
-        for word, turn_index, start, end in variants:
-            issue = _make_issue(
-                "inconsistent",
-                turns[turn_index],
-                turn_index,
-                start,
-                end,
-                message=t("proof.variants", forms=forms),
-                suggestion=(
-                    _match_case(preferred, word)
-                    if has_preferred
-                    and word.lower().replace("ё", "е")
-                    != preferred.lower().replace("ё", "е")
-                    else None
-                ),
-            )
-            overlaps_reference = any(
-                existing["turn_index"] == turn_index
-                and start < existing["end"]
-                and end > existing["start"]
-                for existing in occupied
-            )
-            if not overlaps_reference:
-                result.append(issue)
-    return result
-
-
-def analyze_proofreading(
-    turns: Iterable[dict],
-    notes: str = "",
-    guide: str = "",
-    lexicon: Lexicon | None = None,
-) -> dict:
-    lexicon = lexicon or study_lexicon()
-    cleaned_turns = _coerce_turns(turns)
-    note_terms = _note_terms(notes)
-    guide_terms = _guide_terms(guide)
-    references = (*note_terms, *guide_terms, *curated_entries())
-
-    issues: list[dict] = []
-    for turn_index, turn in enumerate(cleaned_turns):
-        acoustic = _acoustic_issues(turn, turn_index)
-        issues.extend(acoustic)
-        occupied = [(item["start"], item["end"]) for item in acoustic]
-        issues.extend(_language_issues(turn, turn_index, occupied, lexicon))
-
-    reference_issues = _reference_issues(cleaned_turns, references)
-    issues.extend(reference_issues)
-    issues.extend(
-        _inconsistent_name_issues(
-            cleaned_turns,
-            reference_issues,
-        )
-    )
-
-    # We don't turn proofreading into a wall of warnings: the most
-    # verifiable signals are shown first, keeping the order of the
-    # conversation.
-    priority = {
-        "term": 0,
-        "hearing": 1,
-        "inconsistent": 4,
-        "language": 5,
-    }
-    issues.sort(
-        key=lambda item: (
-            item["turn_index"],
-            item["start"],
-            priority.get(item["kind"], 9),
-        )
-    )
-
-    return {
-        "schema": 1,
-        "turns": cleaned_turns,
-        "issues": issues,
-        "notes_terms": [term["canonical"] for term in note_terms],
-        "guide_terms": [term["canonical"] for term in guide_terms],
-        "stats": {
-            "issues": len(issues),
-        },
-    }
-
-
-# ---------------------------------------------------------------------------
-# On a transcript
+# The numbers of the policy. They come from the measurements on the corpus
+# (`tools/corpus.py flags`) and are starting values.
 #
-# The checks above work on plain text and character positions. This
-# function gives them a transcript's text and takes their findings back as
-# spans of words.
-# ---------------------------------------------------------------------------
+# An unknown word is never scored lower than this, however sure the model
+# was: even of those it was surest of, a quarter are wrong.
+UNKNOWN_FLOOR = 0.25
+# Another wording is suggested when it is at least this probable, relative
+# to the wording written.
+SUGGESTION_SHARE = 0.1
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence:
+    """A claim that some words are wrong. A flag is the evidence of the
+    policy."""
+
+    # Whole words, inside one turn.
+    span: Span
+    # SPEECH_MODEL, LEXICON or POLICY.
+    source: str
+    # From 0 to 1: how sure the source is that the words are wrong.
+    score: float
+    # What to write instead. Only the policy sets it.
+    suggestion: str | None = None
+    # What this rests on. Empty for a source.
+    because: tuple[Evidence, ...] = ()
+
+
+def speech_model(turn: Turn, lexicon: Lexicon) -> list[Evidence]:
+    """The model was unsure of this word. Says nothing of a word a person
+    retyped: such a word has no confidence."""
+
+    return [
+        Evidence((word.id, word.id), SPEECH_MODEL, 1 - word.confidence)
+        for word in turn.words
+        if word.confidence is not None
+    ]
+
+
+def not_in_lexicon(turn: Turn, lexicon: Lexicon) -> list[Evidence]:
+    """This is not a known word. Looks at every word, a person's too."""
+
+    return [
+        Evidence((word.id, word.id), LEXICON, 1.0)
+        for word in turn.words
+        if not lexicon.knows(word.text)
+    ]
+
+
+SOURCES = (speech_model, not_in_lexicon)
 
 
 def check(
-    transcript: Transcript,
-    notes: str = "",
-    guide: str = "",
+    transcript: Transcript, lexicon: Lexicon, dismissals: Iterable[Dismissal] = ()
+) -> list[Evidence]:
+    """The flags on a transcript, in its order."""
+
+    evidence = [
+        item for turn in transcript.turns for source in SOURCES for item in source(turn, lexicon)
+    ]
+    return flags(evidence, {word.id: word for word in transcript.words()}, lexicon, dismissals)
+
+
+def flags(
+    evidence: Iterable[Evidence],
+    words: Mapping[WordId, Word],
+    lexicon: Lexicon,
     dismissals: Iterable[Dismissal] = (),
-    lexicon: Lexicon | None = None,
-) -> dict:
-    """What a proofreader should look at. Without a lexicon, the one of a
-    study with no vocabularies of its own is used.
+) -> list[Evidence]:
+    """Which spans get a flag, with what score and what suggestion.
 
-    `flags`: each with the span of words it is about and the `text` the
-    check pointed at. That text may be part of a word, such as a word
-    without its comma; the flag is on the whole word. There is at most one
-    flag of a kind on a span, and its `id` names the two. A flag that one
-    of `dismissals` says no to is left out."""
+    * A word that is not in the lexicon, whatever the model's confidence
+      and whoever wrote it. Its score is the model's doubt, and at least
+      UNKNOWN_FLOOR.
 
-    found = analyze_proofreading(
-        [
-            {
-                "id": turn.id,
-                "speaker": turn.speaker,
-                "start": turn.start,
-                "end": turn.end,
-                "text": turn.text,
-                "words": [
-                    {
-                        "text": word.text,
-                        "start": word.start,
-                        "end": word.end,
-                        "confidence": word.confidence,
-                    }
-                    for word in turn.words
-                ],
-            }
-            for turn in transcript.turns
-        ],
-        notes,
-        guide,
-        lexicon,
-    )
-    flags = []
-    taken = {(dismissal.of, dismissal.span) for dismissal in dismissals}
-    for issue in found["issues"]:
-        turn = transcript.turns[issue["turn_index"]]
-        first, count = words_in_range(turn, issue["start"], issue["end"])
-        span = (turn.words[first].id, turn.words[first + count - 1].id) if count else None
-        if span is None or (issue["kind"], span) in taken:
+    A word in the lexicon gets no flag, however much the model doubted it:
+    at no confidence is even half of such words wrong.
+
+    A flag rests on the evidence that gives it its score. A span the
+    person dismissed gets none. `words` are those of the transcript, in
+    its order."""
+
+    said: dict[Span, dict[str, Evidence]] = {}
+    for item in evidence:
+        said.setdefault(item.span, {})[item.source] = item
+    dismissed = {dismissal.span for dismissal in dismissals if dismissal.of == PROOFREADING}
+    order = {word: place for place, word in enumerate(words)}
+
+    found = []
+    for span in sorted(said.keys() - dismissed, key=lambda span: order[span[0]]):
+        doubt = said[span].get(SPEECH_MODEL)
+        unknown = said[span].get(LEXICON)
+        if unknown is None:
             continue
-        taken.add((issue["kind"], span))
-        flags.append(
-            {
-                "id": f"{issue['kind']}-{span[0]}-{span[1]}",
-                "kind": issue["kind"],
-                "span": list(span),
-                "text": issue["text"],
-                "message": issue["message"],
-                "suggestion": issue["suggestion"],
-            }
-        )
-    return {"flags": flags}
+        if doubt is None or doubt.score <= UNKNOWN_FLOOR:
+            flag = Evidence(
+                span, POLICY, UNKNOWN_FLOOR, _suggestion(words[span[0]], lexicon), (unknown,)
+            )
+        else:
+            flag = Evidence(
+                span, POLICY, doubt.score, _suggestion(words[span[0]], lexicon), (unknown, doubt)
+            )
+        found.append(flag)
+    return found
+
+
+def _suggestion(word: Word, lexicon: Lexicon) -> str | None:
+    """For a word that is not in the lexicon: the speech model's most
+    probable other wording that is made of lexicon words, if it is probable
+    enough. A wording that only writes a hyphenated word as separate words
+    is not one."""
+
+    apart = [part.casefold() for part in bare(word.text).split("-")]
+    for wording, share in word.alternatives:
+        if share < SUGGESTION_SHARE:
+            break
+        parts = wording.split()
+        if all(map(lexicon.knows, parts)) and [part.casefold() for part in parts] != apart:
+            return wording
+    return None
+
+
+def shown(flag: Evidence, transcript: Transcript) -> dict:
+    """A flag as the window gets it. `text` is what the flag is about: the
+    words without the marks around them. `reasons` are the sources the flag
+    rests on; what the person reads about the flag is worded from them."""
+
+    first, last = flag.span
+    return {
+        "id": f"flag-{first}-{last}",
+        "span": [first, last],
+        "text": bare(" ".join(word.text for word in span_words(transcript, flag.span))),
+        "score": round(flag.score, 4),
+        "reasons": [item.source for item in flag.because],
+        "suggestion": flag.suggestion,
+    }

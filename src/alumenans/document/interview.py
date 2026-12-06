@@ -38,7 +38,9 @@ from alumenans.document.transcript import validate as validate_transcript
 
 EntityId = int
 
-# What a dismissal is a "no" to, when it is not a kind of proofreading flag.
+# What a dismissal is a "no" to: a proofreading flag, or a finding of
+# personal data.
+PROOFREADING = "proofreading"
 PERSONAL_DATA = "personal_data"
 # The category of a speaker's entity.
 PERSON = "person"
@@ -57,7 +59,7 @@ class Dismissal:
     """The program pointed at these words and the person said no."""
 
     span: Span
-    # A kind of proofreading flag, or PERSONAL_DATA.
+    # PROOFREADING or PERSONAL_DATA.
     of: str
 
 

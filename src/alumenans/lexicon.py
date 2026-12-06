@@ -52,7 +52,7 @@ class Lexicon:
         plain = _plain(word)
         return (
             not any(character.isalpha() for character in plain)
-            or _in_dictionary(plain)
+            or in_dictionary(plain)
             or re.sub(r"(.)\1+", r"\1", plain.replace("-", "")) in FILLERS
             or not self._entries.isdisjoint(_base_forms(plain))
         )
@@ -81,8 +81,10 @@ def _plain(word: str) -> str:
 
 
 @lru_cache(maxsize=100_000)
-def _in_dictionary(plain: str) -> bool:
-    return bool(word_analyzer().word_is_known(plain))
+def in_dictionary(word: str) -> bool:
+    """Whether the dictionary of the language has this word, in any form."""
+
+    return bool(word_analyzer().word_is_known(_plain(word)))
 
 
 @lru_cache(maxsize=100_000)

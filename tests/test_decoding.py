@@ -111,6 +111,15 @@ class AlternativesTests(unittest.TestCase):
         (word,) = words({4: 0.5, 1: 0.45}, {2: 0.9}, {3: 0.5, BLANK: 0.4})
         self.assertEqual([other for other, _ in word.alternatives], [])
 
+    def test_an_alternative_is_spelled_as_the_model_would_most_probably_write_it(self):
+        (word,) = words({5: 0.6, 4: 0.25, 1: 0.05}, {BLANK: 0.5, 2: 0.4}, {BLANK: 0.6, 3: 0.3})
+        self.assertEqual(word.text, "мир")
+        # With the capital, which is more probable; without the comma.
+        spellings = [other for other, _ in word.alternatives]
+        self.assertIn("Привет", spellings)
+        self.assertNotIn("привет", spellings)
+        self.assertNotIn("Привет,", spellings)
+
     def test_an_alternative_may_be_several_words(self):
         (word,) = words({5: SURE}, {7: 0.5, 6: 0.4}, {BLANK: SURE})
         self.assertEqual(word.text, "миры")

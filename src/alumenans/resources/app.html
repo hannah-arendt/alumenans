@@ -340,10 +340,8 @@ button.primary:hover:not(:disabled){background:#000}
 }
 .proof-turn.read-only .proof-speaker{cursor:default; word-break:break-word}
 .proof-flag{padding:1px 0; border-bottom:2px solid}
-.proof-flag[data-kind=term]{background:#35528A1A; border-color:var(--org)}
-.proof-flag[data-kind=hearing]{background:#C49B2B24; border-color:#9A7412}
-.proof-flag[data-kind=language]{background:#B93A3114; border-color:var(--contact)}
-.proof-flag[data-kind=inconsistent]{background:#8E3B6318; border-color:var(--person)}
+.proof-flag[data-reason=speech_model]{background:#C49B2B24; border-color:#9A7412}
+.proof-flag[data-reason=lexicon]{background:#B93A3114; border-color:var(--contact)}
 
 /* Unfinished work: a project file was found next to the recording. */
 .resume-section{
@@ -2095,11 +2093,17 @@ async function resetTranscription(){
 
 /* ---------- proofreading ---------- */
 
-const PROOF_KIND_NAMES = {
-  get term(){ return tr("kind.term"); },
-  get hearing(){ return tr("kind.hearing"); },
-  get language(){ return tr("kind.language"); },
-  get inconsistent(){ return tr("kind.inconsistent"); }
+/* A flag comes with its reasons: the sources of evidence it rests on. What
+   the person reads about a flag is worded from them. */
+const PROOF_REASONS = {
+  speech_model:{
+    get name(){ return tr("reason.speech_model"); },
+    get message(){ return tr("reason.speech_model.message"); }
+  },
+  lexicon:{
+    get name(){ return tr("reason.lexicon"); },
+    get message(){ return tr("reason.lexicon.message"); }
+  }
 };
 
 function resetProofreading(){
@@ -2370,7 +2374,7 @@ function proofTurnHtml(turn, turnIndex){
   words.forEach((word, index) => {
     if (index) html += " ";
     if (flag && index === flag.first){
-      html += `<mark class="proof-flag" data-kind="${escAttr(flag.kind)}" ` +
+      html += `<mark class="proof-flag" data-reason="${escAttr(flag.reasons[0])}" ` +
         `data-proof-issue="${escAttr(flag.id)}">`;
     }
     html += `<span class="pw" data-t="${word.start.toFixed(2)}"` +
@@ -2952,15 +2956,19 @@ function renderProofIssues(){
   const draft = PROOF.replacementDrafts.has(issue.id)
     ? PROOF.replacementDrafts.get(issue.id)
     : (issue.suggestion || "");
-  const canRemember = /^[A-Za-zА-Яа-яЁё'-]+$/.test(String(issue.text || "").trim());
+  // Remembering a word makes it known to the study: of use only where the
+  // flag says the word is not known.
+  const canRemember = issue.reasons.includes("lexicon")
+    && /^[A-Za-zА-Яа-яЁё'-]+$/.test(String(issue.text || "").trim());
+  const reasons = issue.reasons.map(reason => PROOF_REASONS[reason]);
   $("proofIssues").innerHTML = `
     <article class="proof-issue" data-proof-issue-row="${escAttr(issue.id)}">
       <div class="proof-issue-head">
-        <span class="proof-issue-kind">${esc(PROOF_KIND_NAMES[issue.kind] || tr("kind.check"))}</span>
+        <span class="proof-issue-kind">${esc(reasons.map(reason => reason.name).join(" · "))}</span>
         <time class="proof-issue-time">${formatClock(issue.time)}</time>
       </div>
       <p class="proof-issue-text">${esc(issue.text)}</p>
-      <p class="proof-issue-message">${esc(issue.message || "")}</p>
+      <p class="proof-issue-message">${esc(reasons.map(reason => reason.message).join(" "))}</p>
       <label class="proof-replacement">
         <span>${tr("proof.replacement")}</span>
         <input id="proofReplacementInput" value="${escAttr(draft)}"
@@ -3196,7 +3204,7 @@ function moveProofIssue(offset){
 async function keepProofIssue(issue){
   const index = PROOF.issues.indexOf(issue);
   const reply = await sendEdit(
-    revision => appCall("interview_dismiss", revision, [issue.span], issue.kind));
+    revision => appCall("interview_dismiss", revision, [issue.span], "proofreading"));
   if (reply.ok){
     PROOF.issues = PROOF.issues.filter(item => item !== issue);
     PROOF.reviewedCount += 1;

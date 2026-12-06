@@ -1,276 +1,174 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+"""The proofreading check: two sources of evidence and the policy."""
 
-import sys
 import unittest
 
-from alumenans.document.editing import retext
-from alumenans.detection.curated import curated_entries
-from alumenans.document.interview import Dismissal
-from alumenans.document.transcript import from_machine_turns, validate
-from alumenans.paths import PACKAGE_DIR
+from alumenans.document.editing import ReplaceWords, apply
+from alumenans.document.interview import PERSONAL_DATA, PROOFREADING, Dismissal
+from alumenans.document.transcript import from_machine_turns
+from alumenans.lexicon import Lexicon
 from alumenans.proofreading import (
-    analyze_proofreading,
+    LEXICON,
+    POLICY,
+    SPEECH_MODEL,
+    Evidence,
     check,
+    flags,
+    not_in_lexicon,
+    shown,
+    speech_model,
 )
 
 
-class SuggestionTests(unittest.TestCase):
-    def test_curated_people_and_organizations_are_loaded(self):
-        references = curated_entries()
-        by_canonical = {
-            item["canonical"]: item
-            for item in references
-        }
-
-        self.assertIn("Аббас Галлямов", by_canonical)
-        self.assertIn("Роскомсвобода", by_canonical)
-        self.assertEqual(by_canonical["Аббас Галлямов"]["kind"], "person")
-        self.assertEqual(
-            by_canonical["Роскомсвобода"]["kind"],
-            "organization",
-        )
-
-    def test_unknown_word_gets_a_plausible_spelling_suggestion(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 4,
-                    "speaker": 1,
-                    "text": "Это мжно исправить.",
-                }
-            ]
-        )
-
-        issue = next(item for item in result["issues"] if item["text"] == "мжно")
-        self.assertEqual(issue["suggestion"], "можно")
-
-    def test_interview_guide_headings_do_not_become_name_suggestions(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 10,
-                    "speaker": 1,
-                    "text": "Наверное, это можно сделать. Можно продолжить.",
-                }
-            ],
-            (
-                "О себе (2-3 мин)\n"
-                "1. Расскажите немного о себе, если вам комфортно.\n"
-                "Возможно\n"
-                "Завершение"
-            ),
-        )
-
-        term_issues = [
-            issue for issue in result["issues"] if issue["kind"] == "term"
-        ]
-        self.assertEqual(term_issues, [])
-        self.assertNotIn("Возможно", result["notes_terms"])
-        self.assertNotIn("Завершение", result["notes_terms"])
-
-
-    def test_low_acoustic_confidence_becomes_a_review_marker(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 10,
-                    "speaker": 1,
-                    "text": "Это транстрибирование.",
-                    "words": [
-                        {
-                            "start": 0,
-                            "end": 1,
-                            "text": "Это",
-                            "confidence": 0.99,
-                        },
-                        {
-                            "start": 1,
-                            "end": 3,
-                            "text": "транстрибирование.",
-                            "confidence": 0.54,
-                        },
-                    ],
-                }
-            ]
-        )
-
-        hearing = next(issue for issue in result["issues"] if issue["kind"] == "hearing")
-        self.assertEqual(hearing["text"], "транстрибирование")
-
-    def test_moderately_uncertain_normal_word_is_not_highlighted(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 3,
-                    "speaker": 1,
-                    "text": "Можно продолжить.",
-                    "words": [
-                        {
-                            "start": 0,
-                            "end": 1,
-                            "text": "Можно",
-                            "confidence": 0.61,
-                        }
-                    ],
-                }
-            ]
-        )
-
-        self.assertFalse(
-            any(
-                issue["kind"] == "hearing" and issue["text"] == "Можно"
-                for issue in result["issues"]
-            )
-        )
-
-    def test_very_uncertain_normal_word_is_still_highlighted(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 3,
-                    "speaker": 1,
-                    "text": "Можно продолжить.",
-                    "words": [
-                        {
-                            "start": 0,
-                            "end": 1,
-                            "text": "Можно",
-                            "confidence": 0.31,
-                        }
-                    ],
-                }
-            ]
-        )
-
-        self.assertTrue(
-            any(
-                issue["kind"] == "hearing" and issue["text"] == "Можно"
-                for issue in result["issues"]
-            )
-        )
-
-    def test_full_text_is_checked_without_a_global_issue_limit(self):
-        turns = [
-            {
-                "start": index,
-                "end": index + 1,
-                "speaker": 1,
-                "text": f"Ошибка абракадабризм{index}.",
-            }
-            for index in range(125)
-        ]
-
-        result = analyze_proofreading(turns)
-
-        self.assertGreater(len(result["issues"]), 120)
-        self.assertTrue(
-            any(issue["turn_index"] == 124 for issue in result["issues"])
-        )
-
-
-def machine_turn(speaker, words, start=0.0):
-    """Words are texts, or (text, confidence) pairs; one word per second."""
+def heard(*words):
+    """A transcript of one turn. A word is its text, or (text, confidence),
+    or (text, confidence, alternatives); the confidence is 0.99 unless
+    given."""
 
     entries = []
-    for index, word in enumerate(words):
-        text, confidence = word if isinstance(word, tuple) else (word, 0.95)
+    for place, word in enumerate(words):
+        word = (word,) if isinstance(word, str) else word
+        text, confidence, alternatives = (*word, *(0.99, ())[len(word) - 1 :])
         entries.append(
-            {"text": text, "start": start + index, "end": start + index + 0.8, "confidence": confidence}
+            {
+                "text": text, "start": float(place), "end": place + 0.8,
+                "confidence": confidence, "alternatives": alternatives,
+            }
         )
-    return {"speaker": speaker, "words": entries}
+    return from_machine_turns([{"speaker": 1, "words": entries}])
 
 
-class CheckTests(unittest.TestCase):
-    def transcript(self):
-        return from_machine_turns(
-            [
-                machine_turn(1, ["Где", "вы", "были?"]),
-                machine_turn(2, ["Я", "ходила", "в", ("магазин,", 0.2), "потом", "домой."], start=10.0),
-            ]
+def flagged(transcript, lexicon=None, dismissals=()):
+    """The flags, each as (text, score, sources it rests on, suggestion)."""
+
+    return [
+        (view["text"], view["score"], view["reasons"], view["suggestion"])
+        for view in (
+            shown(flag, transcript)
+            for flag in check(transcript, lexicon or Lexicon(), dismissals)
+        )
+    ]
+
+
+class SourceTests(unittest.TestCase):
+    def test_the_speech_model_says_its_doubt_about_every_word_it_wrote(self):
+        transcript = heard(("можно", 0.9), ("так", 0.4))
+        (turn,) = transcript.turns
+        self.assertEqual(
+            [(item.span, item.source, round(item.score, 2)) for item in speech_model(turn, Lexicon())],
+            [((1, 1), SPEECH_MODEL, 0.1), ((2, 2), SPEECH_MODEL, 0.6)],
         )
 
-    def test_a_flag_is_on_the_whole_word(self):
-        transcript = self.transcript()
-        flags = check(transcript)["flags"]
-        self.assertEqual([flag["kind"] for flag in flags], ["hearing"])
-        flag = flags[0]
-        self.assertEqual(flag["span"], [7, 7])
-        self.assertEqual(transcript.word(7).text, "магазин,")
-        self.assertEqual(set(flag), {"id", "kind", "span", "text", "message", "suggestion"})
-        self.assertEqual(flag["text"], "магазин")
+    def test_the_speech_model_says_nothing_of_a_word_a_person_typed(self):
+        transcript, _ = apply(heard(("мжно", 0.4), "так"), ReplaceWords(1, 0, 1, ("можно",)))
+        (turn,) = transcript.turns
+        self.assertEqual([item.span for item in speech_model(turn, Lexicon())], [(2, 2)])
 
-    def test_a_flag_is_recognised_again_until_its_words_change(self):
-        transcript = self.transcript()
-        first = check(transcript)["flags"][0]["id"]
-        elsewhere, _ = retext(transcript, 1, "А где вы были вчера?")
-        nearby, _ = retext(transcript, 2, "Я потом ходила в магазин, потом домой.")
-        self.assertEqual(check(elsewhere)["flags"][0]["id"], first)
-        self.assertEqual(check(nearby)["flags"][0]["id"], first)
+    def test_the_lexicon_names_every_word_it_does_not_know(self):
+        transcript = heard("Это", "мжно,", "задонатить", "—", "э-э-э")
+        (turn,) = transcript.turns
+        self.assertEqual(
+            [(item.span, item.source, item.score) for item in not_in_lexicon(turn, Lexicon())],
+            [((2, 2), LEXICON, 1.0), ((3, 3), LEXICON, 1.0)],
+        )
+        known = Lexicon(["задонатить"])
+        self.assertEqual([item.span for item in not_in_lexicon(turn, known)], [(2, 2)])
+
+
+class PolicyTests(unittest.TestCase):
+    def test_a_known_word_is_not_flagged_however_much_the_model_doubted_it(self):
+        self.assertEqual(flagged(heard(("можно", 0.73), ("сделать", 0.05))), [])
+
+    def test_an_unknown_word_is_flagged_however_sure_the_model_was(self):
+        self.assertEqual(flagged(heard(("мжно", 0.99))), [("мжно", 0.25, [LEXICON], None)])
+
+    def test_an_unknown_word_the_model_doubted_has_the_doubt_as_its_score(self):
+        self.assertEqual(
+            flagged(heard(("мжно", 0.4))), [("мжно", 0.6, [LEXICON, SPEECH_MODEL], None)]
+        )
+
+    def test_a_word_a_person_typed_can_be_unknown_but_not_misheard(self):
+        transcript, _ = apply(heard(("можно", 0.3), "так"), ReplaceWords(1, 0, 1, ("мжно",)))
+        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
+        transcript, _ = apply(heard(("мжно", 0.3), "так"), ReplaceWords(1, 0, 1, ("можно",)))
+        self.assertEqual(flagged(transcript), [])
+
+    def test_capitals_and_marks_count_for_nothing(self):
+        self.assertEqual(flagged(heard("Можно,", "«Так»", "—", "2020")), [])
+        self.assertEqual(flagged(heard("Мжно,")), [("Мжно", 0.25, [LEXICON], None)])
+
+    def test_a_flag_is_the_evidence_of_the_policy_and_rests_on_what_the_sources_said(self):
+        (flag,) = check(heard(("мжно", 0.4)), Lexicon())
+        self.assertEqual((flag.span, flag.source), ((1, 1), POLICY))
+        self.assertEqual(
+            [(item.source, round(item.score, 2), item.because) for item in flag.because],
+            [(LEXICON, 1.0, ()), (SPEECH_MODEL, 0.6, ())],
+        )
+
+    def test_there_is_one_flag_on_a_span_and_the_flags_are_in_the_order_of_the_text(self):
+        transcript = heard(("мжно", 0.3), "так", ("сделть", 0.99), ("сделац", 0.2))
+        self.assertEqual([text for text, *_ in flagged(transcript)], ["мжно", "сделть", "сделац"])
+        self.assertEqual(
+            [shown(flag, transcript)["id"] for flag in check(transcript, Lexicon())],
+            ["flag-1-1", "flag-3-3", "flag-4-4"],
+        )
 
     def test_a_dismissed_flag_is_left_out(self):
-        transcript = self.transcript()
-        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "repeat")])["flags"][0]["id"], "hearing-7-7")
-        self.assertEqual(check(transcript, dismissals=[Dismissal((7, 7), "hearing")])["flags"], [])
-
-    def test_a_flag_follows_its_word_when_the_turn_is_edited(self):
-        edited, _ = retext(self.transcript(), 2, "Я потом ходила в магазин, потом домой.")
-        self.assertEqual(check(edited)["flags"][0]["span"], [7, 7])
-
-    def test_a_retyped_word_is_no_longer_doubted(self):
-        edited, _ = retext(self.transcript(), 2, "Я ходила в магазинчик, потом домой.")
-        self.assertEqual(check(edited)["flags"], [])
-
-    def test_the_checks_read_what_a_person_typed_as_it_is(self):
-        # Cleanup would change this text. The checks must not, or their
-        # character positions would be those of another text.
-        typed, _ = retext(self.transcript(), 1, "Ну ,  где вы были??")
-        found = analyze_proofreading(
-            [{"speaker": turn.speaker, "start": turn.start, "end": turn.end, "text": turn.text}
-             for turn in typed.turns]
+        transcript = heard(("мжно", 0.3), ("тк", 0.3))
+        self.assertEqual(
+            [text for text, *_ in flagged(transcript, dismissals=[Dismissal((1, 1), PROOFREADING)])],
+            ["тк"],
         )
-        self.assertEqual([turn["text"] for turn in found["turns"]], [turn.text for turn in typed.turns])
+        # A "no" to personal data on the same word says nothing here.
+        self.assertEqual(
+            len(flagged(transcript, dismissals=[Dismissal((1, 1), PERSONAL_DATA)])), 2
+        )
+
+    def test_the_policy_works_on_evidence_from_any_source(self):
+        transcript = heard("раз", "два", "три")
+        words = {word.id: word for word in transcript.words()}
+        evidence = [
+            Evidence((3, 3), SPEECH_MODEL, 0.5),
+            Evidence((3, 3), LEXICON, 1.0),
+            Evidence((1, 1), LEXICON, 1.0),
+            Evidence((2, 2), SPEECH_MODEL, 0.9),
+        ]
+        self.assertEqual(
+            [(flag.span, flag.score) for flag in flags(evidence, words, Lexicon())],
+            [((1, 1), 0.25), ((3, 3), 0.5)],
+        )
 
 
-class CorpusTests(unittest.TestCase):
-    """On the recordings of the test corpus, when there are any."""
+class SuggestionTests(unittest.TestCase):
+    def test_it_is_the_model_s_most_probable_wording_made_of_known_words(self):
+        word = ("контровать", 0.5, [["контроровать", 0.6], ["контролировать", 0.4], ["катать", 0.2]])
+        self.assertEqual(
+            flagged(heard(word)),
+            [("контровать", 0.5, [LEXICON, SPEECH_MODEL], "контролировать")],
+        )
 
-    def test_every_finding_of_the_checks_becomes_a_flag_on_its_words(self):
-        sys.path.insert(0, str(PACKAGE_DIR.parents[1] / "tools"))
-        import corpus
+    def test_it_may_be_several_words_and_keeps_the_model_s_capitals(self):
+        word = ("называетсяДождь", 0.9, [["называется Дождь", 0.5]])
+        self.assertEqual(flagged(heard(word))[0][3], "называется Дождь")
 
-        cases = [case for case in corpus.discover() if case.transcript_path.is_file()]
-        if not cases:
-            self.skipTest("no transcribed recordings in tests/corpus")
-        for case in cases:
-            with self.subTest(case=case.name):
-                transcript = from_machine_turns(corpus.load_transcript(case)["turns"])
-                validate(transcript)
-                found = analyze_proofreading(
-                    [
-                        {"speaker": turn.speaker, "start": turn.start, "end": turn.end,
-                         "text": turn.text,
-                         "words": [{"text": word.text, "confidence": word.confidence}
-                                   for word in turn.words]}
-                        for turn in transcript.turns
-                    ]
-                )
-                flags = check(transcript)["flags"]
-                self.assertEqual(len(flags), len(found["issues"]))
-                self.assertTrue(flags)
-                for flag, issue in zip(flags, found["issues"]):
-                    turn = transcript.turns[transcript.positions[flag["span"][0]][0]]
-                    low, high = (transcript.positions[word_id][1] for word_id in flag["span"])
-                    words = turn.words[low : high + 1]
-                    text = " ".join(word.text for word in words)
-                    self.assertIn(issue["text"], text)
-                    if issue["kind"] == "hearing":
-                        self.assertEqual(len(words), 1)
+    def test_a_wording_far_less_probable_than_the_written_one_is_not_offered(self):
+        word = ("контровать", 0.5, [["контроровать", 0.6], ["контролировать", 0.09]])
+        self.assertIsNone(flagged(heard(word))[0][3])
+
+    def test_a_wording_that_only_takes_the_hyphens_out_is_not_offered(self):
+        word = ("Очень-очень,", 0.9, [["очень очень", 0.8], ["очень точен", 0.3]])
+        self.assertEqual(flagged(heard(word)), [("Очень-очень", 0.25, [LEXICON], "очень точен")])
+
+    def test_a_word_of_the_study_s_vocabulary_can_be_the_suggestion(self):
+        self.assertEqual(flagged(heard(("Морэм", 0.9, [["Марем", 0.3]]))), [("Морэм", 0.25, [LEXICON], None)])
+        self.assertEqual(
+            flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(["Марем"])),
+            [("Морэм", 0.25, [LEXICON], "Марем")],
+        )
+
+    def test_a_word_a_person_typed_gets_none(self):
+        word = ("можно", 0.5, [["мощно", 0.9]])
+        transcript, _ = apply(heard(word, "так"), ReplaceWords(1, 0, 1, ("мжно",)))
+        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
 
 
 if __name__ == "__main__":

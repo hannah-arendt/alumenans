@@ -172,19 +172,24 @@ def _alternatives(
 ) -> tuple[tuple[str, float], ...]:
     """The other wordings the model considered for the frames of a word,
     most probable first, each with its probability relative to the wording
-    written. Wordings that differ only in case or punctuation are one. A
-    wording may be several words."""
+    written. Wordings that differ only in case or punctuation are one,
+    given in its most probable spelling, without the marks at the edges of
+    its words. A wording may be several words."""
 
     readings: dict[tuple[str, ...], float] = {}
+    spelled: dict[tuple[str, ...], str] = {}
+    # The search gives the most probable spellings first.
     for prefix, value in _prefix_search(rows, blank):
-        key = wording("".join(vocabulary[piece] for piece in prefix))
+        text = "".join(vocabulary[piece] for piece in prefix)
+        key = wording(text)
         readings[key] = _log_sum(readings.get(key, -math.inf), value)
+        spelled.setdefault(key, " ".join(filter(None, map(bare, text.split()))))
     own = readings.pop(wording(written), None)
     readings.pop((), None)
     if own is None:
         own = max(readings.values(), default=0.0)
     ranked = sorted(
-        ((math.exp(value - own), " ".join(key)) for key, value in readings.items()),
+        ((math.exp(value - own), spelled[key]) for key, value in readings.items()),
         reverse=True,
     )
     return tuple(

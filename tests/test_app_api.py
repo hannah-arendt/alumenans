@@ -247,20 +247,22 @@ class AppApiTests(unittest.TestCase):
         self.addCleanup(self.api._close_interview)
         self.assertFalse(self.api.interview_check()["ok"])  # nothing is open
         result = transcription((1, "Где вы были?"), (2, "Я ходила в магазин, потом домой."))
-        result["turns"][1]["words"][3]["confidence"] = 0.2
+        result["turns"][1]["words"][3].update(text="мгазин,", confidence=0.2)
         self.transcriber.result = result
         self.api.interview_create()
 
         found = self.api.interview_check("Guide.", "Notes.")
         self.assertTrue(found["ok"], found)
         self.assertEqual(found["revision"], 0)
-        self.assertEqual([(flag["kind"], flag["span"], flag["text"]) for flag in found["flags"]],
-                         [("hearing", [7, 7], "магазин")])
+        self.assertEqual(found["flags"], [{
+            "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
+            "reasons": ["lexicon", "speech_model"], "suggestion": None,
+        }])
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 
         # A flag the person dismissed stays away, also after a reopening.
-        kept = self.api.interview_dismiss(0, [[7, 7]], "hearing")
+        kept = self.api.interview_dismiss(0, [[7, 7]], "proofreading")
         self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
         self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
         self.api.interview_load()
@@ -277,7 +279,7 @@ class AppApiTests(unittest.TestCase):
         self.api.interview_create()
 
         flags = self.api.interview_check()["flags"]
-        self.assertEqual([(flag["kind"], flag["text"]) for flag in flags], [("language", "задонатила")])
+        self.assertEqual([(flag["reasons"], flag["text"]) for flag in flags], [(["lexicon"], "задонатила")])
         self.assertTrue(self.api.study_add_word("задонатить")["ok"])
         self.assertEqual(self.api.interview_check()["flags"], [])
         self.assertTrue(self.api.study_remove_word("задонатить")["ok"])

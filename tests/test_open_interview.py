@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.document.editing import EditError
-from alumenans.document.interview import Interview, validate
+from alumenans.document.interview import PROOFREADING, Interview, validate
 from alumenans.document.transcript import from_machine_turns
 from alumenans.detection import models
 from alumenans.detection.findings import detect
@@ -290,7 +290,7 @@ class OpenInterviewTests(unittest.TestCase):
 
     def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
         interview = self.open()
-        dismissed = interview.dismiss(0, [(2, 3)], "repeat")
+        dismissed = interview.dismiss(0, [(2, 3)], PROOFREADING)
         self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["can_undo"]), (1, [], True))
         self.assertEqual(len(interview.value.dismissals), 1)
         self.assert_saved()
@@ -302,7 +302,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(interview.value.dismissals, frozenset())
         self.assert_saved()
         with self.assertRaises(EditError):
-            interview.dismiss(4, [(3, 4)], "repeat")
+            interview.dismiss(4, [(3, 4)], PROOFREADING)
 
     # -- anonymization -------------------------------------------------------
 

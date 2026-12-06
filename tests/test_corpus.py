@@ -66,7 +66,7 @@ def heard(speaker: int, start: float, words: list[tuple[str, float]]) -> dict:
 
 HEARD = [
     heard(1, 0.0, [("Расскажите", 0.99), ("о", 0.99), ("себе.", 0.99)]),
-    heard(2, 4.0, [("Я", 0.99), ("живу", 0.99), ("в", 0.99), ("Рязани.", 0.3)]),
+    heard(2, 4.0, [("Я", 0.99), ("живу", 0.99), ("в", 0.99), ("Кзани.", 0.3)]),
 ]
 
 
@@ -161,7 +161,7 @@ class SnapshotTests(TemporaryCorpus):
         case = make_case(self.root, audio="a.m4a")
         give_transcript(case, HEARD)
         (flag,) = json.loads(corpus.run_stage(case, "proofreading"))["flags"]
-        self.assertEqual(flag["text"], "Рязани")
+        self.assertEqual(flag["text"], "Кзани")
 
     def test_flags_are_measured_against_the_reference(self):
         case = make_case(self.root, audio="a.m4a")

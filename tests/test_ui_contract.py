@@ -239,7 +239,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_replace", revision, replacements)', HTML)
         # Every edit is followed by a check, and a dismissed flag stays dismissed.
         self.assertIn("if (check || reply.stale) scheduleCheck();", HTML)
-        self.assertIn('appCall("interview_dismiss", revision, [issue.span], issue.kind)', HTML)
+        self.assertIn('appCall("interview_dismiss", revision, [issue.span], "proofreading")', HTML)
         self.assertIn("PROOF.issues = found.flags;", HTML)
         # The window no longer cuts text into words or asks over HTTP.
         for removed in ("PROOF_WORD_PATTERN", "/proofread", "issue.start"):
