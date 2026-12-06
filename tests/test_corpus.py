@@ -48,6 +48,28 @@ TURNS = [
 ]
 
 
+def heard(speaker: int, start: float, words: list[tuple[str, float]]) -> dict:
+    """A turn as transcription returns it: each word with the speech
+    model's confidence."""
+
+    return {
+        "speaker": speaker,
+        "start": start,
+        "end": start + len(words),
+        "text": " ".join(text for text, _ in words),
+        "words": [
+            {"text": text, "start": start + index, "end": start + index + 0.5, "confidence": confidence}
+            for index, (text, confidence) in enumerate(words)
+        ],
+    }
+
+
+HEARD = [
+    heard(1, 0.0, [("Расскажите", 0.99), ("о", 0.99), ("себе.", 0.99)]),
+    heard(2, 4.0, [("Я", 0.99), ("живу", 0.99), ("в", 0.99), ("Рязани.", 0.3)]),
+]
+
+
 class TemporaryCorpus(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -134,6 +156,37 @@ class SnapshotTests(TemporaryCorpus):
         output = json.loads(corpus.run_stage(case, "transcript"))
         self.assertEqual(len(output["turns"]), 3)
         self.assertEqual(output["turns"][1]["text"], "Меня зовут Мария.")
+
+    def test_the_proofreading_stage_gives_the_flags_of_the_check(self):
+        case = make_case(self.root, audio="a.m4a")
+        give_transcript(case, HEARD)
+        (flag,) = json.loads(corpus.run_stage(case, "proofreading"))["flags"]
+        self.assertEqual(flag["text"], "Рязани")
+
+    def test_flags_are_measured_against_the_reference(self):
+        case = make_case(self.root, audio="a.m4a")
+        give_transcript(case, HEARD)
+        with self.assertRaises(corpus.StageUnavailable):
+            corpus.run_stage(case, "flag_quality")
+        case.reference_path.write_text(
+            "[00:00] Спикер 1: Расскажите о себе.\n"
+            "[00:04] Спикер 2: Я живу в Казани.\n"
+            "[00:09]\n",
+            encoding="utf-8",
+        )
+        quality = json.loads(corpus.run_stage(case, "flag_quality"))
+        self.assertEqual(
+            {name: value for name, value in quality.items() if name != "confidence"},
+            {
+                "words": 7,
+                "wrong_words": 1,
+                "flags": 1,
+                "flags_on_wrong_words": 1,
+                "wrong_words_with_a_flag": 1,
+            },
+        )
+        self.assertEqual(quality["confidence"][0], {"from": 0.0, "words": 1, "wrong": 1})
+        self.assertEqual(quality["confidence"][-1], {"from": 0.95, "words": 6, "wrong": 0})
 
 REFERENCE = """\
 [00:00] Спикер 1: Расскажите, пожалуйста, о себе.
@@ -293,6 +346,9 @@ class CorpusTests(unittest.TestCase):
 
     def test_proofreading(self):
         self._check_stage("proofreading")
+
+    def test_flag_quality(self):
+        self._check_stage("flag_quality")
 
     def test_detection(self):
         self._check_stage("detection")

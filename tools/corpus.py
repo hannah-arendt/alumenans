@@ -14,6 +14,7 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py run [CASE ...]
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
+    python tools/corpus.py flags [CASE ...]
 
 Two kinds of check, on purpose:
 
@@ -418,17 +419,48 @@ def stage_transcript(case: Case, transcript: dict) -> dict:
     return {"turns": turns, "other": rest}
 
 
-def stage_proofreading(case: Case, transcript: dict) -> dict:
-    from alumenans.proofreading import analyze_proofreading, normalize_transcript_text
+def checked(case: Case, transcript: dict):
+    """The transcript as the app makes it from a transcription result, and
+    the flags of the proofreading check on it."""
+
+    from alumenans.document.transcript import from_machine_turns
+    from alumenans.proofreading import check, clean
 
     _reset_shared_state(case)
-    # The analysis expects text that has been through cleanup, as the app
-    # gives it.
-    turns = [
-        dict(turn, text=normalize_transcript_text(turn.get("text") or "")[0])
-        for turn in transcript["turns"]
+    made = clean(from_machine_turns(transcript["turns"]))
+    return made, check(made, case.notes, case.guide)["flags"]
+
+
+def stage_proofreading(case: Case, transcript: dict) -> dict:
+    return {"flags": checked(case, transcript)[1]}
+
+
+def stage_flag_quality(case: Case, transcript: dict) -> dict:
+    """How well the flags point at the words the reference corrects, and
+    how the speech model's confidence goes with being wrong."""
+
+    from alumenans.evaluation import confidence_bands, flag_quality, wrong_words
+
+    if not case.reference_path.is_file():
+        raise StageUnavailable(f"{case.name}: no reference.txt yet.")
+    reference, _ = parse_marked_reference(
+        case.reference_path.read_text(encoding="utf-8")
+    )
+    made, flags = checked(case, transcript)
+    # The same window as the word error rate: the turns that begin before
+    # the reference ends.
+    words = [
+        word for turn in made.turns if turn.start < reference.end for word in turn.words
     ]
-    return analyze_proofreading(turns, case.notes, case.guide)
+    wrong = wrong_words(
+        " ".join(turn.text for turn in reference.turns), [word.text for word in words]
+    )
+    place = {word.id: index for index, word in enumerate(words)}
+    spans = [flag["span"] for flag in flags if flag["span"][0] in place]
+    return {
+        **flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
+        "confidence": confidence_bands([word.confidence for word in words], wrong),
+    }
 
 
 def stage_detection(case: Case, transcript: dict) -> dict:
@@ -438,6 +470,7 @@ def stage_detection(case: Case, transcript: dict) -> dict:
 STAGES = {
     "transcript": stage_transcript,
     "proofreading": stage_proofreading,
+    "flag_quality": stage_flag_quality,
     "detection": stage_detection,
 }
 
@@ -911,6 +944,49 @@ def command_metrics(arguments) -> int:
     return 0
 
 
+def command_flags(arguments) -> int:
+    """The flag_quality stage of each case and of all together, as a table."""
+
+    total: dict = {}
+    rows = []
+    for case in select(arguments.cases):
+        try:
+            numbers = json.loads(run_stage(case, "flag_quality"))
+        except StageUnavailable as reason:
+            print(f"{case.name}: skipped. {reason}")
+            continue
+        bands = numbers.pop("confidence")
+        rows.append((case.folder.name, numbers))
+        for name, value in numbers.items():
+            total[name] = total.get(name, 0) + value
+        for band, sums in zip(bands, total.setdefault("confidence", [dict(band, words=0, wrong=0) for band in bands])):
+            sums["words"] += band["words"]
+            sums["wrong"] += band["wrong"]
+    if not rows:
+        return 0
+    bands = total.pop("confidence")
+    rows.append(("all", total))
+
+    def share(part: int, whole: int) -> str:
+        return f"{part} of {whole} ({100 * part / whole:.0f}%)" if whole else f"{part} of 0"
+
+    print("| Case | Words | Wrong words | Flags on wrong words | Wrong words with a flag |")
+    print("|---|---|---|---|---|")
+    for name, numbers in rows:
+        print(
+            f"| {name} | {numbers['words']} | {numbers['wrong_words']} "
+            f"| {share(numbers['flags_on_wrong_words'], numbers['flags'])} "
+            f"| {share(numbers['wrong_words_with_a_flag'], numbers['wrong_words'])} |"
+        )
+    print()
+    print("| Confidence, all cases | Words | Wrong |")
+    print("|---|---|---|")
+    for band, following in zip(bands, [*bands[1:], None]):
+        label = f"{band['from']} to {following['from']}" if following else f"{band['from']} and over"
+        print(f"| {label} | {band['words']} | {share(band['wrong'], band['words'])} |")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="End-to-end test corpus")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -958,6 +1034,12 @@ def build_parser() -> argparse.ArgumentParser:
     metrics_ = commands.add_parser("metrics", help="quality numbers against the reference")
     metrics_.add_argument("cases", nargs="*")
     metrics_.set_defaults(run=command_metrics)
+
+    flags = commands.add_parser(
+        "flags", help="how well the proofreading flags point at the wrong words"
+    )
+    flags.add_argument("cases", nargs="*")
+    flags.set_defaults(run=command_flags)
     return parser
 
 
