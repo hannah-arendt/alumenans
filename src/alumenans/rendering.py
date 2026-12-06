@@ -16,7 +16,6 @@ from alumenans.detection.morphology import grammar_of, inflect_word
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, Turn, WordId, bare, span_words, word_ranges
 from alumenans.i18n import t
-from alumenans.proofreading import format_timecode
 
 
 def replacements(interview: Interview) -> dict[Span, str]:
@@ -103,6 +102,15 @@ def turns_for_export(interview: Interview) -> list[dict]:
         }
         for ordinal, turn in enumerate(interview.transcript.turns)
     ]
+
+
+def format_timecode(seconds: float) -> str:
+    value = max(0, int(round(float(seconds))))
+    hours, remainder = divmod(value, 3600)
+    minutes, rest = divmod(remainder, 60)
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{rest:02d}"
+    return f"{minutes:02d}:{rest:02d}"
 
 
 def transcript_text(interview: Interview, anonymized: bool) -> str:

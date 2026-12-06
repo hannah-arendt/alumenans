@@ -14,7 +14,6 @@ from alumenans.proofreading import (
     check,
     clean,
     normalize_transcript_text,
-    render_reviewed_transcript,
 )
 
 
@@ -110,7 +109,7 @@ class SuggestionTests(unittest.TestCase):
 
         repeat = next(issue for issue in result["issues"] if issue["kind"] == "repeat")
         self.assertEqual(repeat["suggestion"], "уже")
-        self.assertIn("уже уже", result["text"])
+        self.assertIn("уже уже", result["turns"][0]["text"])
 
     def test_low_acoustic_confidence_becomes_a_review_marker(self):
         result = analyze_proofreading(
@@ -199,36 +198,6 @@ class SuggestionTests(unittest.TestCase):
             )
         )
 
-    def test_guide_can_restore_an_uncertain_question(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 5,
-                    "speaker": 1,
-                    "text": "Расскажите немного о сибе?",
-                    "words": [
-                        {
-                            "start": 3,
-                            "end": 4,
-                            "text": "сибе",
-                            "confidence": 0.48,
-                            "boundary_risk": False,
-                        }
-                    ],
-                }
-            ],
-            guide="1. Расскажите немного о себе?",
-        )
-
-        guide_issue = next(
-            issue for issue in result["issues"] if issue["kind"] == "guide"
-        )
-        self.assertEqual(
-            guide_issue["suggestion"],
-            "Расскажите немного о себе?",
-        )
-
     def test_full_text_is_checked_without_a_global_issue_limit(self):
         turns = [
             {
@@ -246,20 +215,6 @@ class SuggestionTests(unittest.TestCase):
         self.assertTrue(
             any(issue["turn_index"] == 124 for issue in result["issues"])
         )
-
-
-class TopicTests(unittest.TestCase):
-    def test_reviewed_render_uses_exact_time_and_one_label_per_block(self):
-        text = render_reviewed_transcript(
-            [
-                {"start": 0, "speaker": 1, "text": "Первая фраза.", "topic_start": False},
-                {"start": 10, "speaker": 1, "text": "Вторая фраза.", "topic_start": False},
-                {"start": 185, "speaker": 2, "text": "Новая тема.", "topic_start": True},
-            ]
-        )
-
-        self.assertEqual(text.count("Спикер 1:"), 1)
-        self.assertIn("[03:05]", text)
 
 
 def machine_turn(speaker, words, start=0.0):

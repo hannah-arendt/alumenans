@@ -36,19 +36,6 @@ REPEAT_RE = re.compile(
     r"(?![0-9A-Za-zА-Яа-яЁё_-])",
     re.IGNORECASE,
 )
-INTERNAL_DIALOGUE_DASH_RE = re.compile(
-    r"(?<=[.!?…])\s+[—–]\s+(?=[А-ЯЁA-Z])"
-)
-
-QUESTION_START_RE = re.compile(
-    r"^\s*(?:[—–-]\s*)?(?:"
-    r"а\s+|и\s+)?(?:"
-    r"как|что|где|когда|почему|зачем|кто|какой|какая|какие|"
-    r"можешь|можете|расскажи|расскажите|бывало|есть\s+ли|"
-    r"правильно\s+ли|верно\s+ли"
-    r")\b",
-    re.IGNORECASE,
-)
 
 NOTE_STOPWORDS = {
     "интервью",
@@ -586,35 +573,15 @@ def _note_terms(notes: str) -> tuple[dict, ...]:
     return tuple(result)
 
 
-def _guide_material(guide: str) -> tuple[tuple[dict, ...], tuple[str, ...]]:
-    guide = str(guide or "").strip()
-    if not guide:
-        return (), ()
-
-    terms = []
-    for term in _note_terms(guide):
-        terms.append(
-            {
-                **term,
-                "source": "guide",
-                "threshold": max(0.64, float(term.get("threshold") or 0.64)),
-            }
-        )
-
-    questions = []
-    seen = set()
-    for source_line in guide.splitlines():
-        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", source_line).strip()
-        if not line or len(line) < 12 or len(line) > 260:
-            continue
-        if "?" not in line and not QUESTION_START_RE.search(line):
-            continue
-        normalized = _normalized_letters(line)
-        if len(normalized) < 10 or normalized in seen:
-            continue
-        seen.add(normalized)
-        questions.append(line)
-    return tuple(terms), tuple(questions)
+def _guide_terms(guide: str) -> tuple[dict, ...]:
+    return tuple(
+        {
+            **term,
+            "source": "guide",
+            "threshold": max(0.64, float(term.get("threshold") or 0.64)),
+        }
+        for term in _note_terms(guide)
+    )
 
 
 def _turn_id(turn: dict, index: int) -> str:
@@ -1031,105 +998,6 @@ def _repeat_issues(turn: dict, turn_index: int) -> list[dict]:
     return result
 
 
-def _dialogue_dash_issues(turn: dict, turn_index: int) -> list[dict]:
-    result = []
-    for match in INTERNAL_DIALOGUE_DASH_RE.finditer(turn["text"]):
-        start = max(0, match.start() - 18)
-        end = min(len(turn["text"]), match.end() + 30)
-        result.append(
-            _make_issue(
-                "speaker",
-                turn,
-                turn_index,
-                start,
-                end,
-                message=t("proof.inner_dash"),
-            )
-        )
-    return result
-
-
-def _unquoted_name_issues(turn: dict, turn_index: int) -> list[dict]:
-    """An organization name without quotes and in lower case.
-
-    «Нужна помощь» ("Help Needed"), «Тебе поверят» ("You'll Be Believed")
-    are names, but they consist of ordinary words, and recognition writes
-    them as ordinary words. The transcript ends up with «перевела в нужна
-    помощь» ("transferred to help needed"), and the reader stumbles. We
-    suggest quotes only where the name is already in the study's
-    vocabulary: guessing from the look of the words is not allowed here —
-    «нужна помощь» more often means exactly what it says."""
-
-    text = str(turn.get("text") or "")
-    if not text:
-        return []
-    try:
-        from alumenans.detection.curated import curated_spans
-
-        findings = curated_spans(text)
-    except Exception:
-        return []
-
-    result = []
-    for finding in findings:
-        if finding.get("cat") != "org":
-            continue
-        start, end = int(finding["start"]), int(finding["stop"])
-        piece = text[start:end]
-        if len(piece.split()) < 2:
-            continue
-        before_text = text[max(0, start - 1) : start]
-        after_text = text[end : end + 1]
-        if before_text in "«\"„" or after_text in "»\"“":
-            continue
-        result.append(
-            _make_issue(
-                "term",
-                turn,
-                turn_index,
-                start,
-                end,
-                message=t("proof.org_quotes"),
-                suggestion="«" + piece[:1].upper() + piece[1:] + "»",
-            )
-        )
-    return result
-
-
-def _broken_phrase_issues(turns: Sequence[dict]) -> list[dict]:
-    """A turn is cut off mid-word, and then someone else speaks.
-
-    The program joins adjacent turns of the same voice by itself. What's
-    left is what can't be joined: the phrase ended on a preposition, and
-    the next line was attributed to another speaker. Either there is an
-    interjected «угу» ("uh-huh") that was heard as someone else's speech,
-    or the voices got mixed up at that point. Only a person can sort it
-    out — they heard this recording."""
-
-    from alumenans.transcription.core import unfinished_phrase
-
-    result = []
-    for index, turn in enumerate(turns[:-1]):
-        text = str(turn.get("text") or "")
-        if not unfinished_phrase(text):
-            continue
-        next_turn = turns[index + 1]
-        if next_turn.get("speaker") == turn.get("speaker"):
-            continue
-        start = max(0, len(text) - 40)
-        result.append(
-            _make_issue(
-                "speaker",
-                turn,
-                index,
-                start,
-                len(text),
-                message=t("proof.cut_turn"),
-            )
-        )
-    return result
-
-
 def _candidate_name_spans(turn: dict) -> list[tuple[int, int, str]]:
     tokens = _word_positions(turn["text"])
     result = []
@@ -1256,43 +1124,6 @@ def _reference_issues(
     return accepted
 
 
-def _guide_question_issues(
-    turns: Sequence[dict],
-    questions: Sequence[str],
-    acoustic_issues: Sequence[dict],
-) -> list[dict]:
-    if not questions:
-        return []
-    acoustic_turns = {issue["turn_index"] for issue in acoustic_issues}
-    result = []
-    for turn_index, turn in enumerate(turns):
-        text = str(turn.get("text") or "").strip()
-        if turn_index not in acoustic_turns or len(text) < 12:
-            continue
-        best = max(
-            ((_similarity(text, question), question) for question in questions),
-            default=(0.0, ""),
-        )
-        score, question = best
-        length_ratio = min(len(text), len(question)) / max(len(text), len(question))
-        if score < 0.84 or length_ratio < 0.68:
-            continue
-        if _normalized_letters(text) == _normalized_letters(question):
-            continue
-        result.append(
-            _make_issue(
-                "guide",
-                turn,
-                turn_index,
-                0,
-                len(turn["text"]),
-                message=t("proof.guide_question"),
-                suggestion=question,
-            )
-        )
-    return result
-
-
 def _inconsistent_name_issues(
     turns: Sequence[dict],
     occupied: Sequence[dict],
@@ -1384,44 +1215,6 @@ def _inconsistent_name_issues(
     return result
 
 
-def format_timecode(seconds: float) -> str:
-    value = max(0, int(round(float(seconds))))
-    hours, remainder = divmod(value, 3600)
-    minutes, rest = divmod(remainder, 60)
-    if hours:
-        return f"{hours:02d}:{minutes:02d}:{rest:02d}"
-    return f"{minutes:02d}:{rest:02d}"
-
-
-def render_reviewed_transcript(turns: Sequence[dict]) -> str:
-    blocks = []
-    current_speaker = None
-    current_parts: list[str] = []
-
-    def flush() -> None:
-        nonlocal current_speaker, current_parts
-        if current_speaker is None or not current_parts:
-            return
-        blocks.append(f"Спикер {current_speaker}: {' '.join(current_parts)}")
-        current_speaker = None
-        current_parts = []
-
-    for turn in turns:
-        text = str(turn.get("text") or "").strip()
-        if not text:
-            continue
-        if turn.get("topic_start"):
-            flush()
-            blocks.append(f"[{format_timecode(turn.get('start') or 0)}]")
-        speaker = max(1, int(turn.get("speaker") or 1))
-        if current_speaker != speaker:
-            flush()
-            current_speaker = speaker
-        current_parts.append(text)
-    flush()
-    return "\n\n".join(blocks)
-
-
 def analyze_proofreading(
     turns: Iterable[dict],
     notes: str = "",
@@ -1429,31 +1222,19 @@ def analyze_proofreading(
 ) -> dict:
     cleaned_turns = _coerce_turns(turns)
     note_terms = _note_terms(notes)
-    guide_terms, guide_questions = _guide_material(guide)
+    guide_terms = _guide_terms(guide)
     references = (*note_terms, *guide_terms, *_load_lexicon())
 
     issues: list[dict] = []
-    all_acoustic = []
     for turn_index, turn in enumerate(cleaned_turns):
         acoustic = _acoustic_issues(turn, turn_index)
-        all_acoustic.extend(acoustic)
         issues.extend(acoustic)
         occupied = [(item["start"], item["end"]) for item in acoustic]
         issues.extend(_language_issues(turn, turn_index, occupied))
         issues.extend(_repeat_issues(turn, turn_index))
-        issues.extend(_dialogue_dash_issues(turn, turn_index))
-        issues.extend(_unquoted_name_issues(turn, turn_index))
 
     reference_issues = _reference_issues(cleaned_turns, references)
-    issues.extend(_broken_phrase_issues(cleaned_turns))
     issues.extend(reference_issues)
-    issues.extend(
-        _guide_question_issues(
-            cleaned_turns,
-            guide_questions,
-            all_acoustic,
-        )
-    )
     issues.extend(
         _inconsistent_name_issues(
             cleaned_turns,
@@ -1466,9 +1247,7 @@ def analyze_proofreading(
     # conversation.
     priority = {
         "term": 0,
-        "guide": 0,
         "hearing": 1,
-        "speaker": 2,
         "repeat": 3,
         "inconsistent": 4,
         "language": 5,
@@ -1487,11 +1266,9 @@ def analyze_proofreading(
         "issues": issues,
         "notes_terms": [term["canonical"] for term in note_terms],
         "guide_terms": [term["canonical"] for term in guide_terms],
-        "guide_questions": list(guide_questions),
         "stats": {
             "issues": len(issues),
         },
-        "text": render_reviewed_transcript(cleaned_turns),
     }
 
 
