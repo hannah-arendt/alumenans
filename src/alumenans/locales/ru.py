@@ -71,6 +71,7 @@ MESSAGES = {
     'proof.variants': 'В расшифровке встречаются похожие варианты: {forms}.',
     'study.bad_word': 'Слово пустое или слишком длинное.',
     'study.document_needs_name': 'У документа должно быть имя файла.',
+    'study.vocabulary_unreadable': 'Не удалось прочитать файл словаря «{name}». Нужен текстовый файл в кодировке UTF-8.',
     'study.open_failed': 'Не удалось открыть файл исследования: {error}',
     'transcription.already_running': 'Транскрибация уже идёт.',
     'transcription.assembled': 'Расшифровка собрана.',

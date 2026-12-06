@@ -271,6 +271,18 @@ class AppApiTests(unittest.TestCase):
         after = self.api.interview_check("Guide.", "Notes.")
         self.assertEqual((after["revision"], after["flags"]), (2, []))
 
+    def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):
+        self.addCleanup(self.api._close_interview)
+        self.transcriber.result = transcription((1, "Она задонатила фонду."))
+        self.api.interview_create()
+
+        flags = self.api.interview_check()["flags"]
+        self.assertEqual([(flag["kind"], flag["text"]) for flag in flags], [("language", "задонатила")])
+        self.assertTrue(self.api.study_add_word("задонатить")["ok"])
+        self.assertEqual(self.api.interview_check()["flags"], [])
+        self.assertTrue(self.api.study_remove_word("задонатить")["ok"])
+        self.assertEqual(len(self.api.interview_check()["flags"]), 1)
+
     def test_choosing_another_recording_closes_the_interview(self):
         self.transcriber.result = transcription((1, "Как вас зовут?"))
         self.api.interview_create()

@@ -1,9 +1,13 @@
 """The curated list of public names: found, but not masked by default."""
 
+import re
 from functools import lru_cache
 
 from alumenans.detection.morphology import lemma_of
 from alumenans.detection.patterns import WORD_RE, caseless_spans
+from alumenans.paths import RESOURCES
+
+CURATED_PATH = RESOURCES / "names-and-organizations.txt"
 
 # There are no names in the dictionary longer than three words, and
 # trying every combination gets more expensive with each extra word.
@@ -23,6 +27,84 @@ GENERIC_WORDS = {
 
 
 @lru_cache(maxsize=1)
+def curated_entries() -> tuple[dict, ...]:
+    """The shipped list of public names, a line per person or organization,
+    each with the kind its section gives it."""
+
+    entries = []
+    try:
+        # A section is recognized by the word's stem, not by the whole line:
+        # the file is edited by hand, and the heading sometimes goes missing,
+        # sometimes gets a shorter name. Until a heading has appeared, we
+        # treat entries as persons — in a list like this, organizations
+        # come second.
+        section = "person"
+        for raw_line in CURATED_PATH.read_text(
+            encoding="utf-8"
+        ).splitlines():
+            line = raw_line.strip()
+            if line.startswith("==="):
+                inside = line.strip("= ").upper()
+                if "ОРГАНИЗАЦ" in inside:
+                    section = "organization"
+                elif "ПЕРСОН" in inside:
+                    section = "person"
+                continue
+            if not line or line.startswith("---"):
+                continue
+            variants = [
+                re.sub(r"\s+", " ", value).strip()
+                for value in line.split(",")
+                if value.strip()
+            ]
+            if not variants:
+                continue
+            entries.append(
+                {
+                    "canonical": variants[0],
+                    "aliases": variants[1:],
+                    "kind": section,
+                }
+            )
+    except OSError:
+        pass
+
+    cleaned_by_key = {}
+    for entry in entries:
+        canonical = str(entry.get("canonical") or "").strip()
+        if not canonical:
+            continue
+        aliases = [
+            str(alias).strip()
+            for alias in entry.get("aliases") or []
+            if str(alias).strip()
+        ]
+        kind = str(entry.get("kind") or "term")
+        key = (re.sub(r"[^a-zа-я]", "", canonical.lower().replace("ё", "е")), kind)
+        current = cleaned_by_key.get(key)
+        if current is None:
+            cleaned_by_key[key] = {
+                "canonical": canonical,
+                "aliases": list(dict.fromkeys([canonical, *aliases])),
+                "kind": kind,
+                "source": "reference",
+                "threshold": 0.78 if kind == "organization" else 0.72,
+            }
+            continue
+        current["aliases"] = list(
+            dict.fromkeys([*current["aliases"], *aliases])
+        )
+
+    return tuple(
+        {
+            **entry,
+            "aliases": tuple(entry["aliases"]),
+        }
+        for entry in cleaned_by_key.values()
+    )
+
+
+@lru_cache(maxsize=1)
 def curated_index():
     """The dictionary of names and organisations, reduced to dictionary forms.
 
@@ -33,8 +115,6 @@ def curated_index():
     «Земфира» was in the dictionary from the very start, yet in the
     transcript it went unnoticed. So both the dictionary and the text are
     reduced to the dictionary form, and it is those that are compared."""
-
-    from alumenans.proofreading import curated_entries
 
     index = {}
     for entry in curated_entries():

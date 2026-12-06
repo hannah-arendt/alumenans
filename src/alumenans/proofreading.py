@@ -12,14 +12,12 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from typing import Iterable, Sequence
 
+from alumenans.detection.curated import curated_entries
 from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import Transcript, words_in_range
-from alumenans.paths import RESOURCES
+from alumenans.lexicon import Lexicon, study_lexicon
 from alumenans.phonetics import phonetic_similarity
 
-
-LEXICON_PATH = RESOURCES / "names-and-organizations.txt"
-CURATED_LEXICON_PATH = LEXICON_PATH  # former name, kept so existing callers don't break
 
 WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
 CYRILLIC_WORD_RE = re.compile(r"^[А-Яа-яЁё][А-Яа-яЁё'-]*$")
@@ -61,20 +59,6 @@ NAME_STOPWORDS = NOTE_STOPWORDS | {
     "конечно",
     "спикер",
     "через",
-}
-
-KNOWN_COLLOQUIAL = {
-    "донат",
-    "доната",
-    "донате",
-    "донатом",
-    "донаты",
-    "донатов",
-    "донатить",
-    "донатил",
-    "донатила",
-    "донатили",
-    "задонатить",
 }
 
 COMMON_CORRECTION_WORDS = {
@@ -205,24 +189,6 @@ CONTENT_STOPWORDS = {
     "я",
 }
 
-# The study's vocabulary: field words like «задонатить» ("to donate").
-# The program fills it in when a study is opened; here it is empty by
-# default so that proofreading can be tested without a study open.
-STUDY_WORDS: set[str] = set()
-
-
-def set_study_words(words) -> set[str]:
-    """Study words that should no longer be underlined."""
-
-    STUDY_WORDS.clear()
-    STUDY_WORDS.update(
-        str(word).strip().lower().replace("ё", "е")
-        for word in words or ()
-        if str(word).strip()
-    )
-    return STUDY_WORDS
-
-
 _morph = None
 _morph_failed = False
 
@@ -278,98 +244,6 @@ def _starts_sentence(text: str, start: int) -> bool:
     before = str(text or "")[: max(0, start)]
     return not before.strip() or bool(
         re.search(r'(?:^|[.!?…\r\n])\s*[«"(\[]*\s*$', before)
-    )
-
-
-def curated_entries() -> tuple[dict, ...]:
-    """The dictionary of names and organizations — the same one proofreading sees.
-
-    It is exposed so that the personal-data search looks through the same
-    list. Otherwise proofreading knows about «Земфира» (Zemfira) while the
-    anonymizer doesn't, and the real name stays in the transcript."""
-
-    return _load_lexicon()
-
-
-@lru_cache(maxsize=1)
-def _load_lexicon() -> tuple[dict, ...]:
-    """One dictionary, one format: a line per person or organization.
-
-    There used to be a json file next to it with some thirty entries, and
-    almost all of them repeated lines from this file. Two lists of the same
-    thing mean the question "which one do I edit", answered anew every
-    time; the entries that weren't in the text file were moved into it."""
-
-    entries = []
-    try:
-        # A section is recognized by the word's stem, not by the whole line:
-        # the file is edited by hand, and the heading sometimes goes missing,
-        # sometimes gets a shorter name. Until a heading has appeared, we
-        # treat entries as persons — in a list like this, organizations
-        # come second.
-        section = "person"
-        for raw_line in CURATED_LEXICON_PATH.read_text(
-            encoding="utf-8"
-        ).splitlines():
-            line = raw_line.strip()
-            if line.startswith("==="):
-                inside = line.strip("= ").upper()
-                if "ОРГАНИЗАЦ" in inside:
-                    section = "organization"
-                elif "ПЕРСОН" in inside:
-                    section = "person"
-                continue
-            if not line or line.startswith("---"):
-                continue
-            variants = [
-                re.sub(r"\s+", " ", value).strip()
-                for value in line.split(",")
-                if value.strip()
-            ]
-            if not variants:
-                continue
-            entries.append(
-                {
-                    "canonical": variants[0],
-                    "aliases": variants[1:],
-                    "kind": section,
-                }
-            )
-    except OSError:
-        pass
-
-    cleaned_by_key = {}
-    for entry in entries:
-        canonical = str(entry.get("canonical") or "").strip()
-        if not canonical:
-            continue
-        aliases = [
-            str(alias).strip()
-            for alias in entry.get("aliases") or []
-            if str(alias).strip()
-        ]
-        kind = str(entry.get("kind") or "term")
-        key = (_normalized_letters(canonical), kind)
-        current = cleaned_by_key.get(key)
-        if current is None:
-            cleaned_by_key[key] = {
-                "canonical": canonical,
-                "aliases": list(dict.fromkeys([canonical, *aliases])),
-                "kind": kind,
-                "source": "reference",
-                "threshold": 0.78 if kind == "organization" else 0.72,
-            }
-            continue
-        current["aliases"] = list(
-            dict.fromkeys([*current["aliases"], *aliases])
-        )
-
-    return tuple(
-        {
-            **entry,
-            "aliases": tuple(entry["aliases"]),
-        }
-        for entry in cleaned_by_key.values()
     )
 
 
@@ -816,6 +690,7 @@ def _language_issues(
     turn: dict,
     turn_index: int,
     occupied: Sequence[tuple[int, int]],
+    lexicon: Lexicon,
 ) -> list[dict]:
     issues = []
     for match in _word_positions(turn["text"]):
@@ -825,11 +700,7 @@ def _language_issues(
             continue
         if len(lower) < 4 or not CYRILLIC_WORD_RE.fullmatch(word):
             continue
-        if lower in KNOWN_COLLOQUIAL or lower in STUDY_WORDS:
-            continue
-        if word[:1].isupper() or FILLER_RE.fullmatch(word):
-            continue
-        if _known_russian_word(lower):
+        if word[:1].isupper() or lexicon.knows(word):
             continue
         issues.append(
             _make_issue(
@@ -1066,18 +937,20 @@ def analyze_proofreading(
     turns: Iterable[dict],
     notes: str = "",
     guide: str = "",
+    lexicon: Lexicon | None = None,
 ) -> dict:
+    lexicon = lexicon or study_lexicon()
     cleaned_turns = _coerce_turns(turns)
     note_terms = _note_terms(notes)
     guide_terms = _guide_terms(guide)
-    references = (*note_terms, *guide_terms, *_load_lexicon())
+    references = (*note_terms, *guide_terms, *curated_entries())
 
     issues: list[dict] = []
     for turn_index, turn in enumerate(cleaned_turns):
         acoustic = _acoustic_issues(turn, turn_index)
         issues.extend(acoustic)
         occupied = [(item["start"], item["end"]) for item in acoustic]
-        issues.extend(_language_issues(turn, turn_index, occupied))
+        issues.extend(_language_issues(turn, turn_index, occupied, lexicon))
 
     reference_issues = _reference_issues(cleaned_turns, references)
     issues.extend(reference_issues)
@@ -1131,8 +1004,10 @@ def check(
     notes: str = "",
     guide: str = "",
     dismissals: Iterable[Dismissal] = (),
+    lexicon: Lexicon | None = None,
 ) -> dict:
-    """What a proofreader should look at.
+    """What a proofreader should look at. Without a lexicon, the one of a
+    study with no vocabularies of its own is used.
 
     `flags`: each with the span of words it is about and the `text` the
     check pointed at. That text may be part of a word, such as a word
@@ -1162,6 +1037,7 @@ def check(
         ],
         notes,
         guide,
+        lexicon,
     )
     flags = []
     taken = {(dismissal.of, dismissal.span) for dismissal in dismissals}

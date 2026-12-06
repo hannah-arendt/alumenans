@@ -39,6 +39,8 @@ from sqlcipher3 import dbapi2 as sqlite3
 
 STUDY_FILE_NAME = ".study.alumenans"
 SCHEMA_VERSION = 1
+# The kind of a study document that is a vocabulary.
+VOCABULARY_KIND = "vocabulary"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -284,6 +286,31 @@ class StudyStore:
                 "DELETE FROM study_words WHERE study_id = ? AND word = ?",
                 (study_id, str(word or "")),
             )
+
+    def add_vocabulary(self, study_id: str, path: str | Path) -> str:
+        """Copies a vocabulary file into the study: a plain list of words
+        and names, one entry per line (see `alumenans.lexicon`). It is kept
+        as one of the study's documents, under the file's name; the same
+        name again replaces it."""
+
+        source = Path(path)
+        try:
+            text = source.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as error:
+            raise StudyError(t("study.vocabulary_unreadable", name=source.name)) from error
+        return self.save_document(
+            study_id, filename=source.name, text=text, kind=VOCABULARY_KIND
+        )
+
+    def vocabularies(self, study_id: str) -> list[str]:
+        """The text of each of the study's vocabularies: its own words, to
+        which the person adds one at a time, and the files added to it."""
+
+        return ["\n".join(self.words(study_id))] + [
+            document["text"]
+            for document in self.documents(study_id)
+            if document["kind"] == VOCABULARY_KIND
+        ]
 
     # -- study version -----------------------------------------------------
 

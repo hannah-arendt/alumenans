@@ -5,11 +5,11 @@ import sys
 import unittest
 
 from alumenans.document.editing import retext
+from alumenans.detection.curated import curated_entries
 from alumenans.document.interview import Dismissal
 from alumenans.document.transcript import from_machine_turns, validate
 from alumenans.paths import PACKAGE_DIR
 from alumenans.proofreading import (
-    _load_lexicon,
     analyze_proofreading,
     check,
 )
@@ -17,7 +17,7 @@ from alumenans.proofreading import (
 
 class SuggestionTests(unittest.TestCase):
     def test_curated_people_and_organizations_are_loaded(self):
-        references = _load_lexicon()
+        references = curated_entries()
         by_canonical = {
             item["canonical"]: item
             for item in references

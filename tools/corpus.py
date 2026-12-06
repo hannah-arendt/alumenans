@@ -320,13 +320,11 @@ def _reset_shared_state(case: Case) -> None:
     """The analysis code keeps the open study and recording in module
     globals. A stage must not see what the previous case left there."""
 
-    from alumenans import proofreading
     from alumenans.current_audio import AUDIO_STATE
     from alumenans.detection.subject import set_subject_terms
 
     set_subject_terms(())
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
-    proofreading.STUDY_WORDS.clear()
 
 
 def _detection_models() -> dict:

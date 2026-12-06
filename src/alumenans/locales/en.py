@@ -71,6 +71,7 @@ MESSAGES = {
     'proof.variants': 'The transcript contains similar variants: {forms}.',
     'study.bad_word': 'The word is empty or too long.',
     'study.document_needs_name': 'The document must have a file name.',
+    'study.vocabulary_unreadable': 'Could not read the vocabulary file “{name}”. It has to be a text file in UTF-8.',
     'study.open_failed': 'Could not open the study file: {error}',
     'transcription.already_running': 'Transcription is already running.',
     'transcription.assembled': 'Transcript assembled.',
