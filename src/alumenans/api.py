@@ -38,7 +38,6 @@ from alumenans.storage.interview_store import (
     summaries,
 )
 from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
-from alumenans.study_documents import classify_documents, read_document
 from alumenans.subject_terms import suggest_from_documents
 from alumenans.transcription.core import (
     TranscriptionError,
@@ -257,7 +256,6 @@ class AppApi:
             details = Details(
                 recording=str(result.get("source_name") or ""),
                 duration=float(result.get("duration") or 0.0),
-                moderator=result.get("moderator_speaker"),
                 guide=str(guide or ""),
                 notes=str(notes or ""),
             )
@@ -735,7 +733,6 @@ class AppApi:
                     if guessed:
                         store.save_study(self._study_id, title=guessed)
                         state["title"] = guessed
-                picked_up = self._pick_up_documents(store, state, recordings)
                 # The file put together by the lead is read automatically:
                 # the person has no reason to remember that it needs
                 # "updating".
@@ -760,85 +757,12 @@ class AppApi:
                 "programme": state.get("programme", ""),
                 "terms": state.get("subject_terms", []),
                 "documents": store.documents(self._study_id),
-                "picked_up": picked_up,
                 "version": store.version(self._study_id),
                 "words": store.words(self._study_id),
                 # The team buttons are needed only by those working from
                 # the lead's file. A solo transcription does without them.
                 "team": bool(store.version(self._study_id).get("version")),
             }
-
-    def _pick_up_documents(self, store, state, recordings):
-        """Picks up from the folder what the person doesn't need to be shown again.
-
-        The guide and the programme are shared across the study; notes are
-        tied to an interview by the audio file's name. A guide that has
-        already been entered is not overwritten: the person may have corrected
-        it in the window, and the file in the folder does not take precedence
-        here."""
-
-        if self._study_folder is None:
-            return []
-        stems = [
-            Path(entry["name"]).stem
-            for entry in recordings
-            if entry.get("name")
-        ]
-        try:
-            names = [
-                item.name
-                for item in self._study_folder.iterdir()
-                if item.is_file()
-            ]
-        except OSError:
-            return []
-
-        found = classify_documents(names, stems)
-        picked_up = []
-
-        for field in ("guide", "programme"):
-            name = found[field]
-            if not name or state.get(field):
-                continue
-            text = self._read_study_file(name)
-            if not text:
-                continue
-            store.save_study(self._study_id, **{field: text})
-            state[field] = text
-            picked_up.append({"name": name, "kind": field})
-
-        for stem, name in found["notes"].items():
-            text = self._read_study_file(name)
-            if not text:
-                continue
-            store.save_document(
-                self._study_id,
-                filename=name,
-                text=text,
-                kind="notes",
-                title=stem,
-                interview_id=stem,
-            )
-            picked_up.append({"name": name, "kind": "notes", "interview": stem})
-
-        for document in found["documents"]:
-            text = self._read_study_file(document["name"])
-            if not text:
-                continue
-            store.save_document(
-                self._study_id,
-                filename=document["name"],
-                text=text,
-                kind=document["kind"],
-            )
-            picked_up.append(document)
-        return picked_up
-
-    def _read_study_file(self, name):
-        try:
-            return read_document(self._study_folder / name).strip()
-        except Exception:
-            return ""
 
     def study_documents(self, interview=None):
         with self._study_lock:
@@ -975,7 +899,6 @@ class AppApi:
                     "number": parsed_name.number,
                     "respondent": parsed_name.respondent,
                     "duration": details.duration,
-                    "moderator": details.moderator,
                     "anonymized_at": time.time(),
                 },
                 turns=rendering.turns_for_export(anonymized),
@@ -1252,7 +1175,7 @@ class AppApi:
             "project": str(interview_path_for(paths[0], self._study_folder)),
         }
 
-    def start_transcription(self, speaker_count=2, guide=""):
+    def start_transcription(self, speaker_count=2):
         gate = self._study_gate()
         if gate is not None:
             return gate
@@ -1263,11 +1186,7 @@ class AppApi:
             requested_speakers = validate_speaker_count(speaker_count)
         except TranscriptionError as error:
             return {"ok": False, "error": str(error)}
-        return self.transcriber.start(
-            file_parts,
-            requested_speakers,
-            str(guide or ""),
-        )
+        return self.transcriber.start(file_parts, requested_speakers)
 
     def get_transcription_status(self):
         return self.transcriber.status()

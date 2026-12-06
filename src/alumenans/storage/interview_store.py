@@ -34,7 +34,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -86,7 +86,6 @@ CREATE TABLE interview (
     id        INTEGER PRIMARY KEY CHECK (id = 1),
     recording TEXT NOT NULL,  -- the recording's file name
     duration  REAL NOT NULL,
-    moderator INTEGER,        -- the interviewer's speaker number, if known
     guide     TEXT NOT NULL,
     notes     TEXT NOT NULL
 );
@@ -151,7 +150,6 @@ class Details:
 
     recording: str = ""
     duration: float = 0.0
-    moderator: int | None = None
     guide: str = ""
     notes: str = ""
 
@@ -204,11 +202,10 @@ class InterviewStore:
             connection.execute("DELETE FROM turns")
             connection.execute("DELETE FROM document")
             connection.execute(
-                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?)",
                 (
                     details.recording,
                     details.duration,
-                    details.moderator,
                     details.guide,
                     details.notes,
                 ),
@@ -291,7 +288,7 @@ class InterviewStore:
 
     def details(self) -> Details | None:
         row = self.connect().execute(
-            "SELECT recording, duration, moderator, guide, notes FROM interview"
+            "SELECT recording, duration, guide, notes FROM interview"
         ).fetchone()
         return None if row is None else Details(*row)
 

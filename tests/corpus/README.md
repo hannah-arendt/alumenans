@@ -16,7 +16,7 @@ variable.
 private/my-interview/
   case.toml                  what the recording is (written by `new`)
   recording.m4a              the recording
-  guide.txt, notes.txt       optional: the interview guide, the researcher's notes
+  notes.txt                  optional: the researcher's notes
   cache/transcript.json      machine transcript (written by `transcribe`)
   reference.txt              the transcript as a person hears it, personal data marked
   expected/<stage>.json      accepted output of each stage (written by `accept`)
@@ -24,7 +24,7 @@ private/my-interview/
   out/<stage>.json           current output, for looking at a diff (ignored by git)
 ```
 
-Three roles: a person provides `case.toml`, the recording, the guide and
+Three roles: a person provides `case.toml`, the recording and
 `reference.txt`; the machine produces `cache/` and `expected/`, which are
 committed for a public case; `out/` is scratch.
 

@@ -135,7 +135,6 @@ class TranscriptTurn:
     end: float
     speaker: int
     text: str
-    topic_start: bool = False
     words: tuple[TimedWord, ...] = ()
     id: str = ""
 
@@ -145,7 +144,6 @@ class TranscriptResult:
     source_name: str
     duration: float
     turns: tuple[TranscriptTurn, ...]
-    moderator_speaker: int | None
 
     @property
     def text(self) -> str:
@@ -156,7 +154,6 @@ class TranscriptResult:
             "schema": 2,
             "source_name": self.source_name,
             "duration": self.duration,
-            "moderator_speaker": self.moderator_speaker,
             "turns": [asdict(turn) for turn in self.turns],
             "text": self.text,
         }
@@ -716,7 +713,6 @@ def merge_transcript_turns(
                 merged[-1],
                 end=max(merged[-1].end, turn.end),
                 text=clean_recognized_text(f"{merged[-1].text} {turn.text}"),
-                topic_start=merged[-1].topic_start or turn.topic_start,
                 words=merged[-1].words + turn.words,
             )
         else:
@@ -744,9 +740,6 @@ def render_transcript(turns: Sequence[TranscriptTurn]) -> str:
         text = clean_recognized_text(turn.text)
         if not text:
             continue
-        if turn.topic_start:
-            flush_speaker()
-            blocks.append(f"[{int(turn.start // 60)} мин]")
         if speaker != turn.speaker:
             flush_speaker()
             speaker = turn.speaker

@@ -86,10 +86,10 @@ class DiscoveryTests(TemporaryCorpus):
         self.assertEqual(cases[0].speakers, 3)
         self.assertEqual(cases[0].audio, self.root / "one" / "a.m4a")
 
-    def test_a_named_guide_that_is_missing_is_an_error(self):
-        case = make_case(self.root, guide="guide.txt")
+    def test_named_notes_that_are_missing_are_an_error(self):
+        case = make_case(self.root, notes="notes.txt")
         with self.assertRaises(corpus.CorpusError):
-            case.guide
+            case.notes
 
     def test_the_private_part_of_the_corpus_is_not_committed(self):
         ignored = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()

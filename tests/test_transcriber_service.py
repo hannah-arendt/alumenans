@@ -43,7 +43,6 @@ parser.add_argument("source", type=Path)
 # No --output: the manager must not ask for a file (argparse would exit 2).
 parser.add_argument("--speakers", type=int, required=True)
 parser.add_argument("--cancel-file", type=Path, required=True)
-parser.add_argument("--guide-stdin", action="store_true")
 args = parser.parse_args()
 
 print(json.dumps({
@@ -84,9 +83,7 @@ result = {
     "schema": 1,
     "source_name": args.source.name,
     "duration": 4.0,
-    "moderator_speaker": None,
     "requested_speakers": args.speakers,
-    "guide": sys.stdin.buffer.read().decode("utf-8") if args.guide_stdin else "",
     "turns": [],
     "text": "Спикер 1: Тест.",
 }
@@ -161,32 +158,6 @@ class TranscriptionManagerTests(unittest.TestCase):
 
         self.assertEqual(state["status"], "error")
         self.assertIn("the model file is damaged", state["error"])
-
-    def test_long_guide_reaches_the_worker_over_stdin(self):
-        source = self.folder / "sample.mp3"
-        source.touch()
-        manager = TranscriptionManager(self.worker)
-        guide = "\n".join(f"{number}. Расскажите о работе?" for number in range(20000))
-
-        self.assertEqual(manager.start(source, 2, guide), {"ok": True})
-        state = self.wait(manager, timeout=20)
-
-        self.assertEqual(state["status"], "done")
-        self.assertEqual(state["result"]["guide"], guide)
-
-    def test_passes_guide_to_worker(self):
-        source = self.folder / "sample.mp3"
-        source.touch()
-        manager = TranscriptionManager(self.worker)
-
-        self.assertEqual(
-            manager.start(source, 2, "1. Расскажите о работе?"),
-            {"ok": True},
-        )
-        state = self.wait(manager)
-
-        self.assertEqual(state["status"], "done")
-        self.assertEqual(state["result"]["guide"], "1. Расскажите о работе?")
 
     def test_cancellation_is_forwarded_to_worker(self):
         source = self.folder / "slow.wav"

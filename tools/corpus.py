@@ -67,8 +67,7 @@ language = "ru"
 # Number of people speaking.
 speakers = 2
 
-# Optional: the interview guide and the researcher's notes, as text files.
-# guide = "guide.txt"
+# Optional: the researcher's notes, as a text file.
 # notes = "notes.txt"
 """
 
@@ -78,7 +77,7 @@ class CorpusError(Exception):
 
 
 class StageUnavailable(CorpusError):
-    """The stage can't run here (no models, no guide): skip, don't fail."""
+    """The stage can't run here (no models): skip, don't fail."""
 
 
 # ---------------------------------------------------------------------------
@@ -120,10 +119,6 @@ class Case:
         if not path.is_file():
             raise CorpusError(f"{self.name}: {key} file «{value}» is not in the case folder.")
         return path.read_text(encoding="utf-8")
-
-    @property
-    def guide(self) -> str:
-        return self._text("guide")
 
     @property
     def notes(self) -> str:
@@ -268,9 +263,6 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
         "--output", str(case.transcript_path),
         "--speakers", str(case.speakers),
     ]
-    guide = str(case.manifest.get("guide") or "").strip()
-    if guide:
-        command += ["--guide-file", str(case.folder / guide)]
     # The worker's stdout is its progress protocol; it is of no use here. A
     # pipe, not the null device: the worker reconfigures its stdout, and
     # that fails on /dev/null.
@@ -408,7 +400,6 @@ def stage_transcript(case: Case, transcript: dict) -> dict:
             "start": turn.get("start"),
             "end": turn.get("end"),
             "text": turn.get("text"),
-            "topic_start": bool(turn.get("topic_start")),
             "words": len(turn.get("words") or []),
         }
         for turn in transcript["turns"]

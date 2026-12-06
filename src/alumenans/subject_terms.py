@@ -20,8 +20,6 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from alumenans.guide.parse import Guide
-
 
 CAPITALIZED = re.compile(
     r"(?<![0-9A-Za-zА-Яа-яЁё_])"
@@ -98,7 +96,7 @@ def _candidates_from(text: str, source: str) -> list[dict]:
 
 
 def suggest_from_documents(
-    guide: Guide | str = "",
+    guide: str = "",
     programme: str = "",
     *,
     minimum_mentions: int = 1,
@@ -109,16 +107,7 @@ def suggest_from_documents(
     is being studied, whereas in the guide the subject's name may flash by
     only once."""
 
-    if isinstance(guide, Guide):
-        guide_text = "\n".join(
-            [item.text for item in guide.everything]
-            + [prompt for item in guide.everything for prompt in item.prompts]
-            + [section.title for section in guide.sections]
-        )
-    else:
-        guide_text = str(guide or "")
-
-    candidates = _candidates_from(guide_text, "гайд")
+    candidates = _candidates_from(str(guide or ""), "гайд")
     candidates += _candidates_from(str(programme or ""), "программа")
 
     grouped: dict[str, dict] = {}

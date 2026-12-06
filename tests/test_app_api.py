@@ -45,7 +45,6 @@ def transcription(*turns):
     return {
         "source_name": "interview.m4a",
         "duration": 10.0 * len(turns),
-        "moderator_speaker": 1,
         "turns": result_turns,
     }
 
@@ -72,8 +71,8 @@ class FakeTranscriber:
     def reset(self):
         return {"ok": True}
 
-    def start(self, path, speaker_count, guide=""):
-        self.started = (path, speaker_count, guide)
+    def start(self, path, speaker_count):
+        self.started = (path, speaker_count)
         return {"ok": True}
 
 
@@ -105,7 +104,9 @@ class AppApiTests(unittest.TestCase):
         response = self.api.start_transcription(4)
 
         self.assertEqual(response, {"ok": True})
-        self.assertEqual(self.transcriber.started, ([self.media], 4, ""))
+        # A recording is always passed as a list of parts: an interrupted
+        # interview consists of several files, but it's one conversation.
+        self.assertEqual(self.transcriber.started, ([self.media], 4))
 
     def texts(self, state):
         return [
@@ -210,7 +211,6 @@ class AppApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(export["notes"], "Notes.")
-        self.assertEqual(export["interview"]["moderator"], 1)
         self.assertNotIn("Анна", Path(exported["path"]).read_text(encoding="utf-8"))
 
     def test_edits_from_the_window_are_saved_as_they_are_made(self):
@@ -312,17 +312,6 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(api.mark_interface_ready(), {"ok": True})
         self.assertEqual(shown, [True])
         self.assertEqual(ready, [True])
-
-    def test_passes_guide_to_manager(self):
-        response = self.api.start_transcription(2, "1. Расскажите о себе?")
-
-        self.assertEqual(response, {"ok": True})
-        # A recording is always passed as a list of parts: an interrupted
-        # interview consists of several files, but it's one conversation.
-        self.assertEqual(
-            self.transcriber.started,
-            ([self.media], 2, "1. Расскажите о себе?"),
-        )
 
     def test_rejects_invalid_speaker_count(self):
         response = self.api.start_transcription(12)

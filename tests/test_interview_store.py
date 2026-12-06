@@ -63,7 +63,7 @@ def machine_transcript():
     )
 
 
-DETAILS = Details("recording.mp3", 31.5, 1, "Guide.", "Notes.")
+DETAILS = Details("recording.mp3", 31.5, "Guide.", "Notes.")
 
 
 class InterviewStoreTests(unittest.TestCase):
@@ -193,7 +193,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.assertEqual(self.reopened().details(), DETAILS)
         self.store.save_context("Another guide.", "")
         self.assertEqual(
-            self.reopened().details(), Details("recording.mp3", 31.5, 1, "Another guide.", "")
+            self.reopened().details(), Details("recording.mp3", 31.5, "Another guide.", "")
         )
 
     def test_a_fresh_transcription_keeps_the_key(self):

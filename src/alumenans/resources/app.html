@@ -1796,8 +1796,6 @@ const PROOF = {
   reviewedCount:0,
   loading:false,
   dirty:false,
-  notesDirty:false,
-  guideDirty:false,
   newWordsPromptDismissed:false,
   emailError:"",
   error:""
@@ -2050,8 +2048,7 @@ async function startTranscription(){
   $("transcribeError").textContent = "";
   try {
     const speakerCount = Number($("speakerCount").value);
-    const guide = $("interviewGuide").value.trim();
-    const started = await appCall("start_transcription", speakerCount, guide);
+    const started = await appCall("start_transcription", speakerCount);
     if (!started.ok) throw new Error(started.error || tr("error.start_transcription"));
     resetProofreading();
     TRANSCRIBER.result = null;
@@ -2130,8 +2127,6 @@ function resetProofreading(){
   PROOF.reviewedCount = 0;
   PROOF.loading = false;
   PROOF.dirty = false;
-  PROOF.notesDirty = false;
-  PROOF.guideDirty = false;
   PROOF.newWordsPromptDismissed = false;
   PROOF.emailError = "";
   PROOF.error = "";
@@ -2806,7 +2801,6 @@ function syncProofNotes(){
   if (notes === PROOF.notes) return false;
   PROOF.notes = notes;
   PROOF.dirty = true;
-  PROOF.notesDirty = true;
   PROOF.emailError = "";
   saveContext();
   return true;
@@ -2816,9 +2810,6 @@ function syncProofGuide(){
   const guide = $("interviewGuide").value.trim();
   if (guide === PROOF.guide) return false;
   PROOF.guide = guide;
-  PROOF.dirty = true;
-  PROOF.guideDirty = true;
-  PROOF.emailError = "";
   saveContext();
   return true;
 }
@@ -2833,11 +2824,7 @@ function renderProofStatus(){
   } else if (PROOF.emailError){
     status.textContent = tr("proof.email_failed", {error: PROOF.emailError});
   } else if (PROOF.dirty){
-    status.textContent = PROOF.notesDirty && PROOF.guideDirty
-      ? tr("proof.guide_notes_changed")
-      : PROOF.guideDirty
-        ? tr("proof.guide_changed")
-        : tr("proof.notes_changed");
+    status.textContent = tr("proof.notes_changed");
   } else {
     status.textContent = "";
   }
@@ -3096,8 +3083,6 @@ async function runProofreading(quiet = false){
     PROOF.replacementDrafts.clear();
     PROOF.stats = {issues:PROOF.issues.length};
     PROOF.dirty = false;
-    PROOF.notesDirty = false;
-    PROOF.guideDirty = false;
     keepingScroll(renderProof);
     return true;
   } catch (error) {

@@ -22,9 +22,7 @@ import subprocess
 import sys
 import threading
 import urllib.request
-from collections import Counter
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -840,36 +838,11 @@ def _speaker_reference_ranges(
     return references
 
 
-def _normalized_match_text(value: str) -> str:
-    return re.sub(r"[^a-zа-яё0-9]+", " ", value.casefold()).strip()
-
-
-def _guide_questions(guide: str) -> list[str]:
-    questions = []
-    for raw_line in str(guide or "").splitlines():
-        line = re.sub(r"^\s*(?:[-–—•]|\d+[.)])\s*", "", raw_line).strip()
-        normalized = _normalized_match_text(line)
-        if len(normalized.split()) >= 4 and (
-            "?" in line or re.match(r"^\s*\d+[.)]", raw_line)
-        ):
-            questions.append(normalized)
-    return questions
-
-
-def _phrase_guide_similarity(phrase: list[TimedWord], questions: list[str]) -> float:
-    text = _normalized_match_text(" ".join(word.text for word in phrase))
-    if not text or not questions:
-        return 0.0
-    return max(SequenceMatcher(None, text, question).ratio() for question in questions)
-
-
 def refine_dialogue_speakers(
     samples,
     words: list[TimedWord],
     spans: list[DiarizedSpan],
     paths: ModelPaths,
-    *,
-    guide: str = "",
 ) -> list[int | None]:
     """Rechecks the voice labels of short turns against the voiceprint."""
 
@@ -915,22 +888,6 @@ def refine_dialogue_speakers(
         if len(centroids) < 2:
             return overrides
 
-        questions = _guide_questions(guide)
-        guide_votes = Counter()
-        guide_similarity = {}
-        for index, phrase in candidates:
-            similarity = _phrase_guide_similarity(phrase, questions)
-            guide_similarity[index] = similarity
-            if similarity >= 0.74:
-                guide_votes[speaker_for_timed_word(phrase[-1], spans)] += 1
-        guide_speaker = None
-        if guide_votes:
-            ranked_votes = guide_votes.most_common(2)
-            if ranked_votes[0][1] >= 2 and (
-                len(ranked_votes) == 1 or ranked_votes[0][1] > ranked_votes[1][1]
-            ):
-                guide_speaker = ranked_votes[0][0]
-
         for index, phrase in candidates:
             vector = _embedding_for_range(
                 extractor,
@@ -954,17 +911,11 @@ def refine_dialogue_speakers(
                 (score for score, speaker in scores if speaker == current_speaker),
                 -1.0,
             )
-            guide_support = (
-                guide_speaker is not None
-                and best_speaker == guide_speaker
-                and guide_similarity.get(index, 0.0) >= 0.68
-            )
-            minimum_margin = 0.10 if guide_support else 0.16
             if (
                 best_speaker != current_speaker
                 and best_score >= 0.30
-                and best_score - second_score >= minimum_margin
-                and best_score - current_score >= minimum_margin
+                and best_score - second_score >= 0.16
+                and best_score - current_score >= 0.16
             ):
                 overrides[index] = best_speaker
     except Exception:
@@ -1066,7 +1017,6 @@ def build_turns(
     spans: list[DiarizedSpan],
     paths: ModelPaths,
     *,
-    guide: str = "",
     progress: JsonProgress,
 ) -> list[TranscriptTurn]:
     """Assigns speakers to recognised words. The fast part of the work."""
@@ -1077,7 +1027,6 @@ def build_turns(
         words,
         spans,
         paths,
-        guide=guide,
     )
     turns = words_to_transcript_turns(
         words,
@@ -1088,58 +1037,6 @@ def build_turns(
     if not turns:
         raise TranscriptionError(t("transcription.no_text"))
     return turns
-
-
-def _voice_checker(samples, turns, spans, paths):
-    """How much the turn resembles the interviewer's voice rather than the
-    one it is attributed to.
-
-    Computed from the same voiceprints as the rest of diarisation, so it
-    needs no separate models. If no print could be taken, it honestly
-    returns ``None``: "nothing to check with"."""
-
-    import numpy as np
-
-    try:
-        extractor = _speaker_embedding_extractor(paths)
-    except Exception:
-        return None
-
-    centroids: dict[int, object] = {}
-    for speaker, ranges in _speaker_reference_ranges(spans).items():
-        vectors = []
-        for start, end in ranges:
-            vector = _normalized_embedding(
-                extractor,
-                samples[
-                    max(0, int(start * TARGET_SAMPLE_RATE)) :
-                    min(len(samples), int(end * TARGET_SAMPLE_RATE))
-                ],
-            )
-            if vector is not None:
-                vectors.append(vector)
-        if vectors:
-            centroid = np.mean(vectors, axis=0)
-            length = float(np.linalg.norm(centroid))
-            if length:
-                centroids[speaker] = centroid / length
-    if len(centroids) < 2:
-        return None
-
-    def check(turn_index, current, moderator):
-        if moderator not in centroids or current not in centroids:
-            return None
-        turn = turns[turn_index]
-        vector = _embedding_for_range(
-            extractor, samples, float(turn.start) - 0.04, float(turn.end) + 0.04
-        )
-        if vector is None:
-            return None
-        return float(vector @ centroids[moderator]) - float(
-            vector @ centroids[current]
-        )
-
-    return check
 
 
 # Recognition costs roughly twice as much as diarisation: under the former
@@ -1233,7 +1130,6 @@ def transcribe(
     paths: ModelPaths,
     *,
     speaker_count: int,
-    guide: str = "",
     progress: JsonProgress,
     cancel: CancelCallback | None = None,
 ) -> TranscriptResult:
@@ -1297,43 +1193,14 @@ def transcribe(
         done["speech"],
         spans,
         paths,
-        guide=guide,
         progress=progress,
     )
-
-    # The guide knows the content of the conversation and so sees what
-    # the sound doesn't: a turn that matches a question word for word was
-    # said by the interviewer.
-    moderator = None
-    if guide.strip() and speaker_count > 1:
-        progress.emit("speech", t("transcription.checking_guide"), 1.0)
-        try:
-            from alumenans.guide.speakers import correct_speakers
-
-            turns, moderator, fixes = correct_speakers(
-                guide,
-                turns,
-                voice_check=_voice_checker(samples, turns, spans, paths),
-            )
-            applied = sum(1 for fix in fixes if fix.applied)
-            if applied:
-                turns = merge_transcript_turns(turns)
-                progress.emit(
-                    "speech",
-                    t("transcription.guide_fixed", count=applied),
-                    1.0,
-                )
-        except Exception:
-            # Checking against the guide is a refinement, not a mandatory
-            # stage.
-            moderator = None
 
     progress.emit("speech", t("transcription.assembled"), 1.0)
     return TranscriptResult(
         source_name=source.name,
         duration=duration,
         turns=tuple(assign_turn_identifiers(turns, source.name)),
-        moderator_speaker=moderator,
     )
 
 
@@ -1377,16 +1244,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="остановить работу, когда появится этот файл",
     )
-    run.add_argument(
-        "--guide-file",
-        type=Path,
-        help="текстовый гайд интервью",
-    )
-    run.add_argument(
-        "--guide-stdin",
-        action="store_true",
-        help="прочитать гайд интервью из stdin (UTF-8)",
-    )
     return parser
 
 
@@ -1409,19 +1266,10 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
         cancel = (lambda: cancel_file.is_file()) if cancel_file else None
-        if arguments.guide_stdin:
-            # The app hands the guide over the pipe, so no copy of it waits
-            # in a temp folder.
-            guide = sys.stdin.buffer.read().decode("utf-8", "replace")
-        elif arguments.guide_file and arguments.guide_file.is_file():
-            guide = arguments.guide_file.read_text(encoding="utf-8")
-        else:
-            guide = ""
         result = transcribe(
             arguments.source,
             paths,
             speaker_count=arguments.speakers,
-            guide=guide,
             progress=progress,
             cancel=cancel,
         )
