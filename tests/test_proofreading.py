@@ -6,36 +6,13 @@ import unittest
 
 from alumenans.document.editing import retext
 from alumenans.document.interview import Dismissal
-from alumenans.document.transcript import Author, from_machine_turns, validate
+from alumenans.document.transcript import from_machine_turns, validate
 from alumenans.paths import PACKAGE_DIR
 from alumenans.proofreading import (
     _load_lexicon,
     analyze_proofreading,
     check,
-    clean,
-    normalize_transcript_text,
 )
-
-
-class MechanicalCleanupTests(unittest.TestCase):
-    def test_repairs_spacing_punctuation_and_clear_sentence_case(self):
-        text, fixes = normalize_transcript_text(
-            "— Да. мультик сейчас,сейчас. Э-э,, дальше.. ээ, хмм. Правда?!"
-        )
-
-        self.assertEqual(
-            text,
-            "Да. Мультик сейчас, сейчас. Э-э, дальше… Э-э, хм-м. Правда?!",
-        )
-        self.assertGreaterEqual(fixes, 5)
-
-    def test_does_not_remove_spoken_repetitions(self):
-        text, _ = normalize_transcript_text(
-            "Я уже уже думала. А, угу, угу."
-        )
-
-        self.assertIn("уже уже", text)
-        self.assertIn("угу, угу", text)
 
 
 class SuggestionTests(unittest.TestCase):
@@ -94,22 +71,6 @@ class SuggestionTests(unittest.TestCase):
         self.assertNotIn("Возможно", result["notes_terms"])
         self.assertNotIn("Завершение", result["notes_terms"])
 
-
-    def test_direct_repeat_is_a_suggestion_not_an_automatic_edit(self):
-        result = analyze_proofreading(
-            [
-                {
-                    "start": 0,
-                    "end": 10,
-                    "speaker": 1,
-                    "text": "Я уже уже не помню.",
-                }
-            ]
-        )
-
-        repeat = next(issue for issue in result["issues"] if issue["kind"] == "repeat")
-        self.assertEqual(repeat["suggestion"], "уже")
-        self.assertIn("уже уже", result["turns"][0]["text"])
 
     def test_low_acoustic_confidence_becomes_a_review_marker(self):
         result = analyze_proofreading(
@@ -225,30 +186,6 @@ def machine_turn(speaker, words, start=0.0):
     return {"speaker": speaker, "words": entries}
 
 
-class CleanTests(unittest.TestCase):
-    def test_punctuation_is_fixed_and_the_words_stay_the_same_words(self):
-        machine = from_machine_turns([machine_turn(1, ["Я", "пошла", ",", "а", "он", "остался.."])])
-        cleaned = clean(machine)
-        validate(cleaned)
-        turn = cleaned.turns[0]
-        self.assertEqual(turn.text, "Я пошла, а он остался…")
-        self.assertEqual(machine.turns[0].text, "Я пошла , а он остался..")
-        # The last word only changed its punctuation: same word, same time.
-        last = turn.words[-1]
-        self.assertEqual((last.id, last.start, last.confidence), (6, 5.0, 0.95))
-        self.assertEqual(last.author, Author.SPEECH_MODEL)
-        # The comma that stood alone is gone; the word before it took it and
-        # is still the same word.
-        self.assertEqual([word.id for word in turn.words], [1, 2, 4, 5, 6])
-        self.assertEqual(turn.words[1].author, Author.SPEECH_MODEL)
-
-    def test_clean_text_is_left_alone(self):
-        machine = from_machine_turns([machine_turn(1, ["Я", "пошла,", "а", "он", "остался."])])
-        self.assertIs(clean(machine), machine)
-        cleaned = clean(from_machine_turns([machine_turn(1, ["Ну", ",", "да.."])]))
-        self.assertIs(clean(cleaned), cleaned)
-
-
 class CheckTests(unittest.TestCase):
     def transcript(self):
         return from_machine_turns(
@@ -312,7 +249,7 @@ class CorpusTests(unittest.TestCase):
             self.skipTest("no transcribed recordings in tests/corpus")
         for case in cases:
             with self.subTest(case=case.name):
-                transcript = clean(from_machine_turns(corpus.load_transcript(case)["turns"]))
+                transcript = from_machine_turns(corpus.load_transcript(case)["turns"])
                 validate(transcript)
                 found = analyze_proofreading(
                     [

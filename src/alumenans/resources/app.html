@@ -342,7 +342,6 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-flag{padding:1px 0; border-bottom:2px solid}
 .proof-flag[data-kind=term]{background:#35528A1A; border-color:var(--org)}
 .proof-flag[data-kind=hearing]{background:#C49B2B24; border-color:#9A7412}
-.proof-flag[data-kind=repeat]{background:#6A52A01A; border-color:var(--date)}
 .proof-flag[data-kind=language]{background:#B93A3114; border-color:var(--contact)}
 .proof-flag[data-kind=inconsistent]{background:#8E3B6318; border-color:var(--person)}
 
@@ -2099,7 +2098,6 @@ async function resetTranscription(){
 const PROOF_KIND_NAMES = {
   get term(){ return tr("kind.term"); },
   get hearing(){ return tr("kind.hearing"); },
-  get repeat(){ return tr("kind.repeat"); },
   get language(){ return tr("kind.language"); },
   get inconsistent(){ return tr("kind.inconsistent"); }
 };

@@ -424,10 +424,10 @@ def checked(case: Case, transcript: dict):
     the flags of the proofreading check on it."""
 
     from alumenans.document.transcript import from_machine_turns
-    from alumenans.proofreading import check, clean
+    from alumenans.proofreading import check
 
     _reset_shared_state(case)
-    made = clean(from_machine_turns(transcript["turns"]))
+    made = from_machine_turns(transcript["turns"])
     return made, check(made, case.notes, case.guide)["flags"]
 
 

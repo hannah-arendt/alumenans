@@ -26,7 +26,6 @@ from typing import Iterable, Sequence
 from alumenans.document import editing
 from alumenans.document.editing import Edit, EditError, follow_span
 from alumenans.document.transcript import (
-    Author,
     InvalidTranscript,
     Span,
     Transcript,
@@ -107,12 +106,10 @@ def edit(interview: Interview, change: Edit) -> Interview:
     return follow(interview, *editing.apply(interview.transcript, change))
 
 
-def retext(
-    interview: Interview, turn_id: TurnId, text: str, author: Author = Author.HUMAN
-) -> Interview:
+def retext(interview: Interview, turn_id: TurnId, text: str) -> Interview:
     """Makes a turn read `text`; the decisions follow."""
 
-    return follow(interview, *editing.retext(interview.transcript, turn_id, text, author))
+    return follow(interview, *editing.retext(interview.transcript, turn_id, text))
 
 
 def follow(interview: Interview, transcript: Transcript, mapping: editing.Mapping) -> Interview:

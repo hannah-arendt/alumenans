@@ -12,9 +12,8 @@ from difflib import SequenceMatcher
 from functools import lru_cache
 from typing import Iterable, Sequence
 
-from alumenans.document.editing import retext
 from alumenans.document.interview import Dismissal
-from alumenans.document.transcript import Author, Transcript, words_in_range
+from alumenans.document.transcript import Transcript, words_in_range
 from alumenans.paths import RESOURCES
 from alumenans.phonetics import phonetic_similarity
 
@@ -29,14 +28,6 @@ FILLER_RE = re.compile(
     r"^(?:[аэоумх]-?){1,6}$|^(?:угу|ага|мг+|хм+|эм+|ээ+|мм+)$",
     re.IGNORECASE,
 )
-REPEAT_RE = re.compile(
-    r"(?<![0-9A-Za-zА-Яа-яЁё_-])"
-    r"([A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]{1,})"
-    r"([ \t]+)\1"
-    r"(?![0-9A-Za-zА-Яа-яЁё_-])",
-    re.IGNORECASE,
-)
-
 NOTE_STOPWORDS = {
     "интервью",
     "заметка",
@@ -130,7 +121,6 @@ COMMON_CORRECTION_WORDS = {
 }
 RUSSIAN_ALPHABET = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 
-from alumenans.transcription.core import UNFINISHED_TAIL  # noqa: E402  (one list for the whole program)
 from alumenans.i18n import t
 
 CONTENT_STOPWORDS = {
@@ -235,120 +225,6 @@ def set_study_words(words) -> set[str]:
 
 _morph = None
 _morph_failed = False
-
-
-def _subn(pattern: str | re.Pattern, replacement, text: str, flags: int = 0):
-    return re.subn(pattern, replacement, text, flags=flags)
-
-
-def normalize_transcript_text(text: str) -> tuple[str, int]:
-    """Fix only mechanical errors, without changing the words or meaning."""
-
-    source = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
-    source = source.replace("\u00a0", " ").replace("\u202f", " ")
-    source = source.replace("\n", " ")
-    fixes = 0
-
-    source, count = _subn(r"[ \t]{2,}", " ", source)
-    fixes += count
-    source, count = _subn(r"^\s*[—–]\s*", "", source)
-    fixes += count
-    source, count = _subn(r"(?<=\S)[—–](?=\s)", r" —", source)
-    fixes += count
-    source, count = _subn(r"(?<=\s)[—–](?=\S)", r"— ", source)
-    fixes += count
-    source, count = _subn(r"\s+([,.;:!?…])", r"\1", source)
-    fixes += count
-    source, count = _subn(r",\s*[-—–]\s*,", ",", source)
-    fixes += count
-    source, count = _subn(r",{2,}", ",", source)
-    fixes += count
-    source, count = _subn(r";{2,}", ";", source)
-    fixes += count
-    source, count = _subn(r":{2,}", ":", source)
-    fixes += count
-    source, count = _subn(r"\.{2,}", "…", source)
-    fixes += count
-    source, count = _subn(r"!{2,}", "!", source)
-    fixes += count
-    source, count = _subn(r"\?{2,}", "?", source)
-    fixes += count
-
-    def write_filler(match: re.Match) -> str:
-        raw = match.group(0)
-        lower = raw.lower()
-        if lower.startswith("х"):
-            result = "х" + "-".join(lower[1:])
-        else:
-            result = "-".join(lower)
-        if raw[:1].isupper():
-            result = result[:1].upper() + result[1:]
-        return result
-
-    source, count = _subn(r"(?<![А-Яа-яЁё])[Ээ]{2,5}(?![А-Яа-яЁё])", write_filler, source)
-    fixes += count
-    source, count = _subn(r"(?<![А-Яа-яЁё])[Мм]{2,5}(?![А-Яа-яЁё])", write_filler, source)
-    fixes += count
-    source, count = _subn(r"(?<![А-Яа-яЁё])[Хх][Мм]{2,5}(?![А-Яа-яЁё])", write_filler, source)
-    fixes += count
-
-    def space_after_mark(match: re.Match) -> str:
-        mark = match.group(1)
-        before = source[match.start() - 1 : match.start()]
-        after = source[match.end() : match.end() + 1]
-        if mark == "," and before.isdigit() and after.isdigit():
-            return mark
-        return mark + " "
-
-    source, count = _subn(
-        r"([,;:!?…])(?=[0-9A-Za-zА-Яа-яЁё«\"])",
-        space_after_mark,
-        source,
-    )
-    fixes += count
-
-    source, count = _subn(
-        r"([A-Za-zА-Яа-яЁё]{2,})\.(?=[A-Za-zА-Яа-яЁё«\"])",
-        r"\1. ",
-        source,
-    )
-    fixes += count
-
-    def uppercase_after_boundary(match: re.Match) -> str:
-        return match.group(1) + match.group(2).upper()
-
-    source, count = _subn(
-        r"(^|[.!?…]\s+[«\"(]*)([а-яё])",
-        uppercase_after_boundary,
-        source,
-    )
-    fixes += count
-
-    source, count = close_the_sentence(source)
-    fixes += count
-    return source.strip(), fixes
-
-
-def close_the_sentence(text: str) -> tuple[str, int]:
-    """Put a mark at the end of a turn if speech recognition didn't.
-
-    Every fourth turn arrives without a final punctuation mark, and it
-    reads as if cut off mid-word. A full stop goes where the thought is
-    finished, an ellipsis where the speech was interrupted: a sentence
-    doesn't end on a preposition or a conjunction."""
-
-    source = str(text or "").rstrip()
-    if not source or re.search(r"[.!?…»)\]]$", source):
-        return source, 0
-    words = WORD_RE.findall(source)
-    if not words:
-        return source, 0
-    last_word = words[-1].lower().replace("ё", "е")
-    # A dangling comma where the end should be is the same cut-off
-    # thought as a preposition: the person didn't finish speaking.
-    is_cut_off = last_word in UNFINISHED_TAIL or bool(re.search(r"[,;:—–-]$", source))
-    source = re.sub(r"[,;:\s—–-]+$", "", source)
-    return source + ("…" if is_cut_off else "."), 1
 
 
 def _normalized_letters(value: str) -> str:
@@ -969,23 +845,6 @@ def _language_issues(
     return issues
 
 
-def _repeat_issues(turn: dict, turn_index: int) -> list[dict]:
-    result = []
-    for match in REPEAT_RE.finditer(turn["text"]):
-        result.append(
-            _make_issue(
-                "repeat",
-                turn,
-                turn_index,
-                match.start(),
-                match.end(),
-                message=t("proof.repeated_word"),
-                suggestion=match.group(1),
-            )
-        )
-    return result
-
-
 def _candidate_name_spans(turn: dict) -> list[tuple[int, int, str]]:
     tokens = _word_positions(turn["text"])
     result = []
@@ -1219,7 +1078,6 @@ def analyze_proofreading(
         issues.extend(acoustic)
         occupied = [(item["start"], item["end"]) for item in acoustic]
         issues.extend(_language_issues(turn, turn_index, occupied))
-        issues.extend(_repeat_issues(turn, turn_index))
 
     reference_issues = _reference_issues(cleaned_turns, references)
     issues.extend(reference_issues)
@@ -1236,7 +1094,6 @@ def analyze_proofreading(
     priority = {
         "term": 0,
         "hearing": 1,
-        "repeat": 3,
         "inconsistent": 4,
         "language": 5,
     }
@@ -1263,22 +1120,10 @@ def analyze_proofreading(
 # ---------------------------------------------------------------------------
 # On a transcript
 #
-# The checks above work on plain text and character positions. These two
-# functions give them a transcript's text and take their findings back as
+# The checks above work on plain text and character positions. This
+# function gives them a transcript's text and takes their findings back as
 # spans of words.
 # ---------------------------------------------------------------------------
-
-
-def clean(transcript: Transcript) -> Transcript:
-    """The transcript with the mechanical fixes to spacing and punctuation.
-
-    Applied once, to a fresh transcription. Text that a person typed is
-    never put through it."""
-
-    for turn in transcript.turns:
-        text, _ = normalize_transcript_text(turn.text)
-        transcript, _ = retext(transcript, turn.id, text, author=Author.CLEANUP)
-    return transcript
 
 
 def check(

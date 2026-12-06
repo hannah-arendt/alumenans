@@ -19,7 +19,7 @@ from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
-from alumenans.proofreading import check, clean, set_study_words
+from alumenans.proofreading import check, set_study_words
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.exchange import (
@@ -227,8 +227,7 @@ class AppApi:
                 result, details = transcription
                 machine = from_machine_turns(result.get("turns") or [])
                 store.create(machine, details)
-                interview = Interview(transcript=clean(machine))
-                store.save(interview, Interview(transcript=machine))
+                interview = Interview(transcript=machine)
             else:
                 interview = store.load()
                 details = store.details()

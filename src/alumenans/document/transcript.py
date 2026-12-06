@@ -29,7 +29,6 @@ class Author(Enum):
     """Who last changed a word's letters."""
 
     SPEECH_MODEL = "speech_model"
-    CLEANUP = "cleanup"
     HUMAN = "human"
 
 

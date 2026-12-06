@@ -64,7 +64,6 @@ MESSAGES = {
     'project.other_version': 'This interview file was made by another version of the program and cannot be opened.',
     'project.unresolved': 'Unresolved anonymization findings left: {count}.',
     'proof.low_confidence': 'The model was unsure about this word.',
-    'proof.repeated_word': 'The word is repeated immediately. It may be a real repetition or a recognition error.',
     'proof.similar_in_guide': 'A similar spelling was found in the interview guide.',
     'proof.similar_in_notes': 'A similar spelling was found in the interview notes.',
     'proof.similar_in_reference': 'A similar spelling was found in the local reference list.',

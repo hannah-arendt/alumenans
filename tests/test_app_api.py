@@ -135,8 +135,8 @@ class AppApiTests(unittest.TestCase):
         created = call(self.api.interview_create, "Guide.", "Notes.")
 
         self.assertEqual(created.get("error"), None)
-        # Cleanup was applied to the fresh transcription.
-        self.assertEqual(self.texts(created["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
+        # The fresh transcription is shown as the speech model wrote it.
+        self.assertEqual(self.texts(created["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
         self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
         marked = call(self.api.interview_set_topic, 0, 2, "Name")
         self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
@@ -153,7 +153,7 @@ class AppApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(loaded["state"]["transcript"]["topics"], [(2, "Name")])
-        self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут?", "Меня зовут Анна…"])
+        self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
 
     def test_without_a_finished_transcription_no_interview_is_created(self):
         reply = self.api.interview_create()

@@ -81,10 +81,6 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertEqual(word.origin, (2,))
         self.assertEqual(mapping, Mapping({}, frozenset({2})))
 
-    def test_the_cleanup_pass_signs_its_own_changes(self):
-        after, _ = apply(one_turn("ну ээээ да"), ReplaceWords(1, 1, 1, ("э-э",), Author.CLEANUP))
-        self.assertEqual(after.turns[0].words[1].author, Author.CLEANUP)
-
     def test_one_word_split_in_two_shares_its_time_by_letters(self):
         before = one_turn("ну вобщем да", length=0.6)
         after, mapping = apply(before, ReplaceWords(1, 1, 1, ("в", "общем")))
