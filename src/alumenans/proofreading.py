@@ -690,7 +690,6 @@ def _acoustic_issues(turn: dict, turn_index: int) -> list[dict]:
             confidence = float(evidence.get("confidence"))
         except (TypeError, ValueError):
             confidence = math.nan
-        boundary_risk = bool(evidence.get("boundary_risk"))
         word = match.group(0)
         if FILLER_RE.fullmatch(word):
             continue
@@ -704,21 +703,10 @@ def _acoustic_issues(turn: dict, turn_index: int) -> list[dict]:
             and confidence < 0.72
             and linguistically_suspicious
         )
-        risky_boundary = (
-            boundary_risk
-            and math.isfinite(confidence)
-            and confidence < 0.62
-            and linguistically_suspicious
-        )
-        if not very_low and not combined_risk and not risky_boundary:
+        if not very_low and not combined_risk:
             continue
         if len(_normalized_letters(word)) < 4 and not very_low:
             continue
-        message = (
-            t("proof.boundary_low_confidence")
-            if risky_boundary
-            else t("proof.low_confidence")
-        )
         issues.append(
             _make_issue(
                 "hearing",
@@ -726,7 +714,7 @@ def _acoustic_issues(turn: dict, turn_index: int) -> list[dict]:
                 turn_index,
                 match.start(),
                 match.end(),
-                message=message,
+                message=t("proof.low_confidence"),
                 suggestion=suggestion,
                 confidence=confidence if math.isfinite(confidence) else None,
             )

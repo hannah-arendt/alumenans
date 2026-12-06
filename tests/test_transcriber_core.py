@@ -12,12 +12,12 @@ from alumenans.transcription.core import (
     TranscriptTurn,
     TranscriptionError,
     frames_to_spans,
+    glue_chunk_words,
     merge_speaker_spans,
     merge_transcript_turns,
     plan_asr_chunks,
     renumber_speakers,
     render_transcript,
-    split_joined_utterance_words,
     timed_words_from_tokens,
     validate_media_path,
     validate_speaker_count,
@@ -266,24 +266,68 @@ class RecognitionWindowTests(unittest.TestCase):
             ],
         )
 
-    def test_joined_utterances_split_at_a_confirmed_voice_change(self):
-        words = split_joined_utterance_words(
-            [
-                TimedWord(48.16, 53.36, "лет?га"),
-                TimedWord(65.67, 71.71, "чертах.Угу.."),
-            ],
-            [
-                DiarizedSpan(40.0, 51.65, 1),
-                DiarizedSpan(52.26, 63.28, 2),
-                DiarizedSpan(63.28, 65.50, 1),
-                DiarizedSpan(65.50, 72.0, 2),
-            ],
+def heard(start: float, text: str) -> list[TimedWord]:
+    """The words of a chunk as the model times them: two a second."""
+
+    return [
+        TimedWord(start + place / 2, start + place / 2 + 0.4, word)
+        for place, word in enumerate(text.split())
+    ]
+
+
+class GluingTests(unittest.TestCase):
+    """Two chunks that overlap from 18.8 s to 20 s."""
+
+    chunks = [AudioChunk(0, 20), AudioChunk(18.8, 40)]
+
+    def glued(self, earlier: list[TimedWord], later: list[TimedWord]) -> str:
+        return " ".join(word.text for word in glue_chunk_words(self.chunks, [earlier, later]))
+
+    def test_chunks_that_meet_at_a_pause_keep_all_their_words(self):
+        words = glue_chunk_words(
+            [AudioChunk(0, 20), AudioChunk(20.5, 40)],
+            [heard(18, "я живу в Казани."), heard(20.5, "Давно живу.")],
+        )
+        self.assertEqual(
+            " ".join(word.text for word in words), "я живу в Казани. Давно живу."
         )
 
+    def test_an_overlap_is_cut_at_a_word_both_chunks_wrote(self):
+        # The later chunk hears the same words 0.2 s later, with the first
+        # one cut: by time alone "в" would be kept from both.
         self.assertEqual(
-            [word.text for word in words],
-            ["лет?", "га", "чертах.", "Угу.."],
+            self.glued(
+                heard(17.5, "и я живу в Казани, давно, уже дес.."),
+                heard(18.7, "...ву в Казани, давно, уже десять лет."),
+            ),
+            "и я живу в Казани, давно, уже десять лет.",
         )
+
+    def test_the_same_word_far_apart_in_time_is_not_the_same_place(self):
+        self.assertEqual(
+            self.glued(heard(17.9, "и так и"), heard(19.6, "и нет")),
+            "и так и и нет",
+        )
+
+    def test_without_a_common_word_each_chunk_keeps_its_side_of_the_middle(self):
+        self.assertEqual(
+            self.glued(heard(18.0, "мы были там"), heard(19.5, "очень давно")),
+            "мы были там очень давно",
+        )
+
+    def test_a_fragment_at_the_edge_is_not_kept(self):
+        self.assertEqual(
+            self.glued(heard(17.0, "разнонаправленные изменения."), heard(19.5, "...нения с целью")),
+            "разнонаправленные изменения. с целью",
+        )
+        self.assertEqual(
+            self.glued(heard(18.5, "они вкладыва.."), heard(19.6, "деньги туда")),
+            "они деньги туда",
+        )
+
+    def test_a_chunk_without_words_changes_nothing(self):
+        self.assertEqual(self.glued(heard(17.5, "вот и всё"), []), "вот и всё")
+        self.assertEqual(self.glued([], heard(19.5, "вот и всё")), "вот и всё")
 
 
 class TranscriptLogicTests(unittest.TestCase):

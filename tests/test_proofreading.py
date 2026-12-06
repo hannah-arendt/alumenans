@@ -125,14 +125,12 @@ class SuggestionTests(unittest.TestCase):
                             "end": 1,
                             "text": "Это",
                             "confidence": 0.99,
-                            "boundary_risk": False,
                         },
                         {
                             "start": 1,
                             "end": 3,
                             "text": "транстрибирование.",
                             "confidence": 0.54,
-                            "boundary_risk": False,
                         },
                     ],
                 }
@@ -156,7 +154,6 @@ class SuggestionTests(unittest.TestCase):
                             "end": 1,
                             "text": "Можно",
                             "confidence": 0.61,
-                            "boundary_risk": False,
                         }
                     ],
                 }
@@ -184,7 +181,6 @@ class SuggestionTests(unittest.TestCase):
                             "end": 1,
                             "text": "Можно",
                             "confidence": 0.31,
-                            "boundary_risk": False,
                         }
                     ],
                 }
