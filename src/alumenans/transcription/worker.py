@@ -39,7 +39,6 @@ from alumenans.transcription.core import (
     TranscriptionError,
     assign_turn_identifiers,
     merge_speaker_spans,
-    merge_transcript_turns,
     plan_asr_chunks,
     probe_media_duration,
     renumber_speakers,
@@ -1033,7 +1032,6 @@ def build_turns(
         spans,
         speaker_overrides=speaker_overrides,
     )
-    turns = merge_transcript_turns(turns)
     if not turns:
         raise TranscriptionError(t("transcription.no_text"))
     return turns

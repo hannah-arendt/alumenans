@@ -14,7 +14,6 @@ from alumenans.transcription.core import (
     frames_to_spans,
     glue_chunk_words,
     merge_speaker_spans,
-    merge_transcript_turns,
     plan_asr_chunks,
     renumber_speakers,
     render_transcript,
@@ -188,6 +187,19 @@ class RecognitionWindowTests(unittest.TestCase):
             [(1, "Первый вопрос."), (2, "Ответ.")],
         )
 
+    def test_one_speaker_goes_on_in_the_same_turn_unless_the_pause_is_long(self):
+        turns = words_to_transcript_turns(
+            [
+                TimedWord(1, 2, "Я отписалась."),
+                TimedWord(3.2, 4, "Совсем."),
+                TimedWord(7.4, 9, "А потом снова подписалась."),
+            ],
+            [DiarizedSpan(0, 10, 1)],
+        )
+        self.assertEqual(
+            [turn.text for turn in turns], ["Я отписалась. Совсем.", "А потом снова подписалась."]
+        )
+
     def test_an_opening_dash_is_dropped_from_the_words_as_well_as_the_text(self):
         turns = words_to_transcript_turns(
             [
@@ -315,16 +327,6 @@ class TranscriptLogicTests(unittest.TestCase):
             TranscriptTurn(480, 490, 1, "Перейдём к вашему опыту переезда."),
             TranscriptTurn(490, 560, 2, "Я переехала сюда десять лет назад."),
         ]
-
-    def test_adjacent_text_chunks_form_one_turn(self):
-        result = merge_transcript_turns(
-            [
-                TranscriptTurn(1, 2, 3, "Первая часть"),
-                TranscriptTurn(3.2, 4, 3, "вторая часть."),
-            ]
-        )
-        self.assertEqual(len(result), 1)
-        self.assertEqual(result[0].text, "Первая часть вторая часть.")
 
     def test_repeated_speaker_label_is_suppressed_until_speaker_changes(self):
         text = render_transcript(

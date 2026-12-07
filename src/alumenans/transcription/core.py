@@ -650,36 +650,6 @@ def clean_recognized_text(text: str) -> str:
     return _SPACE_BEFORE_PUNCTUATION.sub(r"\1", cleaned)
 
 
-def merge_transcript_turns(
-    turns: Iterable[TranscriptTurn],
-    *,
-    maximum_gap: float = 1.5,
-) -> list[TranscriptTurn]:
-    """Merges neighbouring turns of one voice into one, when the pause
-    between them is no longer than `maximum_gap` seconds."""
-
-    merged: list[TranscriptTurn] = []
-    for raw in sorted(turns, key=lambda item: (item.start, item.end)):
-        text = clean_recognized_text(raw.text)
-        if not text:
-            continue
-        turn = replace(raw, text=text)
-        if (
-            merged
-            and merged[-1].speaker == turn.speaker
-            and turn.start - merged[-1].end <= maximum_gap
-        ):
-            merged[-1] = replace(
-                merged[-1],
-                end=max(merged[-1].end, turn.end),
-                text=clean_recognized_text(f"{merged[-1].text} {turn.text}"),
-                words=merged[-1].words + turn.words,
-            )
-        else:
-            merged.append(turn)
-    return merged
-
-
 def render_transcript(turns: Sequence[TranscriptTurn]) -> str:
     blocks: list[str] = []
     speaker: int | None = None
