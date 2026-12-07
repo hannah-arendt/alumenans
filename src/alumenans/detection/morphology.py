@@ -5,26 +5,6 @@ import threading
 from functools import lru_cache
 
 
-@lru_cache(maxsize=100_000)
-def lemma_of(word: str) -> str:
-    """The dictionary form of a word. An unknown word stays as it is."""
-
-    lowered = str(word or "").lower().replace("ё", "е")
-    try:
-        _, analyzer = morph_tools()
-    except Exception:
-        return lowered
-    if analyzer is None:
-        return lowered
-    try:
-        parsed = analyzer.parse(lowered)
-    except Exception:
-        return lowered
-    if parsed and parsed[0].is_known:
-        return parsed[0].normal_form.replace("ё", "е")
-    return lowered
-
-
 # Separate locks: a long load of one model must not hold up the work of
 # the other one or of the whole program.
 _morph = None

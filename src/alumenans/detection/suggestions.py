@@ -12,10 +12,10 @@ import re
 from dataclasses import dataclass
 
 from alumenans.detection.findings import Finding
-from alumenans.detection.morphology import lemma_of
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, span_words
 from alumenans.entities import group_mentions
+from alumenans.lexicon import base_forms
 
 # What stands in the text in place of a name of each category. Russian,
 # whatever the interface language: it is written into the person's
@@ -74,7 +74,7 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
             }
             for index, (text, entity, finding) in enumerate(named)
         ],
-        lemma=lemma_of,
+        base_forms=base_forms,
     )
 
     taken = _numbers_in_use(interview)

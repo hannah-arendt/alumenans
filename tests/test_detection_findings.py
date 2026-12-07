@@ -214,6 +214,23 @@ class SuggestionTests(unittest.TestCase):
             self.suggested(accepted, [another]), [(["Это"], None, "person", "Персона 10")]
         )
 
+    def test_forms_of_a_name_the_dictionary_does_not_know_are_one_suggestion(self):
+        # The first guess at the base form differs between the two forms;
+        # some guess agrees.
+        transcript = transcript_of("Это писала Медиазона.", "Я читаю Медиазону и Медузу.")
+        findings = [
+            Finding((3, 3), "org", "test"),
+            Finding((6, 6), "org", "test"),
+            Finding((8, 8), "org", "test"),
+        ]
+        self.assertEqual(
+            self.suggested(Interview(transcript=transcript), findings),
+            [
+                (["Медиазона.", "Медиазону"], None, "org", "Организация 1"),
+                (["Медузу."], None, "org", "Организация 2"),
+            ],
+        )
+
     def test_a_part_that_fits_two_names_goes_with_the_one_that_appeared_last(self):
         transcript = transcript_of("Наталья Петрова и Наталья Сидорова пришли.", "Наталья опоздала.")
         findings = [

@@ -87,6 +87,12 @@ def in_dictionary(word: str) -> bool:
     return bool(word_analyzer().word_is_known(_plain(word)))
 
 
+def base_forms(word: str) -> frozenset[str]:
+    """What the base form of a word may be; see `_base_forms`."""
+
+    return _base_forms(_plain(word))
+
+
 @lru_cache(maxsize=100_000)
 def _base_forms(plain: str) -> frozenset[str]:
     """What the base form of a word may be, and the word as written. For a
