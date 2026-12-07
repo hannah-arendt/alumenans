@@ -15,6 +15,7 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
     python tools/corpus.py flags [CASE ...]
+    python tools/corpus.py sources | groups | joins [CASE ...]
 
 Two kinds of check, on purpose:
 
@@ -975,6 +976,20 @@ def command_flags(arguments) -> int:
     return 0
 
 
+def command_measure(arguments) -> int:
+    """The measurements of `corpus_sources`, as Markdown. Cases are printed
+    by number, in the order of `list`."""
+
+    # This file under its own name, also when it runs as a script.
+    sys.modules.setdefault("corpus", sys.modules[__name__])
+    import corpus_sources
+
+    chosen = select(arguments.cases)
+    numbered = [(number, case) for number, case in enumerate(discover(), start=1) if case in chosen]
+    getattr(corpus_sources, arguments.report)(numbered)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="End-to-end test corpus")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1028,6 +1043,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     flags.add_argument("cases", nargs="*")
     flags.set_defaults(run=command_flags)
+
+    for name, text in (
+        ("sources", "what each source and filter rule of the personal-data search adds"),
+        ("groups", "what joining names by sound and by containment brings together"),
+        ("joins", "the turns that the longer wait after an unfinished phrase joins"),
+    ):
+        sub = commands.add_parser(name, help=text)
+        sub.add_argument("cases", nargs="*")
+        sub.set_defaults(run=command_measure, report="report_" + name)
     return parser
 
 

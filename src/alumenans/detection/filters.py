@@ -68,32 +68,8 @@ def _entity_words(fragment):
     return _ENTITY_WORD.findall(fragment)
 
 
-def _looks_like_speech_noise(fragment):
-    words = _entity_words(fragment)
-    if not words:
-        return True
-    lowered = [word.lower().replace("ё", "е") for word in words]
-    compact = " ".join(lowered)
-    if _SPEECH_NOISE.fullmatch(compact):
-        return True
-    if all(word in _FUNCTION_WORDS for word in lowered):
-        return True
-    if lowered[0] in {"да", "нет", "ну", "вот", "а", "и", "это"}:
-        meaningful = [
-            word for word in words[1:]
-            if word.lower().replace("ё", "е") not in _FUNCTION_WORDS
-        ]
-        if not meaningful:
-            return True
-        try:
-            _, pymorphy = morph_tools()
-            return all(
-                pymorphy.parse(word)[0].tag.POS in {"ADVB", "ADJF", "ADJS", "PRCL"}
-                for word in meaningful
-            )
-        except Exception:
-            return False
-    return False
+def _normalized(fragment):
+    return " ".join(word.lower().replace("ё", "е") for word in _entity_words(fragment))
 
 
 def _primary_pos(fragment):
@@ -108,6 +84,78 @@ def _primary_pos(fragment):
         return None
 
 
+# Each rule says whether a fragment found with a category is one of the
+# errors the sources keep making.
+
+
+def _platform(fragment, category):
+    return bool(_PUBLIC_ORGANIZATION.fullmatch(_normalized(fragment)))
+
+
+def _filler_sounds(fragment, category):
+    if category not in ("person", "place"):
+        return False
+    return not _entity_words(fragment) or bool(_SPEECH_NOISE.fullmatch(_normalized(fragment)))
+
+
+def _function_words(fragment, category):
+    words = _entity_words(fragment)
+    if category not in ("person", "place") or not words:
+        return False
+    lowered = _normalized(fragment).split()
+    if all(word in _FUNCTION_WORDS for word in lowered):
+        return True
+    if lowered[0] not in {"да", "нет", "ну", "вот", "а", "и", "это"}:
+        return False
+    meaningful = [
+        word for word in words[1:]
+        if word.lower().replace("ё", "е") not in _FUNCTION_WORDS
+    ]
+    if not meaningful:
+        return True
+    try:
+        _, pymorphy = morph_tools()
+        return all(
+            pymorphy.parse(word)[0].tag.POS in {"ADVB", "ADJF", "ADJS", "PRCL"}
+            for word in meaningful
+        )
+    except Exception:
+        return False
+
+
+def _part_of_speech(fragment, category):
+    if category == "person":
+        return (
+            len(_entity_words(fragment)) == 1
+            and _normalized(fragment) not in GIVEN_NAMES
+            and _primary_pos(fragment) in _NON_ENTITY_POS
+        )
+    return category == "place" and _primary_pos(fragment) in _NON_ENTITY_POS
+
+
+def _not_a_place(fragment, category):
+    return category == "place" and _normalized(fragment) in _FALSE_PLACE_WORDS
+
+
+def _generic_organization(fragment, category):
+    return (
+        category == "org"
+        and bool(_GENERIC_ORGANIZATION.fullmatch(fragment))
+        and not re.search(r"\s[А-ЯЁ]", fragment)
+        and not re.search(r"[«\"]", fragment)
+    )
+
+
+RULES = (
+    _platform,
+    _filler_sounds,
+    _function_words,
+    _part_of_speech,
+    _not_a_place,
+    _generic_organization,
+)
+
+
 def keep_entity_span(text, span):
     """Discards the classes of errors that the models consistently mistake for personal data."""
 
@@ -115,32 +163,4 @@ def keep_entity_span(text, span):
     category = span.get("cat")
     if not fragment or category == "job":
         return False
-
-    normalized = " ".join(
-        word.lower().replace("ё", "е") for word in _entity_words(fragment)
-    )
-    if _PUBLIC_ORGANIZATION.fullmatch(normalized):
-        return False
-
-    if category == "person":
-        if _looks_like_speech_noise(fragment):
-            return False
-        if (
-            len(_entity_words(fragment)) == 1
-            and normalized not in GIVEN_NAMES
-            and _primary_pos(fragment) in _NON_ENTITY_POS
-        ):
-            return False
-
-    if category == "place":
-        if _looks_like_speech_noise(fragment) or normalized in _FALSE_PLACE_WORDS:
-            return False
-        if _primary_pos(fragment) in _NON_ENTITY_POS:
-            return False
-
-    if category == "org" and _GENERIC_ORGANIZATION.fullmatch(fragment):
-        internal_capital = re.search(r"\s[А-ЯЁ]", fragment)
-        if not internal_capital and not re.search(r"[«\"]", fragment):
-            return False
-
-    return True
+    return not any(rule(fragment, category) for rule in RULES)

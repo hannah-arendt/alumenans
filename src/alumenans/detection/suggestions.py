@@ -91,11 +91,7 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
             entity = interview.entities[entities[-1]]
             result.append(Suggestion(spans, entity.id, entity.category, entity.pseudonym))
             continue
-        # The first finding that says what kind of place it is decides.
-        category = next(
-            (finding.category for finding in findings if ":" in finding.category),
-            findings[0].category,
-        )
+        category = findings[0].category
         result.append(Suggestion(spans, None, category, _next_pseudonym(category, taken)))
     return result
 
