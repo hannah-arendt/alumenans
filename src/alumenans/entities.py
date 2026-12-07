@@ -8,11 +8,14 @@ own, one person turned into five «Персона» ("Person") entries, and the
 transcript became unreadable after anonymisation: it was no longer
 possible to tell that Person 2 and Person 7 are the same individual.
 
-Here mentions are gathered into entities by three signs:
+Here mentions are gathered into entities by two signs:
 
     forms of one word    «Земфире» and «Земфиру» are one Zemfira;
-    sound                A mishearing, not two people;
     containment          Parts of one name.
+
+Two words are forms of one word when any of their possible base forms
+agree (`alumenans.lexicon.base_forms`): the same question proofreading
+asks.
 
 The last sign is the most useful and the most dangerous. If there are
 two versions of Natalya in a conversation, then a lone «Наталья» could
@@ -29,178 +32,97 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
-from alumenans.phonetics import phonetic_key, phonetic_similarity
-
 WORD = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
-
-# Sound is applied more strictly here than in proofreading. There, a
-# similar word is a hint to a human, and a mistake costs one extra remark.
-# Here a merge means a shared pseudonym: get it wrong and two different
-# people become one, which is no longer anonymisation but substitution.
 
 # Kinds of findings where a name can be given in part. Ages and dates
 # don't come in parts.
 COMPOUND_KINDS = {"person", "org", "place"}
+
+# A wording as the grouping reads it: for each of its words, what the base
+# form of that word may be.
+Reading = tuple[frozenset[str], ...]
 
 
 @dataclass
 class Entity:
     """One person, one organisation or one place."""
 
-    key: str
     category: str
-    mentions: list[int] = field(default_factory=list)
-    forms: list[str] = field(default_factory=list)
-    canonical: str = ""
-    merged_from: list[str] = field(default_factory=list)
-
-    def as_dict(self) -> dict:
-        return {
-            "key": self.key,
-            "cat": self.category,
-            "mentions": list(self.mentions),
-            "forms": list(self.forms),
-            "canonical": self.canonical,
-            "merged_from": list(self.merged_from),
-        }
-
-
-def _words(text: str) -> list[str]:
-    return WORD.findall(str(text or ""))
+    # The ids of its mentions, and their distinct wordings as read.
+    mentions: list = field(default_factory=list)
+    readings: list[Reading] = field(default_factory=list)
 
 
 def group_mentions(
     mentions: Sequence[dict],
     *,
-    lemma: Callable[[str], str] | None = None,
+    base_forms: Callable[[str], frozenset[str]] | None = None,
 ) -> list[Entity]:
     """Gathers mentions into entities.
 
     Input: findings, ``{"id", "cat", "text"}``. Output: entities, in order
-    of first appearance in the text."""
+    of first appearance in the text. Without `base_forms` a word is a form
+    of itself only."""
 
-    normalise = lemma or (lambda word: word.lower().replace("ё", "е"))
+    forms = base_forms or (lambda word: frozenset({word.lower().replace("ё", "е")}))
 
     entities: list[Entity] = []
-    by_key: dict[str, Entity] = {}
     for finding in mentions:
         kind = str(finding.get("cat") or "")
         text = str(finding.get("text") or "").strip()
         if not text:
             continue
-        key = kind + "|" + " ".join(normalise(w) for w in _words(text))
-        entity = by_key.get(key)
+        reading = tuple(forms(word) for word in WORD.findall(text))
+        entity = next(
+            (
+                entity
+                for entity in entities
+                if entity.category == kind and any(_same(reading, other) for other in entity.readings)
+            ),
+            None,
+        )
         if entity is None:
-            entity = Entity(key=key, category=kind, canonical=text)
-            by_key[key] = entity
+            entity = Entity(kind)
             entities.append(entity)
         entity.mentions.append(finding.get("id"))
-        if text not in entity.forms:
-            entity.forms.append(text)
-
-    entities = _merge_by_sound(entities)
-    entities = _merge_by_containment(entities, normalise)
-    for entity in entities:
-        entity.canonical = _pick_canonical(entity.forms, normalise)
-    return entities
+        if reading not in entity.readings:
+            entity.readings.append(reading)
+    return _merge_by_containment(entities)
 
 
-def _pick_canonical(forms: Sequence[str], normalise) -> str:
-    """What to call the entity when showing it to a human.
+def _same(left: Reading, right: Reading) -> bool:
+    """Whether two wordings are forms of one: word by word, some base form
+    in common."""
 
-    A full name is clearer than a part, and the nominative clearer than an
-    oblique case."""
-
-    def weight(form: str):
-        words = _words(form)
-        is_base_form = all(normalise(w) == w.lower().replace("ё", "е") for w in words)
-        return (len(words), is_base_form, len(form))
-
-    return max(forms, key=weight)
+    return len(left) == len(right) and all(one & other for one, other in zip(left, right))
 
 
-def _merge_into(target: Entity, source_entity: Entity) -> None:
-    target.mentions.extend(source_entity.mentions)
-    for form in source_entity.forms:
-        if form not in target.forms:
-            target.forms.append(form)
-    target.merged_from.append(source_entity.key)
-    target.merged_from.extend(source_entity.merged_from)
-
-
-def _sounding(text: str) -> tuple[str, ...]:
-    return tuple(phonetic_key(word) for word in _words(text))
-
-
-def _same_name(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
-    """Whether two names sound like one and the same."""
-
-    if left == right:
-        return True
-    if len(left) != len(right) or len(left) < 2:
-        return False
-    differing = [
-        (left_part, right_part) for left_part, right_part in zip(left, right) if left_part != right_part
-    ]
-    if len(differing) != 1:
-        return False
-    left_part, right_part = differing[0]
-    return phonetic_similarity(left_part, right_part) >= 0.78
-
-
-def _merge_by_sound(entities: list[Entity]) -> list[Entity]:
-    """A recognition mishearing, not two people."""
-
-    result: list[Entity] = []
-    for entity in entities:
-        target = None
-        sounds_like = _sounding(entity.canonical)
-        for ready_entity in result:
-            if ready_entity.category != entity.category:
-                continue
-            if sounds_like and _same_name(_sounding(ready_entity.canonical), sounds_like):
-                target = ready_entity
-                break
-        if target is None:
-            result.append(entity)
-        else:
-            _merge_into(target, entity)
-    return result
-
-
-def _merge_by_containment(entities: list[Entity], normalise) -> list[Entity]:
+def _merge_by_containment(entities: list[Entity]) -> list[Entity]:
     """Parts of one name.
 
     A part that fits several whole names (a lone given name when two people
     share it) goes with the one that appeared last. The grouping is a
     suggestion, and the person can take the part out of it."""
 
-    full = [w for w in entities if len(_words(w.canonical)) > 1]
-    if not full:
-        return entities
+    def longest(entity: Entity) -> int:
+        return max(map(len, entity.readings))
 
-    def word_set(entity: Entity) -> set[str]:
-        # Compare by base forms: «Наталью» (accusative) is «Наталья».
-        return {normalise(word) for form in entity.forms for word in _words(form)}
+    def base_forms(entity: Entity) -> set[str]:
+        return {form for reading in entity.readings for word in reading for form in word}
 
-    absorbed: set[str] = set()
-    for relative in entities:
-        if len(_words(relative.canonical)) != 1 or relative.category not in COMPOUND_KINDS:
+    whole_names = [entity for entity in entities if longest(entity) > 1]
+    absorbed = []
+    for part in entities:
+        if longest(part) != 1 or part.category not in COMPOUND_KINDS:
             continue
-        word = word_set(relative)
-        # It is enough for at least one form of the part to be found in the
-        # full name
+        # One form of the part among the words of the whole name is enough.
         owners = [
             whole
-            for whole in full
-            if whole.category == relative.category
-            and word & word_set(whole)
-            and not word >= word_set(whole)
+            for whole in whole_names
+            if whole.category == part.category and base_forms(part) & base_forms(whole)
         ]
-        if not owners:
-            continue
-        _merge_into(owners[-1], relative)
-        absorbed.add(relative.key)
-
-    return [w for w in entities if w.key not in absorbed]
-
+        if owners:
+            owners[-1].mentions.extend(part.mentions)
+            owners[-1].readings.extend(part.readings)
+            absorbed.append(part)
+    return [entity for entity in entities if not any(entity is gone for gone in absorbed)]

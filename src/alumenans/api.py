@@ -11,7 +11,6 @@ from pathlib import Path
 
 from alumenans import i18n, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
-from alumenans.detection.subject import set_subject_terms
 from alumenans.i18n import t
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Interview
@@ -38,8 +37,6 @@ from alumenans.storage.interview_store import (
     summaries,
 )
 from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
-from alumenans.study_documents import classify_documents, read_document
-from alumenans.subject_terms import suggest_from_documents
 from alumenans.transcription.core import (
     TranscriptionError,
     validate_media_path,
@@ -257,7 +254,6 @@ class AppApi:
             details = Details(
                 recording=str(result.get("source_name") or ""),
                 duration=float(result.get("duration") or 0.0),
-                moderator=result.get("moderator_speaker"),
                 guide=str(guide or ""),
                 notes=str(notes or ""),
             )
@@ -530,7 +526,6 @@ class AppApi:
         self._study = StudyStore(target, self._study_secret)
         self._study.connect()
         self._study_id = self._study.ensure_study()
-        self._refresh_subject_terms()
         return self._study
 
     def _close_study(self):
@@ -541,17 +536,6 @@ class AppApi:
                 pass
         self._study = None
         self._study_id = ""
-        set_subject_terms(())
-
-    def _refresh_subject_terms(self):
-        """Moves the confirmed terms to where the search for findings can see them."""
-
-        if self._study is None or not self._study_id:
-            set_subject_terms(())
-            return []
-        terms = self._study.subject_terms(self._study_id, confirmed_only=True)
-        set_subject_terms([item["term"] for item in terms])
-        return terms
 
     def _study_interviews(self, found):
         """The list of the series' interviews: first the work, then the recordings.
@@ -735,7 +719,6 @@ class AppApi:
                     if guessed:
                         store.save_study(self._study_id, title=guessed)
                         state["title"] = guessed
-                picked_up = self._pick_up_documents(store, state, recordings)
                 # The file put together by the lead is read automatically:
                 # the person has no reason to remember that it needs
                 # "updating".
@@ -758,87 +741,13 @@ class AppApi:
                 "title": state.get("title", ""),
                 "guide": state.get("guide", ""),
                 "programme": state.get("programme", ""),
-                "terms": state.get("subject_terms", []),
                 "documents": store.documents(self._study_id),
-                "picked_up": picked_up,
                 "version": store.version(self._study_id),
                 "words": store.words(self._study_id),
                 # The team buttons are needed only by those working from
                 # the lead's file. A solo transcription does without them.
                 "team": bool(store.version(self._study_id).get("version")),
             }
-
-    def _pick_up_documents(self, store, state, recordings):
-        """Picks up from the folder what the person doesn't need to be shown again.
-
-        The guide and the programme are shared across the study; notes are
-        tied to an interview by the audio file's name. A guide that has
-        already been entered is not overwritten: the person may have corrected
-        it in the window, and the file in the folder does not take precedence
-        here."""
-
-        if self._study_folder is None:
-            return []
-        stems = [
-            Path(entry["name"]).stem
-            for entry in recordings
-            if entry.get("name")
-        ]
-        try:
-            names = [
-                item.name
-                for item in self._study_folder.iterdir()
-                if item.is_file()
-            ]
-        except OSError:
-            return []
-
-        found = classify_documents(names, stems)
-        picked_up = []
-
-        for field in ("guide", "programme"):
-            name = found[field]
-            if not name or state.get(field):
-                continue
-            text = self._read_study_file(name)
-            if not text:
-                continue
-            store.save_study(self._study_id, **{field: text})
-            state[field] = text
-            picked_up.append({"name": name, "kind": field})
-
-        for stem, name in found["notes"].items():
-            text = self._read_study_file(name)
-            if not text:
-                continue
-            store.save_document(
-                self._study_id,
-                filename=name,
-                text=text,
-                kind="notes",
-                title=stem,
-                interview_id=stem,
-            )
-            picked_up.append({"name": name, "kind": "notes", "interview": stem})
-
-        for document in found["documents"]:
-            text = self._read_study_file(document["name"])
-            if not text:
-                continue
-            store.save_document(
-                self._study_id,
-                filename=document["name"],
-                text=text,
-                kind=document["kind"],
-            )
-            picked_up.append(document)
-        return picked_up
-
-    def _read_study_file(self, name):
-        try:
-            return read_document(self._study_folder / name).strip()
-        except Exception:
-            return ""
 
     def study_documents(self, interview=None):
         with self._study_lock:
@@ -911,8 +820,6 @@ class AppApi:
         )
         for word in data["words"]:
             store.add_word(self._study_id, word, source="исследование")
-        for term in data["terms"]:
-            store.set_subject_term(self._study_id, term, confirmed=True)
         for document in data["documents"]:
             if document["text"]:
                 store.save_document(
@@ -928,7 +835,6 @@ class AppApi:
                 "programme": data["programme"] or state.get("programme", ""),
             }
         )
-        self._refresh_subject_terms()
         return data
 
     # -- interview export ----------------------------------------------------
@@ -975,7 +881,6 @@ class AppApi:
                     "number": parsed_name.number,
                     "respondent": parsed_name.respondent,
                     "duration": details.duration,
-                    "moderator": details.moderator,
                     "anonymized_at": time.time(),
                 },
                 turns=rendering.turns_for_export(anonymized),
@@ -1058,71 +963,6 @@ class AppApi:
         except OSError as error:
             return {"ok": False, "error": str(error)[:200]}
         return {"ok": True, "researcher": current}
-
-    def study_terms(self):
-        """What has been suggested and what has been confirmed as the subject of the study."""
-
-        with self._study_lock:
-            store = self._study_store(create=False)
-            if store is None:
-                return {"ok": True, "terms": [], "study": ""}
-            try:
-                terms = store.subject_terms(self._study_id)
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "terms": terms, "study": str(store.path)}
-
-    def study_suggest_terms(self, guide="", programme=""):
-        """Collects candidates from the guide and the programme. Confirms nothing."""
-
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.save_study(
-                    self._study_id,
-                    guide=str(guide or ""),
-                    programme=str(programme or ""),
-                )
-                store.suggest_subject_terms(
-                    self._study_id,
-                    suggest_from_documents(str(guide or ""), str(programme or "")),
-                )
-                terms = store.subject_terms(self._study_id)
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "terms": terms}
-
-    def study_set_term(self, term, confirmed):
-        """Confirms protection for a single term, or removes it."""
-
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.set_subject_term(
-                    self._study_id, str(term or ""), confirmed=bool(confirmed)
-                )
-                terms = self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True, "protected": [item["term"] for item in terms]}
-
-    def study_remove_term(self, term):
-        with self._study_lock:
-            store = self._study_store()
-            if store is None:
-                return {"ok": False, "error": t("api.choose_recording_first")}
-            try:
-                store.remove_subject_term(self._study_id, str(term or ""))
-                self._refresh_subject_terms()
-            except Exception as error:
-                return _failed(error)
-            return {"ok": True}
 
     def bind_window(self, window):
         self.window = window
@@ -1252,7 +1092,7 @@ class AppApi:
             "project": str(interview_path_for(paths[0], self._study_folder)),
         }
 
-    def start_transcription(self, speaker_count=2, guide=""):
+    def start_transcription(self, speaker_count=2):
         gate = self._study_gate()
         if gate is not None:
             return gate
@@ -1263,11 +1103,7 @@ class AppApi:
             requested_speakers = validate_speaker_count(speaker_count)
         except TranscriptionError as error:
             return {"ok": False, "error": str(error)}
-        return self.transcriber.start(
-            file_parts,
-            requested_speakers,
-            str(guide or ""),
-        )
+        return self.transcriber.start(file_parts, requested_speakers)
 
     def get_transcription_status(self):
         return self.transcriber.status()

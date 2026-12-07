@@ -582,7 +582,6 @@ button.primary:hover:not(:disabled){background:#000}
 .ent.done[data-cat=sensitive]{background:var(--sens)}
 .ent.done[data-cat=other]{background:var(--other)}
 
-.ent.weak{background:transparent !important; border-bottom-style:dashed; border-bottom-width:1px}
 .ent.kept{background:transparent !important; border-bottom:1px dotted var(--ink-faint)}
 .ent.active{box-shadow:0 0 0 2px var(--ink)}
 
@@ -593,27 +592,7 @@ button.primary:hover:not(:disabled){background:#000}
 }
 .rail-scroll{overflow-y:auto; flex:1}
 
-/* Subject of the study: the only place where the program says "this
-   data need not be hidden", so the list is shown in full and with its source. */
-.subject-note{margin:0 0 9px; font-size:11.5px; color:var(--ink-soft)}
-.subject-row{
-  display:grid; grid-template-columns:auto 1fr auto; gap:5px 8px;
-  align-items:baseline; padding:5px 0; cursor:pointer;
-  border-bottom:1px solid var(--rule-soft);
-}
-.subject-row:hover{background:#35528A0D}
-.subject-term{font:13px/1.35 var(--serif); color:var(--ink-faint)}
-.subject-row.on .subject-term{color:var(--ink); font-weight:600}
-.subject-source{font:10px/1.3 var(--mono); color:var(--ink-faint)}
-.subject-drop{
-  border:none; background:none; color:var(--ink-faint); cursor:pointer;
-  padding:0 3px; font-size:13px;
-}
-.subject-drop:hover{color:var(--contact)}
-.subject-empty{font-size:11.5px; color:var(--ink-faint); padding:4px 0}
-.subject-add{display:flex; gap:5px; margin-top:9px}
-.subject-add input{flex:1; min-width:0; padding:4px 6px; font-size:12px}
-.subject-add button{padding:4px 9px; font-size:12px}
+.rail-note{margin:0 0 9px; font-size:11.5px; color:var(--ink-soft)}
 
 .block{padding:20px 22px; border-bottom:1px solid var(--rule-soft)}
 .block h3{
@@ -1107,19 +1086,9 @@ button.key-item:hover, .key-item.active{background:#31352a}
 
     <div class="rail">
       <div class="rail-scroll">
-        <div class="block" id="subjectBlock" hidden>
-          <h3 data-i18n="subject.title"></h3>
-          <p class="subject-note" data-i18n="subject.note"></p>
-          <div id="subjectList"></div>
-          <form class="subject-add" id="subjectAdd">
-            <input id="subjectInput" data-i18n-placeholder="subject.placeholder"
-                   autocomplete="off">
-            <button type="submit" data-i18n="common.add"></button>
-          </form>
-        </div>
         <div class="block" id="speakerBlock" hidden>
           <h3 data-i18n="anon.speakers"></h3>
-          <p class="subject-note" data-i18n="anon.speakers_hint"></p>
+          <p class="rail-note" data-i18n="anon.speakers_hint"></p>
           <div id="speakerRoles"></div>
         </div>
         <div class="block">
@@ -1205,14 +1174,6 @@ function reportError(where, error, level = "error"){
 }
 window.addEventListener("error", event => reportError("page", event.error || event.message));
 window.addEventListener("unhandledrejection", event => reportError("page", event.reason));
-
-/* Subject terms remember where they came from in Russian («гайд»,
-   «программа», «вручную»): that is stored data. Shown in the interface language. */
-function subjectSourceName(source){
-  const key = {"гайд":"subject.source.guide", "программа":"subject.source.programme",
-               "вручную":"subject.source.manual"}[source || "вручную"];
-  return key ? tr(key) : source;
-}
 
 const CATS = {
   person : {get name(){ return tr("cat.person"); }, color:"var(--person)"},
@@ -1345,7 +1306,6 @@ function anonTurnHtml(turn, marks, active){
     } else {
       const key = spanKey(mark.open.span);
       const classes = ["ent"];
-      if (mark.open.score < 1) classes.push("weak");
       if (active.open.has(key)) classes.push("active");
       html += `<span class="${classes.join(" ")}" data-cat="${baseCategory(mark.category)}"` +
         ` data-open="${key}" tabindex="0">${plain}</span>`;
@@ -1796,8 +1756,6 @@ const PROOF = {
   reviewedCount:0,
   loading:false,
   dirty:false,
-  notesDirty:false,
-  guideDirty:false,
   newWordsPromptDismissed:false,
   emailError:"",
   error:""
@@ -1845,9 +1803,6 @@ function switchMode(mode){
     proofAudio().pause();
   }
   if (proofreading || anonymizer) ensureAnonymizerReady();
-  // The study-subject list is needed exactly here: before anonymisation it
-  // affects nothing, and before it, it has to be shown and confirmed.
-  if (anonymizer) void loadSubjectTerms({suggest:true});
   return true;
 }
 
@@ -2050,8 +2005,7 @@ async function startTranscription(){
   $("transcribeError").textContent = "";
   try {
     const speakerCount = Number($("speakerCount").value);
-    const guide = $("interviewGuide").value.trim();
-    const started = await appCall("start_transcription", speakerCount, guide);
+    const started = await appCall("start_transcription", speakerCount);
     if (!started.ok) throw new Error(started.error || tr("error.start_transcription"));
     resetProofreading();
     TRANSCRIBER.result = null;
@@ -2130,8 +2084,6 @@ function resetProofreading(){
   PROOF.reviewedCount = 0;
   PROOF.loading = false;
   PROOF.dirty = false;
-  PROOF.notesDirty = false;
-  PROOF.guideDirty = false;
   PROOF.newWordsPromptDismissed = false;
   PROOF.emailError = "";
   PROOF.error = "";
@@ -2806,7 +2758,6 @@ function syncProofNotes(){
   if (notes === PROOF.notes) return false;
   PROOF.notes = notes;
   PROOF.dirty = true;
-  PROOF.notesDirty = true;
   PROOF.emailError = "";
   saveContext();
   return true;
@@ -2816,9 +2767,6 @@ function syncProofGuide(){
   const guide = $("interviewGuide").value.trim();
   if (guide === PROOF.guide) return false;
   PROOF.guide = guide;
-  PROOF.dirty = true;
-  PROOF.guideDirty = true;
-  PROOF.emailError = "";
   saveContext();
   return true;
 }
@@ -2833,11 +2781,7 @@ function renderProofStatus(){
   } else if (PROOF.emailError){
     status.textContent = tr("proof.email_failed", {error: PROOF.emailError});
   } else if (PROOF.dirty){
-    status.textContent = PROOF.notesDirty && PROOF.guideDirty
-      ? tr("proof.guide_notes_changed")
-      : PROOF.guideDirty
-        ? tr("proof.guide_changed")
-        : tr("proof.notes_changed");
+    status.textContent = tr("proof.notes_changed");
   } else {
     status.textContent = "";
   }
@@ -3096,8 +3040,6 @@ async function runProofreading(quiet = false){
     PROOF.replacementDrafts.clear();
     PROOF.stats = {issues:PROOF.issues.length};
     PROOF.dirty = false;
-    PROOF.notesDirty = false;
-    PROOF.guideDirty = false;
     keepingScroll(renderProof);
     return true;
   } catch (error) {
@@ -3693,98 +3635,6 @@ async function useRecording(index){
   }
 }
 
-/* ---------- subject of the study ---------- */
-
-/* The anonymiser doesn't know what the study is about; the guide and programme know the answer.
-   But the decision "this data need not be hidden" is the only one where a mistake
-   is discovered only after the transcript has been handed to someone. So
-   the program only suggests, and the person ticks. */
-
-const SUBJECT = {terms:[], loading:false, error:""};
-
-function renderSubject(){
-  const block = $("subjectBlock");
-  block.hidden = !SUBJECT.terms.length && !SUBJECT.loading;
-  const list = $("subjectList");
-  if (SUBJECT.loading && !SUBJECT.terms.length){
-    list.innerHTML = `<div class="subject-empty">${tr("subject.loading")}</div>`;
-    return;
-  }
-  if (!SUBJECT.terms.length){
-    list.innerHTML = `<div class="subject-empty">${tr("subject.empty")}</div>`;
-    return;
-  }
-  list.innerHTML = SUBJECT.terms.map((item, index) => `
-    <label class="subject-row ${item.confirmed ? "on" : ""}">
-      <input type="checkbox" data-subject="${index}" ${item.confirmed ? "checked" : ""}>
-      <span class="subject-term">${esc(item.term)}</span>
-      <span class="subject-source">${esc(subjectSourceName(item.source))}</span>
-      <button type="button" class="subject-drop" data-subject-drop="${index}"
-              title="${escAttr(tr("subject.remove"))}">×</button>
-    </label>`).join("");
-}
-
-async function loadSubjectTerms({suggest=false} = {}){
-  const api = window.pywebview && window.pywebview.api;
-  if (!api || typeof api.study_terms !== "function") return;
-  SUBJECT.loading = true;
-  renderSubject();
-  try {
-    let response = await appCall("study_terms");
-    const empty = !response.ok || !(response.terms || []).length;
-    if (suggest && empty){
-      response = await appCall(
-        "study_suggest_terms",
-        $("interviewGuide").value.trim(),
-        ""
-      );
-    }
-    SUBJECT.terms = response.ok ? (response.terms || []) : [];
-    SUBJECT.error = response.ok ? "" : (response.error || "");
-  } catch (error){
-    SUBJECT.terms = [];
-    SUBJECT.error = error.message || String(error);
-  } finally {
-    SUBJECT.loading = false;
-    renderSubject();
-  }
-}
-
-/* The tick changes what the program considers personal data, so
-   the findings must be rebuilt — otherwise the list of replacements stays the same. */
-async function setSubjectTerm(term, confirmed){
-  try {
-    const response = await appCall("study_set_term", term, confirmed);
-    if (!response.ok) throw new Error(response.error || tr("error.save"));
-    const item = SUBJECT.terms.find(entry => entry.term === term);
-    if (item) item.confirmed = confirmed;
-    renderSubject();
-    if (ANON.view) await searchPersonalData(true);
-  } catch (error){
-    SUBJECT.error = error.message || String(error);
-    renderSubject();
-  }
-}
-
-async function addSubjectTerm(term){
-  const cleaned = String(term || "").trim();
-  if (!cleaned) return;
-  if (!SUBJECT.terms.some(item => item.term === cleaned)){
-    SUBJECT.terms.push({term:cleaned, source:"вручную", confirmed:true});
-  }
-  $("subjectBlock").hidden = false;
-  await setSubjectTerm(cleaned, true);
-}
-
-async function removeSubjectTerm(term){
-  try {
-    await appCall("study_remove_term", term);
-  } catch (error){}
-  SUBJECT.terms = SUBJECT.terms.filter(item => item.term !== term);
-  renderSubject();
-  if (ANON.view) await searchPersonalData(true);
-}
-
 async function openAnonymizer(){
   await EDITS;   // what was being typed is saved first
   if (PROOF.turns.length){
@@ -4164,26 +4014,6 @@ function bindTextImport(buttonId, inputId, textareaId){
 bindTextImport("btnLoadGuide", "guideFile", "interviewGuide");
 bindTextImport("btnLoadNotes", "notesFile", "interviewNotes");
 
-$("subjectList").addEventListener("change", event => {
-  const box = event.target.closest("[data-subject]");
-  if (!box) return;
-  const item = SUBJECT.terms[Number(box.dataset.subject)];
-  if (item) void setSubjectTerm(item.term, !!box.checked);
-});
-$("subjectList").addEventListener("click", event => {
-  const drop = event.target.closest("[data-subject-drop]");
-  if (!drop) return;
-  event.preventDefault();
-  const item = SUBJECT.terms[Number(drop.dataset.subjectDrop)];
-  if (item) void removeSubjectTerm(item.term);
-});
-$("subjectAdd").addEventListener("submit", event => {
-  event.preventDefault();
-  const input = $("subjectInput");
-  void addSubjectTerm(input.value);
-  input.value = "";
-});
-
 /* ---------- interface language switch ----------
 
    Everything drawn by JS is drawn again in the new language. Messages that
@@ -4200,7 +4030,7 @@ function rerenderForLanguage(){
   renderLanguageSwitch();
   const views = [
     renderStudy, renderTranscriber, renderSetup, renderAnon, renderResumePrompt,
-    renderSubject, renderStudyWords, renderPlayerState
+    renderStudyWords, renderPlayerState
   ];
   if (PROOF.turns.length){
     views.push(renderProofStatus, renderProofIssues, renderProofTopics, renderProofSummary,

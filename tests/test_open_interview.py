@@ -324,7 +324,7 @@ class OpenInterviewTests(unittest.TestCase):
             self.assertEqual([found["span"] for found in view["open"]], [(3, 3), (5, 5), (6, 6)])
             self.assertEqual(
                 [(s["spans"], s["entity"], s["category"], s["pseudonym"]) for s in view["suggestions"]],
-                [(((3, 3), (6, 6)), None, "person", "Персона 1"), (((5, 5),), None, "place:city", "Город 1")],
+                [(((3, 3), (6, 6)), None, "person", "Персона 1"), (((5, 5),), None, "place", "Место 1")],
             )
             accepted = interview.accept(0, [(3, 3)], None, "person", "Персона 1")
             interview.anonymization()

@@ -16,7 +16,7 @@ variable.
 private/my-interview/
   case.toml                  what the recording is (written by `new`)
   recording.m4a              the recording
-  guide.txt, notes.txt       optional: the interview guide, the researcher's notes
+  notes.txt                  optional: the researcher's notes
   cache/transcript.json      machine transcript (written by `transcribe`)
   reference.txt              the transcript as a person hears it, personal data marked
   expected/<stage>.json      accepted output of each stage (written by `accept`)
@@ -24,7 +24,7 @@ private/my-interview/
   out/<stage>.json           current output, for looking at a diff (ignored by git)
 ```
 
-Three roles: a person provides `case.toml`, the recording, the guide and
+Three roles: a person provides `case.toml`, the recording and
 `reference.txt`; the machine produces `cache/` and `expected/`, which are
 committed for a public case; `out/` is scratch.
 
@@ -96,6 +96,7 @@ was there.
 make corpus A=run        # what changed since the accepted output, with a diff
 make corpus A=metrics    # the quality numbers, next to the baseline
 make corpus A=flags      # how well the proofreading flags point at the wrong words
+make corpus A=sources    # what each source of the personal-data search adds, and its filter
 make corpus A=accept     # the current output and numbers become the accepted ones
 make test T=tests.test_corpus
 ```
@@ -104,6 +105,12 @@ A changed stage output is not necessarily a regression. It says the output is
 different: read the diff, and accept it if the change is intended. The quality
 numbers are the judge: the test fails when one of them is worse than the
 baseline by more than the margin (`margin` in `case.toml`, 0.01 by default).
+
+`sources` prints Markdown tables and lists to read
+(`tools/corpus_sources.py`). It names cases by number, in the order of
+`list`, so that a report can be kept without the names of private cases; the
+lists still quote the recordings. It keeps what each source returned
+in the case's `out/` folder, so only the first run is slow.
 
 The `flag_quality` stage is a measurement kept as a snapshot. A word of the
 transcript is wrong when the reference has another word in its place, or none

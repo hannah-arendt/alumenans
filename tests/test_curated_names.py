@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 
-from alumenans.detection import curated, models, morphology
+from alumenans.detection import curated, models
 
 
 class DictionaryFileTests(unittest.TestCase):
@@ -122,20 +122,6 @@ class CuratedIndexTests(unittest.TestCase):
         found = self.find("Пишет Екатерина Шульман.")
         self.assertEqual(len(found), 1)
         self.assertEqual(len(found[0][0].split()), 2)
-
-
-class LemmaTests(unittest.TestCase):
-    def test_a_known_word_is_reduced_to_its_first_form(self):
-        self.assertEqual(morphology.lemma_of("Земфиру"), morphology.lemma_of("Земфира"))
-        self.assertEqual(morphology.lemma_of("городе"), "город")
-
-    def test_an_unknown_word_stays_itself(self):
-        # A recognition mishearing isn't in the language dictionary, and there's
-        # no need to invent a base form for it.
-        self.assertEqual(morphology.lemma_of("Морэм"), "морэм")
-
-    def test_case_and_yo_do_not_matter(self):
-        self.assertEqual(morphology.lemma_of("КЁЛЬН"), morphology.lemma_of("кельн"))
 
 
 if __name__ == "__main__":

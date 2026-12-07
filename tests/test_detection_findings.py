@@ -2,10 +2,11 @@
 after the person's decisions; and what the program suggests for it."""
 
 import unittest
+from unittest.mock import patch
 
 from alumenans.detection import models
 from alumenans.detection.findings import Finding, detect, open_findings
-from alumenans.detection.patterns import capital_spans, contact_spans
+from alumenans.detection.patterns import contact_spans
 from alumenans.detection.suggestions import Suggestion, suggestions
 from alumenans.document.interview import (
     PERSONAL_DATA,
@@ -45,13 +46,7 @@ def found_in(transcript):
     ]
 
 
-class RuleTests(unittest.TestCase):
-    """The rules that came from the page, one case each: the text, and what
-    the rule reports in it."""
-
-    def reported(self, spans, text):
-        return {(span["cat"], text[span["start"] : span["stop"]], span["conf"]) for span in spans(text)}
-
+class ContactTests(unittest.TestCase):
     def test_contacts(self):
         for text, fragment in (
             ("пишите на ivan.petrov@mail.ru сегодня", "ivan.petrov@mail.ru"),
@@ -65,48 +60,8 @@ class RuleTests(unittest.TestCase):
             ("паспорт 45 08 123456 выдан", "паспорт 45 08 123456"),
         ):
             with self.subTest(text=text):
-                self.assertIn(("contact", fragment, "strong"), self.reported(contact_spans, text))
+                self.assertIn(fragment, [text[span["start"] : span["stop"]] for span in contact_spans(text)])
         self.assertEqual(contact_spans("в 1998 году нас было 12345 человек"), [])
-
-    def test_the_lead_word_of_a_place_or_an_organization_stays_out(self):
-        for text, category, fragment in (
-            ("живу на улице Ленина, д. 5, кв. 12 давно", "place", "Ленина, д. 5, кв. 12"),
-            ("из города Тверь приехали", "place", "Тверь"),
-            ("г. Тверь, ул. Советская", "place", "Тверь"),
-            ("г. Тверь, ул. Советская", "place", "Советская"),
-            ("в компании «Ромашка и партнёры» работала", "org", "«Ромашка и партнёры»"),
-            ("в фонде Вектор работала", "org", "Вектор"),
-            ("это ООО «Вектор» было", "org", "ООО «Вектор»"),
-        ):
-            with self.subTest(text=text):
-                self.assertIn((category, fragment, "strong"), self.reported(capital_spans, text))
-        # Quotation marks without such a word are speech, not a name.
-        self.assertEqual(capital_spans("она сказала «приходите завтра» и ушла"), [])
-
-    def test_names(self):
-        for text, fragment in (
-            ("это Мария Петровна Соколова была", "Мария Петровна Соколова"),
-            ("это Мария Петровна была", "Мария Петровна"),
-            ("подписал Соколов А. П. вчера", "Соколов А. П."),
-            ("подписал А.П. Соколов вчера", "А.П. Соколов"),
-            ("а Мария Соколова знала", "Мария Соколова"),
-            ("а Соколова Мария знала", "Соколова Мария"),
-            ("а потом Соколову позвали", "Соколову"),
-        ):
-            with self.subTest(text=text):
-                self.assertIn(("person", fragment, "strong"), self.reported(capital_spans, text))
-
-    def test_a_lone_surname_is_doubted_where_the_capital_letter_proves_nothing(self):
-        for text, fragment, sure in (
-            ("а потом Соколов пришёл", "Соколов", "strong"),
-            ("Соколов пришёл", "Соколов", "weak"),  # the start of the turn
-            ("Ушли. Соколов остался", "Соколов", "weak"),  # the start of a sentence
-            ("Ушли. Соколову позвали", "Соколову", "strong"),  # a form common nouns lack
-            ("рядом был Магазин большой", "Магазин", "weak"),  # a common noun
-            ("там Российский флаг", "Российский", "weak"),  # an adjective first of all
-        ):
-            with self.subTest(text=text):
-                self.assertIn(("person", fragment, sure), self.reported(capital_spans, text))
 
 
 class DetectTests(unittest.TestCase):
@@ -116,32 +71,58 @@ class DetectTests(unittest.TestCase):
     def test_findings_are_whole_words_in_the_order_of_the_text(self):
         transcript = transcript_of(
             "Меня зовут Ирина Михайлова, я работаю в компании «Ромашка».",
-            "Пишите на ivan@mail.ru, мне 22 года.",
+            "Пишите на ivan@mail.ru.",
         )
         self.assertEqual(
             found_in(transcript),
             [
                 ("Ирина Михайлова,", "person", "natasha"),
                 ("«Ромашка».", "org", "natasha"),
-                ("ivan@mail.ru,", "contact", "contact"),
-                ("мне 22 года.", "age", "словарь"),
+                ("ivan@mail.ru.", "contact", "contact"),
             ],
         )
-        for finding in detect(transcript):
-            self.assertEqual(finding.score, 1.0)
 
-    def test_of_two_findings_on_one_word_the_surer_then_the_longer_is_kept(self):
-        # The rule for surnames sees "Соколов" alone, at the start of a
-        # sentence, and doubts it; the full name wins although it is one
-        # finding where the rule had another.
-        transcript = transcript_of("Вчера приходила Мария Петровна Соколова.")
-        self.assertEqual([wording for wording, _, _ in found_in(transcript)], ["Мария Петровна Соколова."])
+    def found_by(self, text, *sources):
+        """What `detect` keeps of what these sources return: each source is
+        a list of (fragment, category), and is named by its place."""
 
-    def test_a_place_says_what_kind_it_is(self):
-        transcript = transcript_of("Мы переехали из Грузии в город Тверь.")
+        def source(rank, found):
+            return lambda turn_text: [
+                {"start": turn_text.index(fragment), "stop": turn_text.index(fragment) + len(fragment),
+                 "cat": category, "by": str(rank)}
+                for fragment, category in found
+            ]
+
+        with patch("alumenans.detection.findings.SOURCES", tuple(source(*item) for item in enumerate(sources))):
+            return found_in(transcript_of(text))
+
+    def test_of_two_findings_on_one_word_the_longer_then_the_earlier_source_is_kept(self):
+        text = "Вчера приходила Мария Петровна Соколова из Твери."
         self.assertEqual(
-            [(wording, category) for wording, category, _ in found_in(transcript)],
-            [("Грузии", "place:country"), ("Тверь.", "place:city")],
+            self.found_by(
+                text,
+                [("Соколова", "person"), ("Твери", "place")],
+                [("Мария Петровна Соколова", "person"), ("Твери", "org")],
+            ),
+            [("Мария Петровна Соколова", "person", "1"), ("Твери.", "place", "0")],
+        )
+
+    def test_a_finding_takes_the_kind_of_place_another_source_saw_in_the_same_words(self):
+        text = "Мы переехали из Грузии в Тверь, в Нижний Новгород."
+        self.assertEqual(
+            self.found_by(
+                text,
+                [("Грузии", "place"), ("Тверь", "org"), ("Нижний Новгород", "place")],
+                [("Грузии", "place:country"), ("Тверь", "place:city"), ("Новгород", "place:city")],
+            ),
+            # Not the kind of another category, and not the kind of a part.
+            [("Грузии", "place:country", "0"), ("Тверь,", "org", "0"), ("Нижний Новгород.", "place", "0")],
+        )
+
+    def test_a_single_word_that_is_not_a_noun_or_an_adjective_is_not_a_name(self):
+        self.assertEqual(
+            self.found_by("Пойдём завтра, Ирина.", [("Пойдём", "person"), ("завтра", "place:city"), ("Ирина", "person")]),
+            [("Ирина.", "person", "0")],
         )
 
     def test_a_wording_found_once_is_found_in_every_turn(self):
@@ -159,20 +140,11 @@ class DetectTests(unittest.TestCase):
             ["Зарема Ахмедова"],
         )
 
-    def test_the_subject_of_the_study_is_not_found(self):
-        from alumenans.detection.subject import set_subject_terms
-
-        self.addCleanup(set_subject_terms, ())
-        transcript = transcript_of("Я работала в фонде Вектор.")
-        self.assertIn("Вектор.", [wording for wording, _, _ in found_in(transcript)])
-        set_subject_terms(["Вектор"])
-        self.assertNotIn("Вектор.", [wording for wording, _, _ in found_in(transcript)])
-
 
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):
         transcript = transcript_of("звонила Ирина Михайлова из Казани")
-        findings = [Finding((2, 3), "person", 1.0, "test"), Finding((5, 5), "place:city", 1.0, "test")]
+        findings = [Finding((2, 3), "person", "test"), Finding((5, 5), "place:city", "test")]
         start = Interview(transcript=transcript)
         self.assertEqual(open_findings(start, findings), findings)
 
@@ -207,13 +179,13 @@ class SuggestionTests(unittest.TestCase):
             "Ирину я знаю, Михайловой звонили из Восхода в Казань.",
         )
         findings = [
-            Finding((2, 3), "person", 1.0, "test"),
-            Finding((6, 6), "org", 1.0, "test"),
-            Finding((7, 9), "age", 1.0, "test"),
-            Finding((10, 10), "person", 1.0, "test"),
-            Finding((13, 13), "person", 1.0, "test"),
-            Finding((16, 16), "org", 1.0, "test"),
-            Finding((18, 18), "place:city", 1.0, "test"),
+            Finding((2, 3), "person", "test"),
+            Finding((6, 6), "org", "test"),
+            Finding((7, 9), "age", "test"),
+            Finding((10, 10), "person", "test"),
+            Finding((13, 13), "person", "test"),
+            Finding((16, 16), "org", "test"),
+            Finding((18, 18), "place:city", "test"),
         ]
         start = Interview(transcript=transcript)
         self.assertEqual(
@@ -237,17 +209,34 @@ class SuggestionTests(unittest.TestCase):
                 (["Восход,", "Восхода"], None, "org", "Организация 1"),
             ],
         )
-        another = Finding((1, 1), "person", 1.0, "test")
+        another = Finding((1, 1), "person", "test")
         self.assertEqual(
             self.suggested(accepted, [another]), [(["Это"], None, "person", "Персона 10")]
+        )
+
+    def test_forms_of_a_name_the_dictionary_does_not_know_are_one_suggestion(self):
+        # The first guess at the base form differs between the two forms;
+        # some guess agrees.
+        transcript = transcript_of("Это писала Медиазона.", "Я читаю Медиазону и Медузу.")
+        findings = [
+            Finding((3, 3), "org", "test"),
+            Finding((6, 6), "org", "test"),
+            Finding((8, 8), "org", "test"),
+        ]
+        self.assertEqual(
+            self.suggested(Interview(transcript=transcript), findings),
+            [
+                (["Медиазона.", "Медиазону"], None, "org", "Организация 1"),
+                (["Медузу."], None, "org", "Организация 2"),
+            ],
         )
 
     def test_a_part_that_fits_two_names_goes_with_the_one_that_appeared_last(self):
         transcript = transcript_of("Наталья Петрова и Наталья Сидорова пришли.", "Наталья опоздала.")
         findings = [
-            Finding((1, 2), "person", 1.0, "test"),
-            Finding((4, 5), "person", 1.0, "test"),
-            Finding((7, 7), "person", 1.0, "test"),
+            Finding((1, 2), "person", "test"),
+            Finding((4, 5), "person", "test"),
+            Finding((7, 7), "person", "test"),
         ]
         start = Interview(transcript=transcript)
         self.assertEqual(
@@ -276,7 +265,7 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(len(edited.mentions), 2)
         self.assertEqual(
             self.suggested(edited, detect(edited.transcript)),
-            [(["Зарема"], 1, "person", "Персона 1"), (["Казань."], 2, "place:city", "Город 1")],
+            [(["Зарема"], 1, "person", "Персона 1"), (["Казань."], 2, "place", "Место 1")],
         )
 
 

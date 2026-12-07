@@ -15,6 +15,7 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
     python tools/corpus.py flags [CASE ...]
+    python tools/corpus.py sources [CASE ...]
 
 Two kinds of check, on purpose:
 
@@ -67,8 +68,7 @@ language = "ru"
 # Number of people speaking.
 speakers = 2
 
-# Optional: the interview guide and the researcher's notes, as text files.
-# guide = "guide.txt"
+# Optional: the researcher's notes, as a text file.
 # notes = "notes.txt"
 """
 
@@ -78,7 +78,7 @@ class CorpusError(Exception):
 
 
 class StageUnavailable(CorpusError):
-    """The stage can't run here (no models, no guide): skip, don't fail."""
+    """The stage can't run here (no models): skip, don't fail."""
 
 
 # ---------------------------------------------------------------------------
@@ -120,10 +120,6 @@ class Case:
         if not path.is_file():
             raise CorpusError(f"{self.name}: {key} file «{value}» is not in the case folder.")
         return path.read_text(encoding="utf-8")
-
-    @property
-    def guide(self) -> str:
-        return self._text("guide")
 
     @property
     def notes(self) -> str:
@@ -268,9 +264,6 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
         "--output", str(case.transcript_path),
         "--speakers", str(case.speakers),
     ]
-    guide = str(case.manifest.get("guide") or "").strip()
-    if guide:
-        command += ["--guide-file", str(case.folder / guide)]
     # The worker's stdout is its progress protocol; it is of no use here. A
     # pipe, not the null device: the worker reconfigures its stdout, and
     # that fails on /dev/null.
@@ -317,13 +310,11 @@ def load_transcript(case: Case) -> dict:
 
 
 def _reset_shared_state(case: Case) -> None:
-    """The analysis code keeps the open study and recording in module
-    globals. A stage must not see what the previous case left there."""
+    """The analysis code keeps the open recording in a module global. A
+    stage must not see what the previous case left there."""
 
     from alumenans.current_audio import AUDIO_STATE
-    from alumenans.detection.subject import set_subject_terms
 
-    set_subject_terms(())
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
 
 
@@ -381,7 +372,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
                 "stop": ranges[last][1],
                 "text": wording(finding.span),
                 "cat": finding.category,
-                "score": finding.score,
                 "by": finding.source,
             }
         )
@@ -408,7 +398,6 @@ def stage_transcript(case: Case, transcript: dict) -> dict:
             "start": turn.get("start"),
             "end": turn.get("end"),
             "text": turn.get("text"),
-            "topic_start": bool(turn.get("topic_start")),
             "words": len(turn.get("words") or []),
         }
         for turn in transcript["turns"]
@@ -986,6 +975,20 @@ def command_flags(arguments) -> int:
     return 0
 
 
+def command_sources(arguments) -> int:
+    """The measurements of `corpus_sources`, as Markdown. Cases are printed
+    by number, in the order of `list`."""
+
+    # This file under its own name, also when it runs as a script.
+    sys.modules.setdefault("corpus", sys.modules[__name__])
+    import corpus_sources
+
+    chosen = select(arguments.cases)
+    numbered = [(number, case) for number, case in enumerate(discover(), start=1) if case in chosen]
+    corpus_sources.report_sources(numbered)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="End-to-end test corpus")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1039,6 +1042,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     flags.add_argument("cases", nargs="*")
     flags.set_defaults(run=command_flags)
+
+    sources = commands.add_parser(
+        "sources", help="what each source of the personal-data search adds, and its filter"
+    )
+    sources.add_argument("cases", nargs="*")
+    sources.set_defaults(run=command_sources)
     return parser
 
 

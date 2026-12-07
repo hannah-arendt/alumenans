@@ -12,11 +12,10 @@ import re
 from dataclasses import dataclass
 
 from alumenans.detection.findings import Finding
-from alumenans.detection.morphology import lemma_of
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, span_words
 from alumenans.entities import group_mentions
-from alumenans.places import KINDS as PLACE_KINDS
+from alumenans.lexicon import base_forms
 
 # What stands in the text in place of a name of each category. Russian,
 # whatever the interface language: it is written into the person's
@@ -28,8 +27,13 @@ LABELS = {
     "age": "[возраст]",
     "birth": "[дата рождения]",
     "other": "[скрыто]",
-    "place": PLACE_KINDS["place"],
-    **{f"place:{kind}": label for kind, label in PLACE_KINDS.items() if kind != "place"},
+    # The search finds a place; the person may say which kind it is.
+    "place": "Место",
+    "place:country": "Страна",
+    "place:region": "Регион",
+    "place:city": "Город",
+    "place:district": "Район",
+    "place:address": "Адрес",
 }
 
 
@@ -70,7 +74,7 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
             }
             for index, (text, entity, finding) in enumerate(named)
         ],
-        lemma=lemma_of,
+        base_forms=base_forms,
     )
 
     taken = _numbers_in_use(interview)
@@ -87,11 +91,7 @@ def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
             entity = interview.entities[entities[-1]]
             result.append(Suggestion(spans, entity.id, entity.category, entity.pseudonym))
             continue
-        # The first finding that says what kind of place it is decides.
-        category = next(
-            (finding.category for finding in findings if ":" in finding.category),
-            findings[0].category,
-        )
+        category = findings[0].category
         result.append(Suggestion(spans, None, category, _next_pseudonym(category, taken)))
     return result
 

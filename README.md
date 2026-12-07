@@ -41,9 +41,7 @@ left in a transcript can put the respondent in danger.
 A chain of small, specialized models finds the speech, transcribes it,
 tells the speakers apart and detects personal data. Between the models sit
 two steps that belong to the researcher: proofreading the transcript and
-deciding what to anonymize. The interview guide, which the researcher
-already has, helps along the way: it tells the interviewer from the
-respondent and supplies the study's own vocabulary.
+deciding what to anonymize.
 
 ## What working with it looks like
 
@@ -328,20 +326,19 @@ the anonymization models (GLiNER, Natasha) load in the app.
   validation, sentence endings and turn boundaries. Most transcription
   tests target it.
 
-### Anonymization: `detection.spans.find_spans`
+### Anonymization: `detection.findings.detect`
 
-`find_spans` merges entity spans from several sources:
+`detect` puts together what four sources find in each turn:
 
-- the curated dictionary `resources/names-and-organizations.txt`, which
-  lists public names that stay unmasked;
-- GLiNER and Natasha NER;
-- vocative detection (`vocative.py`);
-- self-introductions (`introduction.py`);
-- place classification (`places.py`).
+- patterns for contacts and identification numbers;
+- Natasha NER;
+- the shipped list of public names, `resources/names-and-organizations.txt`;
+- GLiNER, which also names the kind of a place (a city, a country).
 
-It then filters out false positives: speech fillers, capitalized verbs and
-the study's own subject terms. Pseudonyms are inflected to match the case
-of the word they replace, using Natasha morphology and pymorphy3.
+It then drops one kind of false positive: a single word that the
+dictionary says is not a noun or an adjective, such as a capitalized verb.
+Pseudonyms are inflected to match the case of the word they replace, using
+Natasha morphology and pymorphy3.
 
 ### Persistence: `storage/`
 
@@ -352,25 +349,14 @@ All of it uses SQLite and the standard library only.
   recording. It holds the transcript as transcription returned it, the
   transcript as it stands now, the interview's guide and notes, the
   anonymized text and the encrypted key archive.
-- **`study_store.py`**: data shared across a series of interviews. That
-  covers the guide, the study documents and the explicit "do not
-  anonymize" list. The app may suggest entries for that list but must
-  never add any silently.
+- **`study_store.py`**: data shared across a series of interviews: the
+  guide, the study documents and the words the researcher asked the app
+  to remember.
 - **`exchange.py`**: the file-based boundary with the shared environment. A
   study file comes in and anonymized exports go out. It never makes network
   calls.
 - **`secret_zip.py`**: a WinZip-compatible AES-256 zip for the
   pseudonymization key, written with the standard library only.
-
-### Interview guide: `guide/`
-
-- `parse.py`: turns the guide document into structured questions and
-  branches. It doesn't trust question numbers, and it keeps the text read
-  aloud apart from prompts meant for the interviewer.
-- `align.py`: matches the transcript against the guide and skips branches
-  that weren't taken.
-- `speakers.py`: uses the guide to tell the interviewer from the
-  respondent.
 
 ## Repository layout
 
@@ -381,13 +367,12 @@ src/alumenans/            the package
   server.py               HTTP Handler: the screen, audio, text analysis
   api.py                  AppApi: what the window can ask of Python
   current_audio.py        the recording that is open now
-  detection/              personal-data search: rules, public names, models, filters
+  detection/              personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   dependencies.py         modules a build must contain
   self_test.py            --self-test checks
   transcription/          worker process, its manager, model-free core logic
   storage/                SQLite project/study stores, exchange, encrypted zip
-  guide/                  interview-guide parsing, alignment, speakers
   resources/              app.html (UI), names dictionary, icons
 tests/                    unittest suite
 tools/                    evaluate.py (metrics), startup_check.py (diagnostics)

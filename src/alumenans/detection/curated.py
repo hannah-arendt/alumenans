@@ -3,8 +3,8 @@
 import re
 from functools import lru_cache
 
-from alumenans.detection.morphology import lemma_of
-from alumenans.detection.patterns import WORD_RE, caseless_spans
+from alumenans.detection.patterns import WORD_RE
+from alumenans.lexicon import base_forms
 from alumenans.paths import RESOURCES
 
 CURATED_PATH = RESOURCES / "names-and-organizations.txt"
@@ -106,17 +106,15 @@ def curated_entries() -> tuple[dict, ...]:
 
 @lru_cache(maxsize=1)
 def curated_index():
-    """The dictionary of names and organisations, reduced to dictionary forms.
+    """The names of the list by what the base form of their first word may
+    be: for each such form, the names as (the possible base forms of each
+    word, the kind), in the order of the list.
 
-    A Russian name in a text is almost never in the nominative case:
-    «поддерживаю Земфиру» ("I support Zemfira", accusative), «подписан на
-    Марем» ("subscribed to Marem"). The dictionary, however, is written in
-    the nominative, and a literal comparison misses such places —
-    «Земфира» was in the dictionary from the very start, yet in the
-    transcript it went unnoticed. So both the dictionary and the text are
-    reduced to the dictionary form, and it is those that are compared."""
+    A name in a text is rarely in the form the list has it in, so the two
+    are compared as the lexicon compares words: they are forms of one word
+    when any of their possible base forms agree."""
 
-    index = {}
+    index: dict[str, list] = {}
     for entry in curated_entries():
         kind = CURATED_KINDS.get(str(entry.get("kind") or ""))
         if kind is None:
@@ -125,8 +123,9 @@ def curated_index():
             words = WORD_RE.findall(str(form or ""))
             if not words or len(words) > CURATED_MAX_WORDS:
                 continue
-            key = tuple(lemma_of(word) for word in words)
-            index.setdefault(key, kind)
+            name = tuple(base_forms(word) for word in words)
+            for form in name[0]:
+                index.setdefault(form, []).append((name, kind))
     return index
 
 
@@ -150,7 +149,7 @@ def curated_spans(text):
     if not index:
         return []
     positions = [(m.group(0), m.start(), m.end()) for m in WORD_RE.finditer(text)]
-    lemmas = [lemma_of(word) for word, _, _ in positions]
+    forms = [base_forms(word) for word, _, _ in positions]
 
     found = []
     taken = set()
@@ -158,7 +157,16 @@ def curated_spans(text):
         for start in range(0, len(positions) - length + 1):
             if any(word_index in taken for word_index in range(start, start + length)):
                 continue
-            kind = index.get(tuple(lemmas[start : start + length]))
+            kind = next(
+                (
+                    kind
+                    for form in sorted(forms[start])
+                    for name, kind in index.get(form, ())
+                    if len(name) == length
+                    and all(one & other for one, other in zip(name, forms[start : start + length]))
+                ),
+                None,
+            )
             if kind is None:
                 continue
             # A name in lower case is most likely not a name: «нужна помощь»
@@ -175,14 +183,8 @@ def curated_spans(text):
                     "start": positions[start][1],
                     "stop": positions[start + length - 1][2],
                     "cat": kind,
-                    "conf": "strong",
                     "by": "словарь",
                 }
             )
             taken.update(range(start, start + length))
     return found
-
-
-def dict_spans(text):
-    """Findings that are more reliably found with a dictionary than with a general NER model."""
-    return caseless_spans(text) + curated_spans(text)

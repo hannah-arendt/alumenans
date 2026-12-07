@@ -404,7 +404,7 @@ def _view(interview: Interview, findings: list[Finding]) -> dict:
             )
         ],
         "open": [
-            {"span": finding.span, "category": finding.category, "score": finding.score}
+            {"span": finding.span, "category": finding.category}
             for finding in still_open
         ],
         "suggestions": [

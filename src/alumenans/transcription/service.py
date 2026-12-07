@@ -115,7 +115,6 @@ class TranscriptionManager:
         self,
         source_path,
         speaker_count: int = 2,
-        guide: str = "",
     ) -> dict:
         # An interrupted interview arrives as several files. For everything
         # else it is one recording: one transcript, one set of speakers,
@@ -158,7 +157,7 @@ class TranscriptionManager:
             }
             self._thread = threading.Thread(
                 target=self._run,
-                args=(generation, sources, requested_speakers, str(guide or "")),
+                args=(generation, sources, requested_speakers),
                 daemon=True,
                 name="transcription-manager",
             )
@@ -259,7 +258,6 @@ class TranscriptionManager:
         generation: int,
         sources: list[Path],
         requested_speakers: int,
-        guide: str,
     ) -> None:
         last_error = None
         result = None
@@ -286,8 +284,8 @@ class TranscriptionManager:
         try:
             with tempfile.TemporaryDirectory(prefix="interview-job-") as folder:
                 work = Path(folder)
-                # The folder holds only the empty cancel marker: the guide
-                # goes over stdin and the transcript comes back over stdout.
+                # The folder holds only the empty cancel marker: the
+                # transcript comes back over stdout.
                 cancel_file = work / "cancel"
                 with self._lock:
                     if generation != self._generation:
@@ -312,13 +310,10 @@ class TranscriptionManager:
                     "--cancel-file",
                     str(cancel_file),
                 ]
-                has_guide = bool(guide.strip())
-                if has_guide:
-                    command.append("--guide-stdin")
                 process = subprocess.Popen(
                     command,
                     cwd=existing_directory(INSTALL_ROOT),
-                    stdin=subprocess.PIPE if has_guide else subprocess.DEVNULL,
+                    stdin=subprocess.DEVNULL,
                     # Separate streams: the transcript travels on stdout as one
                     # long line, and a library's message on stderr must not be
                     # able to land inside it.
@@ -337,17 +332,6 @@ class TranscriptionManager:
                         return
                     self._process = process
 
-                if has_guide:
-                    # In a thread: a long guide could fill the pipe before
-                    # the worker gets to reading it.
-                    def hand_over_guide() -> None:
-                        try:
-                            process.stdin.write(guide)
-                            process.stdin.close()
-                        except OSError:
-                            pass  # the worker is gone; its exit code says why
-
-                    threading.Thread(target=hand_over_guide, daemon=True).start()
                 assert process.stdout is not None and process.stderr is not None
                 # Read all the time, or a chatty library would fill the pipe
                 # and stall the worker.

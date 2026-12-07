@@ -11,7 +11,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
-from alumenans.detection.filters import keep_entity_span
 from alumenans.detection.models import MODEL_STATE
 from alumenans.launch import (
     is_incomplete_build,
@@ -45,7 +44,6 @@ def transcription(*turns):
     return {
         "source_name": "interview.m4a",
         "duration": 10.0 * len(turns),
-        "moderator_speaker": 1,
         "turns": result_turns,
     }
 
@@ -72,8 +70,8 @@ class FakeTranscriber:
     def reset(self):
         return {"ok": True}
 
-    def start(self, path, speaker_count, guide=""):
-        self.started = (path, speaker_count, guide)
+    def start(self, path, speaker_count):
+        self.started = (path, speaker_count)
         return {"ok": True}
 
 
@@ -105,7 +103,9 @@ class AppApiTests(unittest.TestCase):
         response = self.api.start_transcription(4)
 
         self.assertEqual(response, {"ok": True})
-        self.assertEqual(self.transcriber.started, ([self.media], 4, ""))
+        # A recording is always passed as a list of parts: an interrupted
+        # interview consists of several files, but it's one conversation.
+        self.assertEqual(self.transcriber.started, ([self.media], 4))
 
     def texts(self, state):
         return [
@@ -210,7 +210,6 @@ class AppApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(export["notes"], "Notes.")
-        self.assertEqual(export["interview"]["moderator"], 1)
         self.assertNotIn("Анна", Path(exported["path"]).read_text(encoding="utf-8"))
 
     def test_edits_from_the_window_are_saved_as_they_are_made(self):
@@ -313,17 +312,6 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(shown, [True])
         self.assertEqual(ready, [True])
 
-    def test_passes_guide_to_manager(self):
-        response = self.api.start_transcription(2, "1. Расскажите о себе?")
-
-        self.assertEqual(response, {"ok": True})
-        # A recording is always passed as a list of parts: an interrupted
-        # interview consists of several files, but it's one conversation.
-        self.assertEqual(
-            self.transcriber.started,
-            ([self.media], 2, "1. Расскажите о себе?"),
-        )
-
     def test_rejects_invalid_speaker_count(self):
         response = self.api.start_transcription(12)
 
@@ -346,56 +334,6 @@ class AppApiTests(unittest.TestCase):
             destination,
             ["донатят", "краудфандинг"],
         )
-
-
-class EntityFilterTests(unittest.TestCase):
-    @staticmethod
-    def keep(text, category):
-        return keep_entity_span(
-            text,
-            {
-                "start": 0,
-                "stop": len(text),
-                "cat": category,
-                "conf": "strong",
-                "by": "test",
-            },
-        )
-
-    def test_speech_fillers_and_function_words_are_not_people(self):
-        for text in (
-            "Угу",
-            "А-а",
-            "Да Ннормально",
-            "Это",
-            "Э-э-э",
-            "Э-э",
-            "Дда-да-да-да-да",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(self.keep(text, "person"))
-
-    def test_professions_are_never_personal_data(self):
-        self.assertFalse(self.keep("чиновники", "job"))
-        self.assertFalse(self.keep("художница", "job"))
-
-    def test_generic_institutions_and_public_platforms_are_not_organizations(self):
-        for text in (
-            "хоспис",
-            "фонд паллиативной помощи",
-            "Инстаграм",
-            "WhatsApp",
-            "Storis",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(self.keep(text, "org"))
-
-    def test_capitalized_verb_is_not_a_place(self):
-        self.assertFalse(self.keep("Выровняется", "place"))
-
-    def test_real_names_and_places_are_retained(self):
-        self.assertTrue(self.keep("Германия", "place"))
-        self.assertTrue(self.keep("фонд «Подари жизнь»", "org"))
 
 
 class BundledDependencyTests(unittest.TestCase):
