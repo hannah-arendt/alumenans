@@ -15,7 +15,7 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
     python tools/corpus.py flags [CASE ...]
-    python tools/corpus.py sources | groups | joins [CASE ...]
+    python tools/corpus.py sources [CASE ...]
 
 Two kinds of check, on purpose:
 
@@ -372,7 +372,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
                 "stop": ranges[last][1],
                 "text": wording(finding.span),
                 "cat": finding.category,
-                "score": finding.score,
                 "by": finding.source,
             }
         )
@@ -976,7 +975,7 @@ def command_flags(arguments) -> int:
     return 0
 
 
-def command_measure(arguments) -> int:
+def command_sources(arguments) -> int:
     """The measurements of `corpus_sources`, as Markdown. Cases are printed
     by number, in the order of `list`."""
 
@@ -986,7 +985,7 @@ def command_measure(arguments) -> int:
 
     chosen = select(arguments.cases)
     numbered = [(number, case) for number, case in enumerate(discover(), start=1) if case in chosen]
-    getattr(corpus_sources, arguments.report)(numbered)
+    corpus_sources.report_sources(numbered)
     return 0
 
 
@@ -1044,14 +1043,11 @@ def build_parser() -> argparse.ArgumentParser:
     flags.add_argument("cases", nargs="*")
     flags.set_defaults(run=command_flags)
 
-    for name, text in (
-        ("sources", "what each source and filter rule of the personal-data search adds"),
-        ("groups", "what joining names by sound and by containment brings together"),
-        ("joins", "the turns that the longer wait after an unfinished phrase joins"),
-    ):
-        sub = commands.add_parser(name, help=text)
-        sub.add_argument("cases", nargs="*")
-        sub.set_defaults(run=command_measure, report="report_" + name)
+    sources = commands.add_parser(
+        "sources", help="what each source of the personal-data search adds, and its filter"
+    )
+    sources.add_argument("cases", nargs="*")
+    sources.set_defaults(run=command_sources)
     return parser
 
 

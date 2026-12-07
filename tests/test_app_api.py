@@ -11,7 +11,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
-from alumenans.detection.filters import keep_entity_span
 from alumenans.detection.models import MODEL_STATE
 from alumenans.launch import (
     is_incomplete_build,
@@ -335,56 +334,6 @@ class AppApiTests(unittest.TestCase):
             destination,
             ["донатят", "краудфандинг"],
         )
-
-
-class EntityFilterTests(unittest.TestCase):
-    @staticmethod
-    def keep(text, category):
-        return keep_entity_span(
-            text,
-            {
-                "start": 0,
-                "stop": len(text),
-                "cat": category,
-                "conf": "strong",
-                "by": "test",
-            },
-        )
-
-    def test_speech_fillers_and_function_words_are_not_people(self):
-        for text in (
-            "Угу",
-            "А-а",
-            "Да Ннормально",
-            "Это",
-            "Э-э-э",
-            "Э-э",
-            "Дда-да-да-да-да",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(self.keep(text, "person"))
-
-    def test_professions_are_never_personal_data(self):
-        self.assertFalse(self.keep("чиновники", "job"))
-        self.assertFalse(self.keep("художница", "job"))
-
-    def test_generic_institutions_and_public_platforms_are_not_organizations(self):
-        for text in (
-            "хоспис",
-            "фонд паллиативной помощи",
-            "Инстаграм",
-            "WhatsApp",
-            "Storis",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(self.keep(text, "org"))
-
-    def test_capitalized_verb_is_not_a_place(self):
-        self.assertFalse(self.keep("Выровняется", "place"))
-
-    def test_real_names_and_places_are_retained(self):
-        self.assertTrue(self.keep("Германия", "place"))
-        self.assertTrue(self.keep("фонд «Подари жизнь»", "org"))
 
 
 class BundledDependencyTests(unittest.TestCase):

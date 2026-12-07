@@ -96,9 +96,7 @@ was there.
 make corpus A=run        # what changed since the accepted output, with a diff
 make corpus A=metrics    # the quality numbers, next to the baseline
 make corpus A=flags      # how well the proofreading flags point at the wrong words
-make corpus A=sources    # what each source and filter rule of the personal-data search adds
-make corpus A=groups     # what joining names by sound and by containment brings together
-make corpus A=joins      # the turns that the longer wait after an unfinished phrase joins
+make corpus A=sources    # what each source of the personal-data search adds, and its filter
 make corpus A=accept     # the current output and numbers become the accepted ones
 make test T=tests.test_corpus
 ```
@@ -108,10 +106,10 @@ different: read the diff, and accept it if the change is intended. The quality
 numbers are the judge: the test fails when one of them is worse than the
 baseline by more than the margin (`margin` in `case.toml`, 0.01 by default).
 
-`sources`, `groups` and `joins` print Markdown tables and lists to read
-(`tools/corpus_sources.py`). They name cases by number, in the order of
+`sources` prints Markdown tables and lists to read
+(`tools/corpus_sources.py`). It names cases by number, in the order of
 `list`, so that a report can be kept without the names of private cases; the
-lists still quote the recordings. `sources` keeps what each source returned
+lists still quote the recordings. It keeps what each source returned
 in the case's `out/` folder, so only the first run is slow.
 
 The `flag_quality` stage is a measurement kept as a snapshot. A word of the

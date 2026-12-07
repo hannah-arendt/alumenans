@@ -4,7 +4,7 @@ import re
 from functools import lru_cache
 
 from alumenans.detection.morphology import lemma_of
-from alumenans.detection.patterns import WORD_RE, caseless_spans
+from alumenans.detection.patterns import WORD_RE
 from alumenans.paths import RESOURCES
 
 CURATED_PATH = RESOURCES / "names-and-organizations.txt"
@@ -175,14 +175,8 @@ def curated_spans(text):
                     "start": positions[start][1],
                     "stop": positions[start + length - 1][2],
                     "cat": kind,
-                    "conf": "strong",
                     "by": "словарь",
                 }
             )
             taken.update(range(start, start + length))
     return found
-
-
-def dict_spans(text):
-    """Findings that are more reliably found with a dictionary than with a general NER model."""
-    return caseless_spans(text) + curated_spans(text)

@@ -8,32 +8,23 @@ stored. What the person decides about them is in the interview value
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from alumenans.detection.curated import dict_spans
+from alumenans.detection.curated import curated_spans
 from alumenans.detection.filters import keep_entity_span
 from alumenans.detection.models import MODEL_STATE
-from alumenans.detection.patterns import capital_spans, contact_spans
-from alumenans.detection.spans import (
-    false_start_spans,
-    gliner_spans,
-    natasha_spans,
-    vocative_name_spans,
-)
+from alumenans.detection.patterns import contact_spans
+from alumenans.detection.spans import gliner_spans, natasha_spans
 from alumenans.document.interview import PERSONAL_DATA, Interview
 from alumenans.document.transcript import Span, Transcript, Turn, bare, span_words, words_in_range
 
 # The sources that read one turn's text, each returning character ranges.
-# In this order: of two findings that are otherwise equal, the one from the
-# earlier source is kept. The name recognizers see the sentence, which the
-# capital-letter rules do not, so they come first.
+# In this order: of two findings of the same length, the one from the
+# earlier source is kept. GLiNER comes after these, when its model is loaded.
 SOURCES = (
     contact_spans,
     natasha_spans,
-    false_start_spans,
-    dict_spans,
-    vocative_name_spans,
-    capital_spans,
+    curated_spans,
 )
 
 # Shorter wordings give false repeats: a two-letter name turns up as an
@@ -46,10 +37,9 @@ class Finding:
     """These words look like personal data of this category."""
 
     span: Span
-    # "person", "org", "place", "contact", "age", "birth".
+    # "person", "org", "place", "contact", "age", "birth". A place may say
+    # its kind: "place:city".
     category: str
-    # How sure the source is, from 0 to 1.
-    score: float
     source: str
 
 
@@ -85,7 +75,9 @@ _Placed = tuple[int, int, Finding]
 
 def _in_turn(turn: Turn) -> list[_Placed]:
     """What the sources find in one turn, on whole words, overlaps resolved:
-    the surer finding is kept, then the longer, then the earlier source."""
+    the longer finding is kept, then the one from the earlier source. When
+    another source found the same words and named the kind of the same
+    category ("place:city" for "place"), the finding takes the kind."""
 
     text = turn.text
     candidates = []
@@ -95,19 +87,23 @@ def _in_turn(turn: Turn) -> list[_Placed]:
             first, count = words_in_range(turn, span["start"], span["stop"])
             if not count or not keep_entity_span(text, span):
                 continue
-            score = 0.5 if span.get("conf") == "weak" else 1.0
             finding = Finding(
                 (turn.words[first].id, turn.words[first + count - 1].id),
                 span["cat"],
-                score,
                 span["by"],
             )
-            candidates.append((-score, -count, rank, first, finding))
+            candidates.append((-count, rank, first, finding))
     kept: list[_Placed] = []
-    for _, count, _, first, finding in sorted(candidates):
+    for count, _, first, finding in sorted(candidates):
         last = first - count - 1
         if all(last < other_first or first > other_last for other_first, other_last, _ in kept):
             kept.append((first, last, finding))
+            continue
+        for index, (other_first, other_last, other) in enumerate(kept):
+            if (other_first, other_last) == (first, last) and finding.category.startswith(
+                other.category + ":"
+            ):
+                kept[index] = (first, last, replace(other, category=finding.category))
     return kept
 
 
@@ -118,7 +114,7 @@ def _add_repeats(transcript: Transcript, found: list[list[_Placed]]) -> None:
     The recognizers decide sentence by sentence and may see a name in one
     place and miss it in another. Other forms of the name are not looked
     for here: grouping brings those together. A repeat takes its category
-    and score from the first finding with that wording."""
+    from the first finding with that wording."""
 
     samples: dict[tuple[str, ...], Finding] = {}
     for turn, placed in zip(transcript.turns, found):
@@ -143,6 +139,6 @@ def _add_repeats(transcript: Transcript, found: list[list[_Placed]]) -> None:
                     sample = samples[wording]
                     span = (turn.words[first].id, turn.words[last].id)
                     placed.append(
-                        (first, last, Finding(span, sample.category, sample.score, "repeat"))
+                        (first, last, Finding(span, sample.category, "repeat"))
                     )
                     taken.update(range(first, last + 1))

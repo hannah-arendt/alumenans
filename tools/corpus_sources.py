@@ -1,9 +1,9 @@
 """Measurements of the search for personal data on the corpus references:
-what each source and each filter rule adds, what GLiNER does by itself,
-what grouping joins, and which turns the longer pause joins.
+what each source adds, what the filter does, and what GLiNER does by
+itself with other prompts and thresholds.
 
-`tools/corpus.py` has the commands (`sources`, `groups`, `joins`). The
-design is in `docs/local/DETECTION-EXPERIMENT.md`.
+`tools/corpus.py` has the command (`sources`). The design, and what the
+first run led to, is in `docs/local/DETECTION-EXPERIMENT.md`.
 
 Nothing here changes the program. The search is the program's own
 (`findings.detect`): for the length of a run its list of sources and its
@@ -22,38 +22,24 @@ import hashlib
 import json
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import corpus
 
 # What a source returns is kept under this number; raise it when the
 # sources below change, so that old files are not read.
-KEPT_FORMAT = 3
+KEPT_FORMAT = 4
 
 # GLiNER is asked once, at the lowest threshold; the higher ones are cut
 # from what it returned.
 THRESHOLDS = (0.3, 0.4, 0.5, 0.6, 0.7)
-TODAY = ("today", 0.5)
 
-# The label prompts GLiNER is tried with. "today" is read from the program.
+# Label prompts to try GLiNER with, next to the program's own ("today").
 PROMPTS = {
     "one per category": {
         "человек": "person",
         "организация": "org",
         "место": "place",
-        "возраст": "age",
-        "дата рождения": "birth",
-    },
-    "place kinds": {
-        "имя человека": "person",
-        "фамилия": "person",
-        "название организации": "org",
-        "учебное заведение": "org",
-        "страна": "place:country",
-        "регион или область": "place:region",
-        "город или населённый пункт": "place:city",
-        "район города": "place:district",
-        "адрес": "place:address",
         "возраст": "age",
         "дата рождения": "birth",
     },
@@ -63,30 +49,25 @@ CATEGORIES = ("person", "org", "place")
 
 
 def _parts() -> dict:
-    """The sources, finer than the program's list where one of its entries
-    holds things that are decided apart. In the program's order."""
+    """The sources that need no model loaded on demand, in the program's order."""
 
     from alumenans.detection.curated import curated_spans
-    from alumenans.detection.patterns import capital_spans, caseless_spans, contact_spans
-    from alumenans.detection.spans import false_start_spans, natasha_spans, vocative_name_spans
+    from alumenans.detection.patterns import contact_spans
+    from alumenans.detection.spans import natasha_spans
 
-    def of_category(*categories):
-        return lambda text: [span for span in caseless_spans(text) if span["cat"] in categories]
-
-    return {
-        "contact": contact_spans,
-        "natasha": natasha_spans,
-        "false-start": false_start_spans,
-        "names": of_category("person"),
-        "ages": of_category("age", "birth"),
-        "public list": curated_spans,
-        "vocative": vocative_name_spans,
-        "rule": capital_spans,
-    }
+    return {"contact": contact_spans, "natasha": natasha_spans, "public list": curated_spans}
 
 
-PART_NAMES = ("contact", "natasha", "false-start", "names", "ages", "public list", "vocative", "rule")
+PART_NAMES = ("contact", "natasha", "public list")
 ALL = PART_NAMES + ("gliner",)
+
+
+def _today() -> tuple[str, float]:
+    """The program's prompts and threshold for GLiNER."""
+
+    from alumenans.detection.spans import GLINER_THRESHOLD
+
+    return ("today", GLINER_THRESHOLD)
 
 
 def _prompts() -> dict:
@@ -180,20 +161,19 @@ def read_case(number: int, case: corpus.Case) -> Read:
 @dataclass(frozen=True)
 class Setup:
     parts: tuple[str, ...] = ALL
-    # None: every rule of the program's filter. (): no filter.
-    rules: tuple | None = None
-    gliner: tuple[str, float] = TODAY
-    # As in the program today: a GLiNER finding loses every overlap.
-    gliner_weak: bool = True
+    # Whether the program's filter is on.
+    filtered: bool = True
+    # GLiNER's prompts and threshold; None for the program's.
+    gliner: tuple[str, float] | None = None
 
     def without(self, *parts: str) -> "Setup":
-        return Setup(tuple(p for p in self.parts if p not in parts), self.rules, self.gliner, self.gliner_weak)
+        return replace(self, parts=tuple(p for p in self.parts if p not in parts))
 
     def only(self, *parts: str) -> "Setup":
-        return Setup(parts, self.rules, self.gliner, self.gliner_weak)
+        return replace(self, parts=parts)
 
     def unfiltered(self) -> "Setup":
-        return Setup(self.parts, (), self.gliner, self.gliner_weak)
+        return replace(self, filtered=False)
 
 
 _RUNS: dict = {}
@@ -210,32 +190,23 @@ def run(read: Read, setup: Setup) -> list[dict]:
 
 
 def _run(read: Read, setup: Setup) -> list[dict]:
-    from alumenans.detection import filters, findings
+    from alumenans.detection import findings
     from alumenans.document.transcript import span_words, word_ranges
 
     def kept(name):
         return lambda text: [dict(span) for span in read.kept[name][text]]
 
     def gliner(text):
-        prompts, threshold = setup.gliner
-        return [
-            dict(span, conf="weak" if setup.gliner_weak else "strong")
-            for span in read.kept["gliner/" + prompts][text]
-            if span["score"] >= threshold
-        ]
-
-    rules = filters.RULES if setup.rules is None else setup.rules
-
-    def keep(text, span):
-        fragment = text[span["start"] : span["stop"]].strip()
-        return bool(fragment) and not any(rule(fragment, span.get("cat")) for rule in rules)
+        prompts, threshold = setup.gliner or _today()
+        return [dict(span) for span in read.kept["gliner/" + prompts][text] if span["score"] >= threshold]
 
     swapped = {
         "SOURCES": tuple(kept(name) for name in PART_NAMES if name in setup.parts),
         "gliner_spans": gliner,
         "MODEL_STATE": {"gliner": "ready" if "gliner" in setup.parts else "off"},
-        "keep_entity_span": keep,
     }
+    if not setup.filtered:
+        swapped["keep_entity_span"] = lambda text, span: True
     with _swapped(findings, swapped):
         found = findings.detect(read.transcript)
 
@@ -453,10 +424,16 @@ def report_sources(cases: list[tuple[int, corpus.Case]]) -> None:
         ]
         print(f"False alarms no other source makes ({len(alarms)}): {_wordings(alarms)}\n")
 
-    _report_capital_rules(reads, today)
-    _report_filter(reads, today)
+    alarms = [finding for read in reads for finding in run(read, today) if not finding["hit"]]
+    print(f"## Every false alarm, the filter on ({len(alarms)})\n")
+    print(_wordings(alarms, 300) + "\n")
+    removed = [alarm for read in reads for alarm in only_false_alarms(read, today.unfiltered(), today)]
+    print(f"## What the filter removes ({len(removed)} false alarms)\n")
+    print(_wordings(removed, 300) + "\n")
+    lost = [(read, mark) for read in reads for mark in only_marks(read, today.unfiltered(), today)]
+    print(f"The marks the search loses to the filter ({len(lost)}):\n")
+    _lost(lost)
     _report_gliner(reads)
-    _report_combinations(reads)
     _report_place_kinds(reads)
     _report_time(reads)
 
@@ -484,102 +461,14 @@ def _source_table(reads: list[Read], base: Setup, category: str | None) -> None:
     )
 
 
-def _report_capital_rules(reads: list[Read], today: Setup) -> None:
-    """Each capital-letter pattern by itself. Its spans are computed here:
-    patterns are fast and are not kept."""
-
-    from alumenans.detection import patterns
-
-    print("## The capital-letter patterns, one by one, the filter on\n")
-    print(
-        "\"Marks only the patterns find\" are the marks this pattern finds and the search "
-        "without the whole `rule` source does not.\n"
-    )
-    rows = []
-    for index, rule in enumerate(patterns.CAPITAL_RULES, start=1):
-        source = patterns._rule_spans([rule], "rule")
-        numbers, only, alarms = Counter(), [], []
-        for read in reads:
-            texts = [turn.text for turn in read.transcript.turns]
-            lone = Read(-index * 1000 - read.number, read.transcript, read.marks, read.words,
-                        {**read.kept, "rule": {text: source(text) for text in texts}}, {})
-            numbers.update(score([lone], today.only("rule")))
-            rest = marks_found(read, today.without("rule"))
-            only += [
-                mark for mark, here, there in zip(read.marks, marks_found(lone, today.only("rule")), rest)
-                if here and not there
-            ]
-            alarms += [finding for finding in run(lone, today.only("rule")) if not finding["hit"]]
-        rows.append(
-            [index, rule[0], f"`{rule[1].pattern[:60]}`", numbers["findings"], numbers["hits"], len(only),
-             numbers["findings"] - numbers["hits"], _wordings(only, 8), _wordings(alarms, 8)]
-        )
-    _table(
-        ["#", "Category", "Pattern (start)", "Findings", "Hits", "Marks only the patterns find", "False alarms",
-         "Those marks", "Some false alarms"],
-        rows,
-    )
-
-
-def _report_filter(reads: list[Read], today: Setup) -> None:
-    from alumenans.detection import filters
-
-    print("## Each filter rule\n")
-    print(
-        "\"Thrown away\" counts what the sources returned, before overlaps are resolved. "
-        "The last four columns compare the whole search with the rule and without it.\n"
-    )
-    rows, notes = [], []
-    for rule in filters.RULES:
-        thrown, on_marks = 0, 0
-        for read in reads:
-            seen = set()
-            for name in ALL:
-                kept = read.kept["gliner/today" if name == "gliner" else name]
-                for place, turn in enumerate(read.transcript.turns):
-                    for span in kept[turn.text]:
-                        if name == "gliner" and span["score"] < TODAY[1]:
-                            continue
-                        fragment = turn.text[span["start"] : span["stop"]].strip()
-                        key = (place, span["start"], span["stop"], _base(span["cat"]))
-                        if key in seen or not fragment or not rule(fragment, span["cat"]):
-                            continue
-                        seen.add(key)
-                        thrown += 1
-                        on_marks += any(_overlap(dict(span, turn=place), mark) for mark in read.marks)
-        without = Setup(rules=tuple(other for other in filters.RULES if other is not rule))
-        lost = [(read, mark) for read in reads for mark in only_marks(read, without, today)]
-        removed = [alarm for read in reads for alarm in only_false_alarms(read, without, today)]
-        name = rule.__name__.strip("_").replace("_", " ")
-        rows.append(
-            [name, thrown, on_marks, len(lost), len(removed), _recall(score(reads, without)),
-             _precision(score(reads, without))]
-        )
-        notes.append((name, lost, removed))
-    _table(
-        ["Rule", "Thrown away", "Of those, on a mark", "Marks the search loses to it", "False alarms it removes",
-         "Recall without the rule", "Precision without the rule"],
-        rows,
-    )
-    row = score(reads, today)
-    none = score(reads, today.unfiltered())
-    print(f"With every rule: recall {_recall(row)}, precision {_precision(row)}.")
-    print(f"With no rule: recall {_recall(none)}, precision {_precision(none)}.\n")
-    for name, lost, removed in notes:
-        print(f"**{name}**\n")
-        for read, mark in lost:
-            print(f"- loses, case {read.number}, {mark['cat']}: {_context(read, mark)}")
-        print(f"\nRemoves ({len(removed)}): {_wordings(removed)}\n")
-
-
 def _report_gliner(reads: list[Read]) -> None:
     print("## GLiNER by itself\n")
     print("Every other source off. The program's filter on, then off.\n")
-    for title, rules in (("filter on", None), ("filter off", ())):
+    for title, filtered in (("filter on", True), ("filter off", False)):
         rows = []
         for prompts in _prompts():
             for threshold in THRESHOLDS:
-                setup = Setup(("gliner",), rules, (prompts, threshold), False)
+                setup = Setup(("gliner",), filtered, (prompts, threshold))
                 numbers = score(reads, setup)
                 rows.append(
                     [
@@ -604,74 +493,6 @@ def _report_gliner(reads: list[Read]) -> None:
     print()
 
 
-# The setups worth a row: a name, the sources, GLiNER's prompts and
-# threshold, and whether a GLiNER finding loses overlaps as it does today.
-_LEAN = ("one per category", 0.4)
-COMBINATIONS = (
-    ("Everything (today)", ALL, TODAY, True),
-    ("Everything, GLiNER not weak", ALL, TODAY, False),
-    ("Everything but GLiNER", PART_NAMES, TODAY, True),
-    ("Everything but Natasha and false-start", tuple(p for p in ALL if p not in ("natasha", "false-start")), TODAY, True),
-    ("Natasha, contacts", ("natasha", "contact"), TODAY, False),
-    ("GLiNER, contacts", ("gliner", "contact"), TODAY, False),
-    ("GLiNER, contacts, public list", ("gliner", "contact", "public list"), TODAY, False),
-    ("GLiNER, Natasha, contacts", ("gliner", "natasha", "contact"), TODAY, False),
-    ("GLiNER, Natasha, contacts, public list", ("gliner", "natasha", "contact", "public list"), TODAY, False),
-    ("GLiNER*, contacts", ("gliner", "contact"), _LEAN, False),
-    ("GLiNER*, contacts, public list", ("gliner", "contact", "public list"), _LEAN, False),
-    ("GLiNER*, contacts, public list, ages", ("gliner", "contact", "public list", "ages"), _LEAN, False),
-    ("GLiNER*, Natasha, contacts", ("gliner", "natasha", "contact"), _LEAN, False),
-    ("GLiNER*, Natasha, contacts, public list", ("gliner", "natasha", "contact", "public list"), _LEAN, False),
-    ("Everything, with GLiNER*", ALL, _LEAN, False),
-)
-
-
-def _report_combinations(reads: list[Read]) -> None:
-    print("## Combinations\n")
-    print(
-        f"GLiNER is today's prompts at {TODAY[1]}; GLiNER* is the \"{_LEAN[0]}\" prompts at {_LEAN[1]}. "
-        "\"Lost\" and \"gained\" compare with everything (today), the filter on.\n"
-    )
-    today = Setup()
-    notes = []
-    for title, rules in (("filter on", None), ("filter off", ())):
-        rows = []
-        for name, parts, gliner, weak in COMBINATIONS:
-            setup = Setup(parts, rules, gliner, weak)
-            numbers = score(reads, setup)
-            lost = [(read, mark) for read in reads for mark in only_marks(read, today, setup)]
-            gained = sum(len(only_marks(read, setup, today)) for read in reads)
-            rows.append(
-                [name, numbers["findings"], _recall(numbers), _precision(numbers), numbers["false_alarms"],
-                 *(_recall(score(reads, setup, category)) for category in CATEGORIES), len(lost), gained]
-            )
-            if rules is None:
-                notes.append((name, lost))
-        print(f"**{title}**\n")
-        _table(
-            ["Setup", "Findings", "Recall", "Precision", "False alarms",
-             *(f"Recall, {category}" for category in CATEGORIES), "Marks lost", "Marks gained"],
-            rows,
-        )
-    print("**Case by case, filter on: marks found of marks / false alarms**\n")
-    _table(
-        ["Setup", *(f"Case {read.number}" for read in reads)],
-        [
-            [
-                name,
-                *(
-                    "{marks_found} of {marks} / {false_alarms}".format(**score([read], Setup(parts, None, gliner, weak)))
-                    for read in reads
-                ),
-            ]
-            for name, parts, gliner, weak in COMBINATIONS
-        ],
-    )
-    for name, lost in notes[1:]:
-        print(f"**{name}: the marks it loses ({len(lost)})**\n")
-        _lost(lost)
-
-
 def _lost(lost: list[tuple[Read, dict]], most: int = 40) -> None:
     """The marks, each in its sentence; a long list as wordings only."""
 
@@ -689,10 +510,10 @@ def _report_place_kinds(reads: list[Read]) -> None:
 
     print("## Kinds of place from GLiNER\n")
     print(
-        f"The \"place kinds\" prompts at {TODAY[1]}, GLiNER alone, no filter. For each wording of a place "
-        "mark, the labels GLiNER gave the findings that overlap it.\n"
+        "GLiNER alone as the program asks it, no filter. For each wording of a place mark, the labels "
+        "GLiNER gave the findings that overlap it.\n"
     )
-    setup = Setup(("gliner",), (), ("place kinds", TODAY[1]), False)
+    setup = Setup(("gliner",), False)
     given: dict[str, Counter] = {}
     for read in reads:
         found = run(read, setup)
@@ -727,120 +548,3 @@ def _report_time(reads: list[Read]) -> None:
         ],
     )
     print("Each source read each turn once, on this machine; the model's first call includes loading it.\n")
-
-
-# ---------------------------------------------------------------------------
-# `groups`: what joining by sound and by containment bring together
-# ---------------------------------------------------------------------------
-
-
-def report_groups(cases: list[tuple[int, corpus.Case]]) -> None:
-    """Groups the marks of each reference with one way of joining off and
-    on, and lists the groups that only it brings together."""
-
-    from alumenans import entities
-    from alumenans.detection.morphology import lemma_of
-
-    def grouped(mentions, **off):
-        with _swapped(entities, off):
-            return entities.group_mentions(mentions, lemma=lemma_of)
-
-    untouched = lambda found, *rest: found
-
-    for way, name in (("sound", "_merge_by_sound"), ("containment", "_merge_by_containment")):
-        print(f"## Joined by {way} only\n")
-        total = 0
-        for number, case in cases:
-            if not case.reference_path.is_file():
-                continue
-            _, marks = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"))
-            mentions = [
-                {"id": index, "cat": _base(mark["cat"]), "text": mark["text"]}
-                for index, mark in enumerate(mark for found in marks for mark in found)
-            ]
-            apart = {tuple(sorted(group.mentions)): group for group in grouped(mentions, **{name: untouched})}
-            lines = []
-            for group in grouped(mentions):
-                members = set(group.mentions)
-                pieces = [piece for ids, piece in apart.items() if members.issuperset(ids)]
-                if len(pieces) > 1:
-                    lines.append(f"- case {number}, {group.category}: " + "  +  ".join(" / ".join(piece.forms) for piece in pieces))
-            total += len(lines)
-            print("\n".join(lines) + ("\n" if lines else ""), end="")
-        print(f"\n{total} groups.\n")
-
-
-# ---------------------------------------------------------------------------
-# `joins`: the turns the longer pause joins
-# ---------------------------------------------------------------------------
-
-
-def report_joins(cases: list[tuple[int, corpus.Case]]) -> None:
-    """The turns of each cached transcript with and without the longer
-    wait after an unfinished phrase.
-
-    Turns are already joined at pauses up to the usual one before the rule
-    runs, so a longer pause between two words of a cached turn is a place
-    where the rule joined two turns. Cutting there gives the turns without
-    it; nothing is transcribed again."""
-
-    from alumenans.evaluation import evaluate
-    from alumenans.transcription import core
-
-    usual = 1.5
-    rows, lines = [], []
-    for number, case in cases:
-        try:
-            transcript = corpus.load_transcript(case)
-        except corpus.StageUnavailable:
-            continue
-        turns = [turn for turn in transcript["turns"] if turn.get("words")]
-        cut, joins, left = [], 0, 0
-        for turn in turns:
-            piece = [turn["words"][0]]
-            for word in turn["words"][1:]:
-                pause = word["start"] - max(item["end"] for item in piece)
-                if pause > usual:
-                    joins += 1
-                    before = " ".join(item["text"] for item in piece)
-                    reason = "mark" if before.rstrip()[-1:] in ",;:—–-" else "word"
-                    lines.append(
-                        f"- case {number}, {pause:.1f} s, by its last {reason}: "
-                        f"…{before[-60:]} ‖ {' '.join(item['text'] for item in turn['words'][len(piece):])[:60]}…"
-                    )
-                    cut.append(_turn_of(turn, piece))
-                    piece = []
-                piece.append(word)
-            cut.append(_turn_of(turn, piece))
-        for first, second in zip(turns, turns[1:]):
-            pause = second["start"] - first["end"]
-            if first["speaker"] == second["speaker"] and usual < pause <= 6.0:
-                left += 1
-        numbers = [len(turns), len(cut), joins, left]
-        if case.reference_path.is_file():
-            reference, _ = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"))
-            numbers += [
-                evaluate(reference, dict(transcript, turns=which))["speakers"]["speaker_error_rate"]
-                for which in (turns, cut)
-            ]
-        else:
-            numbers += ["n/a", "n/a"]
-        rows.append([number, *numbers])
-    assert core.merge_transcript_turns.__kwdefaults__["maximum_gap"] == usual
-    _table(
-        ["Case", "Turns with the rule", "Turns without it", "Joins the rule makes",
-         "Pauses of 1.5 to 6 s it leaves", "Speaker error rate with", "Speaker error rate without"],
-        rows,
-    )
-    print("## The joins\n")
-    print("\n".join(lines) + "\n")
-
-
-def _turn_of(turn: dict, words: list[dict]) -> dict:
-    return dict(
-        turn,
-        start=words[0]["start"],
-        end=max(word["end"] for word in words),
-        text=" ".join(word["text"] for word in words),
-        words=words,
-    )

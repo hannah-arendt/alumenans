@@ -8,10 +8,9 @@ own, one person turned into five «Персона» ("Person") entries, and the
 transcript became unreadable after anonymisation: it was no longer
 possible to tell that Person 2 and Person 7 are the same individual.
 
-Here mentions are gathered into entities by three signs:
+Here mentions are gathered into entities by two signs:
 
     forms of one word    «Земфире» and «Земфиру» are one Zemfira;
-    sound                A mishearing, not two people;
     containment          Parts of one name.
 
 The last sign is the most useful and the most dangerous. If there are
@@ -29,14 +28,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
-from alumenans.phonetics import phonetic_key, phonetic_similarity
-
 WORD = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
-
-# Sound is applied more strictly here than in proofreading. There, a
-# similar word is a hint to a human, and a mistake costs one extra remark.
-# Here a merge means a shared pseudonym: get it wrong and two different
-# people become one, which is no longer anonymisation but substitution.
 
 # Kinds of findings where a name can be given in part. Ages and dates
 # don't come in parts.
@@ -98,7 +90,6 @@ def group_mentions(
         if text not in entity.forms:
             entity.forms.append(text)
 
-    entities = _merge_by_sound(entities)
     entities = _merge_by_containment(entities, normalise)
     for entity in entities:
         entity.canonical = _pick_canonical(entity.forms, normalise)
@@ -126,46 +117,6 @@ def _merge_into(target: Entity, source_entity: Entity) -> None:
             target.forms.append(form)
     target.merged_from.append(source_entity.key)
     target.merged_from.extend(source_entity.merged_from)
-
-
-def _sounding(text: str) -> tuple[str, ...]:
-    return tuple(phonetic_key(word) for word in _words(text))
-
-
-def _same_name(left: tuple[str, ...], right: tuple[str, ...]) -> bool:
-    """Whether two names sound like one and the same."""
-
-    if left == right:
-        return True
-    if len(left) != len(right) or len(left) < 2:
-        return False
-    differing = [
-        (left_part, right_part) for left_part, right_part in zip(left, right) if left_part != right_part
-    ]
-    if len(differing) != 1:
-        return False
-    left_part, right_part = differing[0]
-    return phonetic_similarity(left_part, right_part) >= 0.78
-
-
-def _merge_by_sound(entities: list[Entity]) -> list[Entity]:
-    """A recognition mishearing, not two people."""
-
-    result: list[Entity] = []
-    for entity in entities:
-        target = None
-        sounds_like = _sounding(entity.canonical)
-        for ready_entity in result:
-            if ready_entity.category != entity.category:
-                continue
-            if sounds_like and _same_name(_sounding(ready_entity.canonical), sounds_like):
-                target = ready_entity
-                break
-        if target is None:
-            result.append(entity)
-        else:
-            _merge_into(target, entity)
-    return result
 
 
 def _merge_by_containment(entities: list[Entity], normalise) -> list[Entity]:

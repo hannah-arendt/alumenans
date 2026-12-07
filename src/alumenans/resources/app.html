@@ -582,7 +582,6 @@ button.primary:hover:not(:disabled){background:#000}
 .ent.done[data-cat=sensitive]{background:var(--sens)}
 .ent.done[data-cat=other]{background:var(--other)}
 
-.ent.weak{background:transparent !important; border-bottom-style:dashed; border-bottom-width:1px}
 .ent.kept{background:transparent !important; border-bottom:1px dotted var(--ink-faint)}
 .ent.active{box-shadow:0 0 0 2px var(--ink)}
 
@@ -1307,7 +1306,6 @@ function anonTurnHtml(turn, marks, active){
     } else {
       const key = spanKey(mark.open.span);
       const classes = ["ent"];
-      if (mark.open.score < 1) classes.push("weak");
       if (active.open.has(key)) classes.push("active");
       html += `<span class="${classes.join(" ")}" data-cat="${baseCategory(mark.category)}"` +
         ` data-open="${key}" tabindex="0">${plain}</span>`;
