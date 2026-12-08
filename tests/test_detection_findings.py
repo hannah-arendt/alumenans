@@ -2,10 +2,9 @@
 after the person's decisions; and what the program suggests for it."""
 
 import unittest
-from unittest.mock import patch
 
 from alumenans.detection import models
-from alumenans.detection.findings import Finding, detect, open_findings
+from alumenans.detection.findings import POLICY, Evidence, detect, open_findings
 from alumenans.detection.patterns import contact_spans
 from alumenans.detection.suggestions import Suggestion, suggestions
 from alumenans.document.interview import (
@@ -37,10 +36,10 @@ def worded(transcript, spans):
 
 
 def found_in(transcript):
-    """Each finding as (its words, category, source)."""
+    """Each finding as (its words, category, the sources it rests on)."""
 
     return [
-        (wording, finding.category, finding.source)
+        (wording, finding.category, "+".join(claim.source for claim in finding.because))
         for finding in detect(transcript)
         for wording in worded(transcript, [finding.span])
     ]
@@ -82,47 +81,82 @@ class DetectTests(unittest.TestCase):
             ],
         )
 
-    def found_by(self, text, *sources):
-        """What `detect` keeps of what these sources return: each source is
-        a list of (fragment, category), and is named by its place."""
+    def found_by(self, text, *readers):
+        """What `detect` keeps of what these readers return: each reader is
+        a list of (fragment, category) or (fragment, category, score), and
+        is named by its place."""
 
-        def source(rank, found):
+        def reader(rank, found):
             return lambda turn_text: [
                 {"start": turn_text.index(fragment), "stop": turn_text.index(fragment) + len(fragment),
-                 "cat": category, "by": str(rank)}
-                for fragment, category in found
+                 "cat": category, "by": str(rank), **({"score": score[0]} if score else {})}
+                for fragment, category, *score in found
             ]
 
-        with patch("alumenans.detection.findings.SOURCES", tuple(source(*item) for item in enumerate(sources))):
-            return found_in(transcript_of(text))
+        transcript = transcript_of(text)
+        return [
+            (wording, finding.category, "+".join(claim.source for claim in finding.because))
+            for finding in detect(transcript, [reader(*item) for item in enumerate(readers)])
+            for wording in worded(transcript, [finding.span])
+        ]
 
-    def test_of_two_findings_on_one_word_the_longer_then_the_earlier_source_is_kept(self):
+    def test_of_two_findings_on_one_word_the_longer_is_kept(self):
         text = "Вчера приходила Мария Петровна Соколова из Твери."
         self.assertEqual(
             self.found_by(
                 text,
                 [("Соколова", "person"), ("Твери", "place")],
-                [("Мария Петровна Соколова", "person"), ("Твери", "org")],
+                # However sure the reader of the shorter one is.
+                [("Мария Петровна Соколова", "person", 0.5)],
             ),
             [("Мария Петровна Соколова", "person", "1"), ("Твери.", "place", "0")],
         )
 
-    def test_a_finding_takes_the_kind_of_place_another_source_saw_in_the_same_words(self):
+    def test_claims_on_the_same_words_are_one_finding_of_the_category_with_most_behind_it(self):
+        text = "Я читаю Вёрстку и Сигнал."
+        found = self.found_by(
+            text,
+            [("Вёрстку", "person"), ("Сигнал", "person")],
+            [("Вёрстку", "org")],
+            [("Вёрстку", "org", 0.9), ("Сигнал", "org", 0.6)],
+        )
+        # Two readers against one; one sure reader against a less sure one.
+        self.assertEqual(found, [("Вёрстку", "org", "1+2"), ("Сигнал.", "person", "0")])
+
+    def test_a_finding_rests_on_its_claims_and_has_the_highest_score_of_them(self):
+        transcript = transcript_of("Мы переехали в Тверь.")
+        reader = lambda by, category, score: lambda text: [
+            {"start": 15, "stop": 20, "cat": category, "by": by, "score": score}
+        ]
+        (finding,) = detect(transcript, [reader("a", "place", 0.5), reader("b", "place:city", 0.7)])
+        self.assertEqual((finding.span, finding.category, finding.source, finding.score), ((4, 4), "place:city", POLICY, 0.7))
+        self.assertEqual(
+            finding.because,
+            (Evidence((4, 4), "place", "a", 0.5), Evidence((4, 4), "place:city", "b", 0.7)),
+        )
+
+    def test_a_finding_takes_the_kind_of_place_another_reader_saw_in_the_same_words(self):
         text = "Мы переехали из Грузии в Тверь, в Нижний Новгород."
         self.assertEqual(
             self.found_by(
                 text,
                 [("Грузии", "place"), ("Тверь", "org"), ("Нижний Новгород", "place")],
-                [("Грузии", "place:country"), ("Тверь", "place:city"), ("Новгород", "place:city")],
+                [("Грузии", "place:country"), ("Тверь", "place:city", 0.8), ("Новгород", "place:city")],
             ),
             # Not the kind of another category, and not the kind of a part.
-            [("Грузии", "place:country", "0"), ("Тверь,", "org", "0"), ("Нижний Новгород.", "place", "0")],
+            [("Грузии", "place:country", "0+1"), ("Тверь,", "org", "0"), ("Нижний Новгород.", "place", "0")],
         )
 
     def test_a_single_word_that_is_not_a_noun_or_an_adjective_is_not_a_name(self):
         self.assertEqual(
-            self.found_by("Пойдём завтра, Ирина.", [("Пойдём", "person"), ("завтра", "place:city"), ("Ирина", "person")]),
-            [("Ирина.", "person", "0")],
+            self.found_by(
+                "Пойдём завтра, Ирина. Идите Лесом.",
+                [("Пойдём", "person"), ("завтра", "place:city"), ("Ирина", "person"),
+                 # Tested: one word, a person or a place. Not tested: an
+                 # organization, and several words.
+                 ("Идите", "org"), ("Идите Лесом", "person")],
+            ),
+            [("Ирина.", "person", "0"), ("Идите Лесом.", "person", "0")],
         )
 
     def test_a_wording_found_once_is_found_in_every_turn(self):
@@ -144,7 +178,7 @@ class DetectTests(unittest.TestCase):
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):
         transcript = transcript_of("звонила Ирина Михайлова из Казани")
-        findings = [Finding((2, 3), "person", "test"), Finding((5, 5), "place:city", "test")]
+        findings = [Evidence((2, 3), "person", "test"), Evidence((5, 5), "place:city", "test")]
         start = Interview(transcript=transcript)
         self.assertEqual(open_findings(start, findings), findings)
 
@@ -179,13 +213,13 @@ class SuggestionTests(unittest.TestCase):
             "Ирину я знаю, Михайловой звонили из Восхода в Казань.",
         )
         findings = [
-            Finding((2, 3), "person", "test"),
-            Finding((6, 6), "org", "test"),
-            Finding((7, 9), "age", "test"),
-            Finding((10, 10), "person", "test"),
-            Finding((13, 13), "person", "test"),
-            Finding((16, 16), "org", "test"),
-            Finding((18, 18), "place:city", "test"),
+            Evidence((2, 3), "person", "test"),
+            Evidence((6, 6), "org", "test"),
+            Evidence((7, 9), "age", "test"),
+            Evidence((10, 10), "person", "test"),
+            Evidence((13, 13), "person", "test"),
+            Evidence((16, 16), "org", "test"),
+            Evidence((18, 18), "place:city", "test"),
         ]
         start = Interview(transcript=transcript)
         self.assertEqual(
@@ -209,7 +243,7 @@ class SuggestionTests(unittest.TestCase):
                 (["Восход,", "Восхода"], None, "org", "Организация 1"),
             ],
         )
-        another = Finding((1, 1), "person", "test")
+        another = Evidence((1, 1), "person", "test")
         self.assertEqual(
             self.suggested(accepted, [another]), [(["Это"], None, "person", "Персона 10")]
         )
@@ -219,9 +253,9 @@ class SuggestionTests(unittest.TestCase):
         # some guess agrees.
         transcript = transcript_of("Это писала Медиазона.", "Я читаю Медиазону и Медузу.")
         findings = [
-            Finding((3, 3), "org", "test"),
-            Finding((6, 6), "org", "test"),
-            Finding((8, 8), "org", "test"),
+            Evidence((3, 3), "org", "test"),
+            Evidence((6, 6), "org", "test"),
+            Evidence((8, 8), "org", "test"),
         ]
         self.assertEqual(
             self.suggested(Interview(transcript=transcript), findings),
@@ -234,9 +268,9 @@ class SuggestionTests(unittest.TestCase):
     def test_a_part_that_fits_two_names_goes_with_the_one_that_appeared_last(self):
         transcript = transcript_of("Наталья Петрова и Наталья Сидорова пришли.", "Наталья опоздала.")
         findings = [
-            Finding((1, 2), "person", "test"),
-            Finding((4, 5), "person", "test"),
-            Finding((7, 7), "person", "test"),
+            Evidence((1, 2), "person", "test"),
+            Evidence((4, 5), "person", "test"),
+            Evidence((7, 7), "person", "test"),
         ]
         start = Interview(transcript=transcript)
         self.assertEqual(

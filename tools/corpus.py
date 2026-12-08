@@ -372,7 +372,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
                 "stop": ranges[last][1],
                 "text": wording(finding.span),
                 "cat": finding.category,
-                "by": finding.source,
+                "by": "+".join(claim.source for claim in finding.because),
             }
         )
     return {

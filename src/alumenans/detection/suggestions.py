@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from alumenans.detection.findings import Finding
+from alumenans.detection.findings import Evidence
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, span_words
 from alumenans.entities import group_mentions
@@ -48,7 +48,7 @@ class Suggestion:
     pseudonym: str | None
 
 
-def suggestions(interview: Interview, open: list[Finding]) -> list[Suggestion]:
+def suggestions(interview: Interview, open: list[Evidence]) -> list[Suggestion]:
     """One suggestion for each group of open findings, in the order in
     which the groups first appear."""
 
