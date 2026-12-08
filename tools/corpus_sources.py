@@ -6,8 +6,8 @@ itself with other prompts and thresholds.
 first run led to, is in `docs/local/DETECTION-EXPERIMENT.md`.
 
 Nothing here changes the program. The search is the program's own
-(`findings.detect`): for the length of a run its list of sources and its
-filter are swapped for the chosen ones. Each source reads each turn once;
+(`findings.claims` and the policy, `findings.findings`), given the chosen
+sources and filter. Each source reads each turn once;
 what it returned is kept in the case's `out/` folder, because the models
 are slow and the tables need many runs.
 
@@ -17,7 +17,6 @@ of private cases stay out of the reports.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import time
@@ -76,29 +75,6 @@ def _prompts() -> dict:
     return {"today": dict(GLINER_LABELS), **PROMPTS}
 
 
-def _gliner(text: str, labels: dict) -> list[dict]:
-    """As `spans.gliner_spans`, with the labels given, the lowest threshold
-    and the model's score kept."""
-
-    from alumenans.detection.models import gliner_model
-
-    model = gliner_model()
-    out = []
-    step = 1200
-    for start in range(0, len(text), step):
-        for found in model.predict_entities(text[start : start + step], list(labels), threshold=THRESHOLDS[0]):
-            out.append(
-                {
-                    "start": start + found["start"],
-                    "stop": start + found["end"],
-                    "cat": labels[found["label"]],
-                    "by": "gliner",
-                    "score": float(found["score"]),
-                }
-            )
-    return out
-
-
 # ---------------------------------------------------------------------------
 # A case: its reference, its marks, and what each source returned
 # ---------------------------------------------------------------------------
@@ -142,8 +118,10 @@ def read_case(number: int, case: corpus.Case) -> Read:
 
     kept, seconds = {}, {}
     sources = dict(_parts())
+    from alumenans.detection.spans import gliner_spans
+
     for name, labels in _prompts().items():
-        sources["gliner/" + name] = lambda turn_text, labels=labels: _gliner(turn_text, labels)
+        sources["gliner/" + name] = lambda turn_text, labels=labels: gliner_spans(turn_text, labels, THRESHOLDS[0])
     for name, source in sources.items():
         began = time.perf_counter()
         kept[name] = {turn_text: source(turn_text) for turn_text in texts}
@@ -194,21 +172,20 @@ def _run(read: Read, setup: Setup) -> list[dict]:
     from alumenans.document.transcript import span_words, word_ranges
 
     def kept(name):
-        return lambda text: [dict(span) for span in read.kept[name][text]]
+        return lambda text: read.kept[name][text]
 
     def gliner(text):
         prompts, threshold = setup.gliner or _today()
-        return [dict(span) for span in read.kept["gliner/" + prompts][text] if span["score"] >= threshold]
+        return [span for span in read.kept["gliner/" + prompts][text] if span["score"] >= threshold]
 
-    swapped = {
-        "SOURCES": tuple(kept(name) for name in PART_NAMES if name in setup.parts),
-        "gliner_spans": gliner,
-        "MODEL_STATE": {"gliner": "ready" if "gliner" in setup.parts else "off"},
-    }
-    if not setup.filtered:
-        swapped["keep_entity_span"] = lambda text, span: True
-    with _swapped(findings, swapped):
-        found = findings.detect(read.transcript)
+    readers = [kept(name) for name in PART_NAMES if name in setup.parts]
+    if "gliner" in setup.parts:
+        readers.append(gliner)
+    claims = findings.claims(read.transcript, readers)
+    if setup.filtered:
+        found = findings.findings(claims, read.transcript)
+    else:
+        found = findings.findings(claims, read.transcript, lambda wording: True)
 
     transcript = read.transcript
     listed = []
@@ -221,24 +198,12 @@ def _run(read: Read, setup: Setup) -> list[dict]:
             "start": ranges[first][0],
             "stop": ranges[last][1],
             "cat": finding.category,
-            "by": finding.source,
+            "by": "+".join(claim.source for claim in finding.because),
             "text": " ".join(word.text for word in span_words(transcript, finding.span)),
         }
         item["hit"] = any(_overlap(item, mark) for mark in read.marks)
         listed.append(item)
     return listed
-
-
-@contextlib.contextmanager
-def _swapped(module, values: dict):
-    before = {name: getattr(module, name) for name in values}
-    for name, value in values.items():
-        setattr(module, name, value)
-    try:
-        yield
-    finally:
-        for name, value in before.items():
-            setattr(module, name, value)
 
 
 def _overlap(first: dict, second: dict) -> bool:

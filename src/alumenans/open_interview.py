@@ -27,7 +27,7 @@ from alumenans.document.editing import (
     SplitTurn,
 )
 from alumenans import rendering
-from alumenans.detection.findings import Finding, detect, open_findings
+from alumenans.detection.findings import Evidence, detect, open_findings
 from alumenans.detection.suggestions import LABELS, next_pseudonym, suggestions
 from alumenans.document.interview import PERSON, PERSONAL_DATA, EntityId, Interview
 from alumenans.document.transcript import (
@@ -78,7 +78,7 @@ class OpenInterview:
         self._undo: list[tuple[Interview, str | None]] = []
         self._redo: list[tuple[Interview, str | None]] = []
         # The last search for personal data, and the transcript it read.
-        self._found: tuple[Transcript, list[Finding]] | None = None
+        self._found: tuple[Transcript, list[Evidence]] | None = None
         # The turn the person is typing in, if typing was the last action.
         self._typing: TurnId | None = None
         self._lock = threading.Lock()
@@ -385,7 +385,7 @@ class OpenInterview:
         }
 
 
-def _view(interview: Interview, findings: list[Finding]) -> dict:
+def _view(interview: Interview, findings: list[Evidence]) -> dict:
     """The decisions about personal data and what is still to decide, for
     the page. Spans are (first word, last word)."""
 

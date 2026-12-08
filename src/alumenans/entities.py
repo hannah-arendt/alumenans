@@ -44,7 +44,7 @@ Reading = tuple[frozenset[str], ...]
 
 
 @dataclass
-class Entity:
+class Group:
     """One person, one organisation or one place."""
 
     category: str
@@ -57,7 +57,7 @@ def group_mentions(
     mentions: Sequence[dict],
     *,
     base_forms: Callable[[str], frozenset[str]] | None = None,
-) -> list[Entity]:
+) -> list[Group]:
     """Gathers mentions into entities.
 
     Input: findings, ``{"id", "cat", "text"}``. Output: entities, in order
@@ -66,7 +66,7 @@ def group_mentions(
 
     forms = base_forms or (lambda word: frozenset({word.lower().replace("ё", "е")}))
 
-    entities: list[Entity] = []
+    entities: list[Group] = []
     for finding in mentions:
         kind = str(finding.get("cat") or "")
         text = str(finding.get("text") or "").strip()
@@ -82,7 +82,7 @@ def group_mentions(
             None,
         )
         if entity is None:
-            entity = Entity(kind)
+            entity = Group(kind)
             entities.append(entity)
         entity.mentions.append(finding.get("id"))
         if reading not in entity.readings:
@@ -97,17 +97,17 @@ def _same(left: Reading, right: Reading) -> bool:
     return len(left) == len(right) and all(one & other for one, other in zip(left, right))
 
 
-def _merge_by_containment(entities: list[Entity]) -> list[Entity]:
+def _merge_by_containment(entities: list[Group]) -> list[Group]:
     """Parts of one name.
 
     A part that fits several whole names (a lone given name when two people
     share it) goes with the one that appeared last. The grouping is a
     suggestion, and the person can take the part out of it."""
 
-    def longest(entity: Entity) -> int:
+    def longest(entity: Group) -> int:
         return max(map(len, entity.readings))
 
-    def base_forms(entity: Entity) -> set[str]:
+    def base_forms(entity: Group) -> set[str]:
         return {form for reading in entity.readings for word in reading for form in word}
 
     whole_names = [entity for entity in entities if longest(entity) > 1]

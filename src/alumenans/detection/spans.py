@@ -29,22 +29,22 @@ GLINER_LABELS = {
 GLINER_THRESHOLD = 0.4
 
 
-def gliner_spans(text):
-    """What GLiNER finds for the labels above."""
+def gliner_spans(text, labels=GLINER_LABELS, threshold=GLINER_THRESHOLD):
+    """What GLiNER finds for the labels, each with the model's score."""
     model = gliner_model()
-    labels = list(GLINER_LABELS)
     out = []
     # Cut into pieces: the model can't digest a long text in one go.
     step = 1200
     for start in range(0, len(text), step):
         piece = text[start:start + step]
-        for found in model.predict_entities(piece, labels, threshold=GLINER_THRESHOLD):
-            cat = GLINER_LABELS.get(found["label"])
+        for found in model.predict_entities(piece, list(labels), threshold=threshold):
+            cat = labels.get(found["label"])
             if not cat:
                 continue
             out.append({"start": start + found["start"],
                         "stop": start + found["end"],
-                        "cat": cat, "by": "gliner"})
+                        "cat": cat, "by": "gliner",
+                        "score": float(found["score"])})
     return out
 
 

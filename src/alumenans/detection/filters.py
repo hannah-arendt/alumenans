@@ -18,25 +18,17 @@ _NON_ENTITY_POS = {
 }
 
 
-def _primary_pos(fragment):
-    words = _ENTITY_WORD.findall(fragment)
+def can_be_a_name(wording):
+    """Whether these words can be the name of a person or a place: not
+    when they are one word that the dictionary reads first as a verb, a
+    particle and so on. Several words always can."""
+
+    words = _ENTITY_WORD.findall(wording)
     if len(words) != 1:
-        return None
+        return True
     try:
         _, pymorphy = morph_tools()
         parsed = pymorphy.parse(words[0])
-        return parsed[0].tag.POS if parsed else None
     except Exception:
-        return None
-
-
-def keep_entity_span(text, span):
-    """Whether what a source found in the text is kept as a finding."""
-
-    fragment = text[span["start"]:span["stop"]].strip()
-    if not fragment:
-        return False
-    return not (
-        span["cat"].split(":")[0] in ("person", "place")
-        and _primary_pos(fragment) in _NON_ENTITY_POS
-    )
+        return True
+    return not parsed or parsed[0].tag.POS not in _NON_ENTITY_POS
