@@ -18,25 +18,6 @@ from alumenans.entities import group_mentions
 from alumenans.languages import Language
 from alumenans.lexicon import base_forms
 
-# What stands in the text in place of a name of each category. Russian,
-# whatever the interface language: it is written into the person's
-# documents. A label in brackets is used as it is; the others get a number.
-LABELS = {
-    "person": "Персона",
-    "org": "Организация",
-    "contact": "[контакт удалён]",
-    "age": "[возраст]",
-    "birth": "[дата рождения]",
-    "other": "[скрыто]",
-    # The search finds a place; the person may say which kind it is.
-    "place": "Место",
-    "place:country": "Страна",
-    "place:region": "Регион",
-    "place:city": "Город",
-    "place:district": "Район",
-    "place:address": "Адрес",
-}
-
 
 @dataclass(frozen=True, slots=True)
 class Suggestion:
@@ -94,21 +75,21 @@ def suggestions(interview: Interview, open: list[Evidence], language: Language) 
             result.append(Suggestion(spans, entity.id, entity.category, entity.pseudonym))
             continue
         category = findings[0].category
-        result.append(Suggestion(spans, None, category, _next_pseudonym(category, taken)))
+        result.append(Suggestion(spans, None, category, _next_pseudonym(category, taken, language)))
     return result
 
 
-def next_pseudonym(interview: Interview, category: str) -> str:
+def next_pseudonym(interview: Interview, category: str, language: Language) -> str:
     """The pseudonym a new entity of this category would be suggested."""
 
-    return _next_pseudonym(category, _numbers_in_use(interview))
+    return _next_pseudonym(category, _numbers_in_use(interview), language)
 
 
-def _next_pseudonym(category: str, taken: dict[str, int]) -> str:
+def _next_pseudonym(category: str, taken: dict[str, int], language: Language) -> str:
     """The category's label with the number after the highest in `taken`,
     which is counted up; a label in brackets as it is."""
 
-    label = LABELS.get(category, LABELS["other"])
+    label = language.default_pseudonyms.get(category) or language.default_pseudonyms["other"]
     if label.startswith("["):
         return label
     taken[label] = taken.get(label, 0) + 1

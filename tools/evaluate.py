@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--reference",
         type=Path,
         required=True,
-        help="reference: [01:23] Спикер 2: текст (timecode, speaker label, text)",
+        help="reference: [01:23] Speaker 2: text (timecode, speaker label, text)",
     )
     parser.add_argument(
         "--result",

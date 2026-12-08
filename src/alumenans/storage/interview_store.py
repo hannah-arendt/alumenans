@@ -410,7 +410,7 @@ def interview_stem(media_path: str | Path) -> str:
         stem = "-".join(piece for piece in pieces if piece)
     else:
         stem = media.stem
-    return _UNSAFE_NAME.sub("_", stem).strip(" .") or "интервью"
+    return _UNSAFE_NAME.sub("_", stem).strip(" .") or "interview"
 
 
 def interview_path_for(media_path: str | Path, folder: str | Path) -> Path:

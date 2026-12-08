@@ -5,27 +5,18 @@ import ast
 import re
 import unittest
 
-from alumenans import languages
+from alumenans import file_names, languages
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 
 # Files outside the packs and the interface catalogs that still hold text
 # of a language in their strings. Each unit of the language-packs work
 # takes files out of this list; the last one deletes it.
 STILL_TO_CLEAN = {
-    "api.py",
-    "detection/suggestions.py",
-    "evaluation.py",
-    "interview_name.py",
-    "rendering.py",
     "self_test.py",
-    "storage/exchange.py",
-    "storage/interview_store.py",
-    "storage/study_store.py",
     "transcription/core.py",
-    "transcription/worker.py",
 }
 # The same for the page's script: the number of its lines that do.
-PAGE_LINES_STILL_TO_CLEAN = 11
+PAGE_LINES_STILL_TO_CLEAN = 2
 
 
 def _foreign(text: str) -> bool:
@@ -64,6 +55,24 @@ class PackTests(unittest.TestCase):
         for code in ("xx", "", "../ru", "ru.x"):
             with self.subTest(code=code), self.assertRaises(languages.UnknownLanguage):
                 languages.get(code)
+
+
+    def test_the_russian_pack_has_every_default_pseudonym(self):
+        russian = languages.get("ru")
+        self.assertEqual(set(russian.default_pseudonyms), set(languages.PSEUDONYM_KEYS))
+        self.assertTrue(all(russian.default_pseudonyms.values()))
+
+
+class FileNameTests(unittest.TestCase):
+    def test_file_names_are_english_whatever_the_language(self):
+        # The two recordings of an interrupted interview give one name.
+        for recording in ("НКО-ИП-07-Татьяна.m4a", "НКО-ИП-07-Татьяна2.m4a"):
+            with self.subTest(recording=recording):
+                self.assertEqual(
+                    file_names.anonymized_text(recording), "НКО-ИП-07-Татьяна-transcript-anonymized.txt"
+                )
+                self.assertEqual(file_names.key(recording), "KEY-НКО-ИП-07-Татьяна-keep-separately.txt")
+        self.assertEqual(file_names.anonymized_text(""), "interview-transcript-anonymized.txt")
 
 
 class QuarantineTests(unittest.TestCase):

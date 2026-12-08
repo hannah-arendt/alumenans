@@ -28,7 +28,7 @@ from alumenans.document.editing import (
 )
 from alumenans import rendering
 from alumenans.detection.findings import Evidence, detect, open_findings
-from alumenans.detection.suggestions import LABELS, next_pseudonym, suggestions
+from alumenans.detection.suggestions import next_pseudonym, suggestions
 from alumenans.document.interview import PERSON, PERSONAL_DATA, EntityId, Interview
 from alumenans.document.transcript import (
     Span,
@@ -37,7 +37,7 @@ from alumenans.document.transcript import (
     TurnId,
     changed_turns,
 )
-from alumenans.languages import Language
+from alumenans.languages import PSEUDONYM_KEYS, Language
 from alumenans.storage.interview_store import InterviewStore
 from alumenans.text import letters
 
@@ -242,7 +242,7 @@ class OpenInterview:
         return self._act(
             revision,
             lambda interview: actions.mark(
-                interview, span, category, next_pseudonym(interview, category)
+                interview, span, category, next_pseudonym(interview, category, self._language)
             ),
             tab=ANONYMIZATION,
         )
@@ -291,7 +291,7 @@ class OpenInterview:
         return self._act(
             revision,
             lambda interview: actions.name_speaker(
-                interview, speaker, name, next_pseudonym(interview, PERSON)
+                interview, speaker, name, next_pseudonym(interview, PERSON, self._language)
             ),
             tab=ANONYMIZATION,
         )
@@ -378,7 +378,7 @@ class OpenInterview:
             "changed": [_for_page(transcript.turn(turn_id)) for turn_id in changed],
             "topics": sorted(interview.topics.items()),
             "labels": sorted(
-                (speaker, rendering.speaker_label(interview, speaker))
+                (speaker, rendering.speaker_label(interview, speaker, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
             "anonymization": self._anonymization_view(),
@@ -433,7 +433,11 @@ def _view(interview: Interview, findings: list[Evidence], language: Language) ->
             for speaker, named in sorted(interview.speakers.items())
         ],
         # What a new entity of each category would be called.
-        "pseudonyms": {category: next_pseudonym(interview, category) for category in LABELS},
+        "pseudonyms": {
+            category: next_pseudonym(interview, category, language)
+            for category in PSEUDONYM_KEYS
+            if category != "speaker"
+        },
     }
 
 

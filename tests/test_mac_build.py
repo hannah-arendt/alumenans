@@ -437,16 +437,8 @@ class PlatformTests(unittest.TestCase):
     """What in the program itself depends on the operating system."""
 
     def test_windows_only_code_switches_itself_off(self):
-        source_text = "".join(
-            (PACKAGE_DIR / name).read_text(encoding="utf-8")
-            for name in ("launch.py", "api.py")
-        )
-        for guard in (
-            'if sys.platform != "win32":',
-            'if os.name == "nt":',
-        ):
-            with self.subTest(guard=guard):
-                self.assertIn(guard, source_text)
+        source_text = (PACKAGE_DIR / "launch.py").read_text(encoding="utf-8")
+        self.assertIn('if sys.platform != "win32":', source_text)
 
     def test_models_move_out_of_a_read_only_bundle(self):
         # A regular user can't write to /Applications, and the models weigh

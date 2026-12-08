@@ -53,10 +53,10 @@ CREATE TABLE IF NOT EXISTS study (
     updated_at REAL NOT NULL
 );
 
--- The study vocabulary: words missing from an ordinary Russian dictionary
--- that people in this field say all the time, such as «задонатить»,
--- «отписка», «краудфандинг». It serves recognition and proofreading, not
--- names: it has nothing to do with anonymization.
+-- The study vocabulary: words missing from an ordinary dictionary that
+-- people in this field say all the time, such as "crowdfunding". It serves
+-- proofreading, not names: it has nothing to do with anonymization. The
+-- source says where a word came from: 'proofreading' or 'study'.
 CREATE TABLE IF NOT EXISTS study_words (
     study_id   TEXT NOT NULL,
     word       TEXT NOT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS study_version (
     imported_at REAL NOT NULL DEFAULT 0
 );
 
--- Study documents: the desk research, «Поле» ("the field"), meeting
+-- Study documents: the desk research, notes on the field, meeting
 -- notes, notes on a single conversation. The guide and the programme are
 -- separate columns of the study itself, since the program needs them all
 -- the time; everything else goes here, as it has no predefined place and
@@ -216,7 +216,7 @@ class StudyStore:
 
     # -- study vocabulary --------------------------------------------------
 
-    def add_word(self, study_id: str, word: str, source: str = "вычитка") -> str:
+    def add_word(self, study_id: str, word: str, source: str = "proofreading") -> str:
         """A field word: «задонатить» ("to donate"), «отписка»
         ("unsubscribing"). Not a name or a title."""
 

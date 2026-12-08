@@ -6,10 +6,9 @@ import os
 import re
 import threading
 import time
-import urllib.parse
 from pathlib import Path
 
-from alumenans import i18n, languages, rendering
+from alumenans import file_names, i18n, languages, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.i18n import t
 from alumenans.document.editing import EditError
@@ -31,6 +30,7 @@ from alumenans.storage.exchange import (
 )
 from alumenans.storage.interview_store import (
     Details,
+    INTERVIEW_SUFFIX,
     InterviewFileError,
     InterviewStore,
     interview_path_for,
@@ -48,104 +48,6 @@ RESEARCHER_FILE = state_file(".researcher")
 
 
 MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
-
-
-def _open_new_words_email_window(path, words):
-    recipient = "nelepelniza@gmail.com"
-    subject = "Новые слова для словаря ALumenans"
-    body = (
-        "Здравствуйте!\n\n"
-        "Прошу добавить эти словоформы в словарь ALumenans:\n\n"
-        + "\n".join(words)
-    )
-
-    if os.name == "nt":
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class MapiRecipDescW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("ulRecipClass", wintypes.ULONG),
-                    ("lpszName", wintypes.LPWSTR),
-                    ("lpszAddress", wintypes.LPWSTR),
-                    ("ulEIDSize", wintypes.ULONG),
-                    ("lpEntryID", wintypes.LPVOID),
-                ]
-
-            class MapiFileDescW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("flFlags", wintypes.ULONG),
-                    ("nPosition", wintypes.ULONG),
-                    ("lpszPathName", wintypes.LPWSTR),
-                    ("lpszFileName", wintypes.LPWSTR),
-                    ("lpFileType", wintypes.LPVOID),
-                ]
-
-            class MapiMessageW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("lpszSubject", wintypes.LPWSTR),
-                    ("lpszNoteText", wintypes.LPWSTR),
-                    ("lpszMessageType", wintypes.LPWSTR),
-                    ("lpszDateReceived", wintypes.LPWSTR),
-                    ("lpszConversationID", wintypes.LPWSTR),
-                    ("flFlags", wintypes.ULONG),
-                    ("lpOriginator", wintypes.LPVOID),
-                    ("nRecipCount", wintypes.ULONG),
-                    ("lpRecips", ctypes.POINTER(MapiRecipDescW)),
-                    ("nFileCount", wintypes.ULONG),
-                    ("lpFiles", ctypes.POINTER(MapiFileDescW)),
-                ]
-
-            recipient_data = MapiRecipDescW(
-                0, 1, recipient, f"SMTP:{recipient}", 0, None
-            )
-            file_data = MapiFileDescW(
-                0, 0, 0xFFFFFFFF, str(path), path.name, None
-            )
-            message = MapiMessageW(
-                0,
-                subject,
-                body,
-                None,
-                None,
-                None,
-                0,
-                None,
-                1,
-                ctypes.pointer(recipient_data),
-                1,
-                ctypes.pointer(file_data),
-            )
-            result = ctypes.windll.mapi32.MAPISendMailW(
-                0,
-                0,
-                ctypes.byref(message),
-                0x00000008 | 0x00000001,
-                0,
-            )
-            if result in {0, 1}:
-                return
-        except Exception:
-            pass
-
-        query = urllib.parse.urlencode(
-            {"subject": subject, "body": body},
-            quote_via=urllib.parse.quote,
-        )
-        os.startfile(f"mailto:{recipient}?{query}")
-
-
-def _schedule_new_words_email(path, words):
-    threading.Thread(
-        target=_open_new_words_email_window,
-        args=(path, words),
-        daemon=True,
-        name="new-words-email",
-    ).start()
 
 
 log = logging.getLogger(__name__)
@@ -859,7 +761,7 @@ class AppApi:
             inbox=data["inbox"],
         )
         for word in data["words"]:
-            store.add_word(self._study_id, word, source="исследование")
+            store.add_word(self._study_id, word, source="study")
         for document in data["documents"]:
             if document["text"]:
                 store.save_document(
@@ -1188,7 +1090,7 @@ class AppApi:
             "_",
             Path(str(suggested_name)).name,
         )
-        safe_name = safe_name.strip(" .") or "расшифровка.txt"
+        safe_name = safe_name.strip(" .") or "transcript.txt"
         if not safe_name.lower().endswith(".txt"):
             safe_name += ".txt"
         return safe_name
@@ -1219,16 +1121,26 @@ class AppApi:
         except Exception as error:
             return _failed(error)
 
-    def save_anonymized_text(self, suggested_name):
+    def _recording(self):
+        """The name of the open interview's recording, or of its file if
+        the recording's name is not known."""
+
+        store = self._interview_store
+        return store.details().recording or store.path.name.removesuffix(INTERVIEW_SUFFIX)
+
+    def save_anonymized_text(self):
         """Saves the anonymized transcript as a text file. Refused while a
         finding is undecided."""
 
         anonymized, refusal = self._anonymized()
         if refusal is not None:
             return refusal
-        return self.save_text(suggested_name, rendering.transcript_text(anonymized, True, self._language))
+        return self.save_text(
+            file_names.anonymized_text(self._recording()),
+            rendering.transcript_text(anonymized, True, self._language),
+        )
 
-    def save_key_archive(self, suggested_name, password):
+    def save_key_archive(self, password):
         """The anonymisation key exists only under a password.
 
         The archive is an ordinary zip: 7-Zip, WinRAR or the program itself
@@ -1247,11 +1159,8 @@ class AppApi:
         content = rendering.key_text(interview)
         entries = len(rendering.key(interview))
 
-        safe_name = re.sub(
-            r'[<>:"/\\|?*\x00-\x1f]', "_", Path(str(suggested_name)).name
-        ).strip(" .") or "КЛЮЧ"
-        inner_name = safe_name if safe_name.lower().endswith(".txt") else safe_name + ".txt"
-        archive_name = re.sub(r"\.txt$", "", inner_name, flags=re.IGNORECASE) + ".zip"
+        inner_name = file_names.key(self._recording())
+        archive_name = inner_name.removesuffix(".txt") + ".zip"
 
         try:
             import webview
@@ -1280,31 +1189,3 @@ class AppApi:
         except Exception as error:
             return _failed(error)
 
-    def open_new_words_email(self, words):
-        if self.selected_media is None:
-            return {
-                "ok": False,
-                "error": t("api.no_audio"),
-            }
-        cleaned = []
-        seen = set()
-        for value in words if isinstance(words, list) else []:
-            word = re.sub(r"\s+", " ", str(value)).strip()
-            key = word.casefold()
-            if not word or key in seen:
-                continue
-            seen.add(key)
-            cleaned.append(word[:160])
-        if not cleaned:
-            return {"ok": False, "error": t("api.no_new_words")}
-
-        destination = Path(self.selected_media).parent / "Новые слова.txt"
-        try:
-            destination.write_text(
-                "\n".join(sorted(cleaned, key=str.casefold)) + "\n",
-                encoding="utf-8",
-            )
-            _schedule_new_words_email(destination, cleaned)
-            return {"ok": True, "path": str(destination)}
-        except Exception as error:
-            return _failed(error)

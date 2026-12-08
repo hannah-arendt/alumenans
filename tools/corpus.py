@@ -632,6 +632,7 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
             found = detect(case, turns)["findings"]
         except StageUnavailable:
             found = []
+    speaker = case.pack.default_pseudonyms["speaker"]
     lines = []
     for index, turn in enumerate(turns):
         # As the transcript holds it: words with single spaces between.
@@ -641,13 +642,13 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
             low, high = finding["start"], finding["stop"]
             category = finding["cat"].split(":")[0]
             text = f"{text[:low]}{{{{{category}:{text[low:high]}}}}}{text[high:]}"
-        lines.append(f"[{_precise_clock(turn.get('start') or 0)}] Спикер {turn.get('speaker') or 1}: {text}")
+        lines.append(f"[{_precise_clock(turn.get('start') or 0)}] {speaker} {turn.get('speaker') or 1}: {text}")
     end = max((float(turn.get("end") or 0) for turn in turns), default=0.0)
     lines.append(f"[{_precise_clock(end + 0.1)}]")
     return "\n".join(lines) + "\n"
 
 
-def marked_reference(interview) -> str:
+def marked_reference(interview, language) -> str:
     """An interview as reference.txt: the text as the person left it, each
     mention marked with its entity's category. Whether the entity is masked
     makes no difference, as it makes none in the reference."""
@@ -667,8 +668,9 @@ def marked_reference(interview) -> str:
         marked[mention.span] = (
             f"{text[:start]}{{{{{category}:{core}}}}}{text[start + len(core):]}"
         )
+    speaker = language.default_pseudonyms["speaker"]
     lines = [
-        f"[{_precise_clock(turn.start)}] Спикер {turn.speaker}: {rendering.turn_text(turn, marked)}"
+        f"[{_precise_clock(turn.start)}] {speaker} {turn.speaker}: {rendering.turn_text(turn, marked)}"
         for turn in transcript.turns
     ]
     end = max((turn.end for turn in transcript.turns), default=0.0)
@@ -705,7 +707,7 @@ def study_reference(case: Case, study: Path, password: str) -> str:
         raise CorpusError(f"{case.name}: {error}") from error
     if interview is None:
         raise CorpusError(f"{case.name}: {path} holds no transcript yet.")
-    return marked_reference(interview)
+    return marked_reference(interview, case.pack)
 
 
 def _precise_clock(seconds: float) -> str:

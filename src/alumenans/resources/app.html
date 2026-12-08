@@ -506,13 +506,6 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-details-body{padding:0 20px 18px}
 .proof-notes textarea{min-height:150px; background:#fff}
 .proof-note-state{min-height:18px; margin-top:6px; color:#8A6913; font-size:11.5px}
-.proof-new-words{
-  flex:none; margin:0; padding:15px 20px; border-top:1px solid var(--rule);
-  background:#F4F0DF;
-}
-.proof-new-words p{margin:0 0 10px; color:var(--ink); font-size:12px; line-height:1.5}
-.proof-new-words-actions{display:flex; gap:7px}
-.proof-new-words-actions button{flex:1; padding:6px 8px; font-size:11.5px}
 .proof-topic-row{
   width:100%; padding:8px 0; border:none; border-top:1px solid var(--rule-soft);
   text-align:left; background:none;
@@ -1034,14 +1027,6 @@ button.key-item:hover, .key-item.active{background:#31352a}
           </div>
         </details>
       </div>
-
-      <section class="proof-new-words" id="proofNewWordsPrompt" hidden>
-        <p data-i18n="words.prompt"></p>
-        <div class="proof-new-words-actions">
-          <button id="btnDismissNewWords" data-i18n="words.not_now"></button>
-          <button class="primary" id="btnSendNewWords" data-i18n="words.send"></button>
-        </div>
-      </section>
 
       <section class="proof-study-words" id="proofStudyWords" hidden>
         <div class="context-label-row"><label data-i18n="words.study_dictionary"></label></div>
@@ -1705,24 +1690,6 @@ async function ensureAnonymizerReady(){
 }
 
 
-function baseName(){
-  return proofFileName(PROOF.sourceName).replace(/\.[^.]+$/, "").trim() || "расшифровка";
-}
-
-/* The name of the final file is built from scratch, not appended to the old one.
-   The old one carries two traces of the workflow that don't belong in the end:
-   the part number («Татьяна1» — there were two recordings but one transcript)
-   and the word «неаномизирована» ("not anonymised") left over from the proofreading file. */
-function anonymisedName(){
-  let fileName = baseName();
-  fileName = fileName.replace(/-?\s*(не)?[аa]номизирован[а-я]*/gi, "");
-  fileName = fileName.replace(/-расшифровка(-вычитана)?/i, "-расшифровка-вычитана");
-  const m = fileName.match(/^(.*?-[^-]*?)(\d{1,2})(-расшифровка.*)$/);
-  if (m) fileName = m[1] + m[3];
-  if (!/-расшифровка/i.test(fileName)) fileName += "-расшифровка-вычитана";
-  return fileName.replace(/-{2,}/g, "-").replace(/-$/, "") + "-анонимизирована";
-}
-
 /* ---------- transcription ---------- */
 
 const TRANSCRIBER = {
@@ -1749,15 +1716,12 @@ const PROOF = {
   revision:0,
   canUndo:false,
   canRedo:false,
-  newWords:new Map(),
   batch:null,
   activeIssueId:"",
   reviewTotal:0,
   reviewedCount:0,
   loading:false,
   dirty:false,
-  newWordsPromptDismissed:false,
-  emailError:"",
   error:""
 };
 const ACTIVE_TRANSCRIPTION = new Set(["running", "cancelling"]);
@@ -2077,24 +2041,16 @@ function resetProofreading(){
   PROOF.revision = 0;
   PROOF.canUndo = false;
   PROOF.canRedo = false;
-  PROOF.newWords.clear();
   PROOF.batch = null;
   PROOF.activeIssueId = "";
   PROOF.reviewTotal = 0;
   PROOF.reviewedCount = 0;
   PROOF.loading = false;
   PROOF.dirty = false;
-  PROOF.newWordsPromptDismissed = false;
-  PROOF.emailError = "";
   PROOF.error = "";
   $("proofTurns").innerHTML = "";
   $("proofIssues").innerHTML = "";
   $("proofTopics").innerHTML = "";
-}
-
-function proofFileName(sourceName){
-  const base = (sourceName || "интервью").replace(/\.[^.]+$/, "").trim() || "интервью";
-  return `${base}-расшифровка-вычитана-неаномизирована.txt`;
 }
 
 /* ---------- project file ---------- */
@@ -2685,7 +2641,6 @@ function saveTurn(editor, leaving){
   if (!turn || text === turn.text || (!text && !leaving)) return EDITS;
   const continues = editor.dataset.saved === "1";
   editor.dataset.saved = "1";
-  PROOF.emailError = "";
   return sendEdit(revision =>
     appCall("interview_retext", revision, turn.id, text, continues));
 }
@@ -2758,7 +2713,6 @@ function syncProofNotes(){
   if (notes === PROOF.notes) return false;
   PROOF.notes = notes;
   PROOF.dirty = true;
-  PROOF.emailError = "";
   saveContext();
   return true;
 }
@@ -2778,8 +2732,6 @@ function renderProofStatus(){
     status.textContent = tr("proof.checking_transcript");
   } else if (PROOF.error){
     status.textContent = PROOF.error;
-  } else if (PROOF.emailError){
-    status.textContent = tr("proof.email_failed", {error: PROOF.emailError});
   } else if (PROOF.dirty){
     status.textContent = tr("proof.notes_changed");
   } else {
@@ -2983,12 +2935,6 @@ function renderProofSummary(){
     PROOF.loading || PROOF.dirty || activeIndex < 0 || activeIndex >= issues.length - 1;
   $("btnRecheckProof").disabled =
     PROOF.loading || !PROOF.turns.length || !PROOF.dirty;
-  $("proofNewWordsPrompt").hidden =
-    PROOF.loading ||
-    PROOF.dirty ||
-    issues.length > 0 ||
-    !PROOF.newWords.size ||
-    PROOF.newWordsPromptDismissed;
   $("proofMeta").textContent = [
     PROOF.sourceName,
     PROOF.duration ? formatClock(PROOF.duration) : "",
@@ -3023,7 +2969,6 @@ async function runProofreading(quiet = false){
   if (!quiet){
     PROOF.loading = true;
     PROOF.error = "";
-    PROOF.emailError = "";
     renderProof();
   }
   try {
@@ -3416,7 +3361,6 @@ async function applyProofBatch(){
     revision => appCall("interview_replace", revision, replacements));
   if (reply.ok){
     PROOF.batch = null;
-    PROOF.emailError = "";
   }
   keepingScroll(renderProof);
 }
@@ -3436,13 +3380,7 @@ function bindTopicTitles(){
 function rememberProofWord(issue){
   const word = String(issue.text || "").trim();
   if (!word) return;
-  const key = word.toLocaleLowerCase("ru");
-  if (!PROOF.newWords.has(key)){
-    PROOF.newWords.set(key, word);
-    PROOF.newWordsPromptDismissed = false;
-  }
-  /* The person has already said they want to remember the word — a second button
-     for that isn't needed. It goes into the study dictionary right away. */
+  /* It goes into the study dictionary right away. */
   void appCall("study_add_word", word)
     .then(reply => { if (reply && reply.ok) STUDY_WORDS.list = reply.words || []; })
     .then(renderStudyWords)
@@ -3972,26 +3910,6 @@ $("proofTopics").addEventListener("click", event => {
   if (!row) return;
   showProofTurn(Number(row.dataset.showTurn));
 });
-$("btnDismissNewWords").onclick = () => {
-  PROOF.newWordsPromptDismissed = true;
-  renderProofSummary();
-};
-$("btnSendNewWords").onclick = async () => {
-  const button = $("btnSendNewWords");
-  button.disabled = true;
-  try {
-    const response = await appCall("open_new_words_email", [...PROOF.newWords.values()]);
-    if (!response.ok) throw new Error(response.error || tr("error.open_email"));
-    PROOF.newWordsPromptDismissed = true;
-    renderProofSummary();
-  } catch (error) {
-    PROOF.emailError = error.message || String(error);
-    renderProof();
-  } finally {
-    button.disabled = false;
-  }
-};
-
 function bindTextImport(buttonId, inputId, textareaId){
   $(buttonId).onclick = () => $(inputId).click();
   $(inputId).onchange = event => {
@@ -4184,7 +4102,7 @@ $("btnUndoAnon").onclick = () => { void undoAnon(); };
 /* The anonymized text is written by the application, from the decisions it
    holds. It refuses while a finding is undecided. */
 $("btnSaveTxt").onclick = async () => {
-  const result = await appCall("save_anonymized_text", anonymisedName() + ".txt");
+  const result = await appCall("save_anonymized_text");
   if (!result.ok && result.error) alert(result.error);
 };
 
@@ -4280,11 +4198,10 @@ function askStudyPassword(mode, errorText){
 $("btnSaveKey").onclick = async () => {
   const password = await askPassword();
   if (!password) return;
-  const name = "КЛЮЧ-" + baseName() + "-хранить-отдельно.txt";
   try {
     /* The application writes the key from the decisions it holds, and only
        as an archive under this password. */
-    const result = await appCall("save_key_archive", name, password);
+    const result = await appCall("save_key_archive", password);
     if (!result.ok) throw new Error(result.error || tr("error.save_key"));
   } catch (error){
     alert(error.message || String(error));

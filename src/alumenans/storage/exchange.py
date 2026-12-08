@@ -35,9 +35,9 @@ __all__ = [
     "build_export",
 ]
 
-STUDY_FILE_NAME = "исследование.json"
+STUDY_FILE_NAME = "study.json"
 # By this ending, the script in the folder recognises the file to be sent.
-EXPORT_SUFFIX = "-для-коллег.json"
+EXPORT_SUFFIX = "-for-colleagues.json"
 
 FORMAT = 1
 
@@ -47,7 +47,7 @@ class ExchangeError(RuntimeError):
 
 
 def export_name(stem: str) -> str:
-    return f"{str(stem or 'интервью').strip()}{EXPORT_SUFFIX}"
+    return f"{str(stem or 'interview').strip()}{EXPORT_SUFFIX}"
 
 
 def read_study_file(path) -> dict:

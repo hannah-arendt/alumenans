@@ -153,9 +153,9 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(rendering.key(named)[0], ("Персона 9", ["Ирина Михайлова"]))
         self.assertEqual(rendering.key(join_entities(named, 5, 1))[0][1][0], "Ирина Михайлова")
         # A speaker left visible stands under the real name.
-        self.assertEqual(rendering.speaker_label(set_pseudonym(named, 5, None), 2), "Ирина Михайлова")
-        self.assertEqual(rendering.speaker_label(named, 2), "Персона 9")
-        self.assertEqual(rendering.speaker_label(named, 1), "Спикер 1")
+        self.assertEqual(rendering.speaker_label(set_pseudonym(named, 5, None), 2, RU), "Ирина Михайлова")
+        self.assertEqual(rendering.speaker_label(named, 2, RU), "Персона 9")
+        self.assertEqual(rendering.speaker_label(named, 1, RU), "Спикер 1")
         # Two entities given one pseudonym are one line of the key.
         same = set_pseudonym(interview, 2, "Персона 1")
         self.assertEqual(len(rendering.key(same)), 2)

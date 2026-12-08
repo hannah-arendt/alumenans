@@ -37,13 +37,6 @@ NUMBER = re.compile(r"^([^\W\d_]{0,2})(\d{1,3})$")
 # interrupted interview.
 PART = re.compile(r"^(.+?)(\d{1,2})$")
 
-# Pieces that turn up at the end of a name and are beside the point.
-TAILS = {
-    "р", "расшифровка", "аудио", "запись", "final", "финал",
-    "копия", "copy", "черновик",
-}
-
-
 @dataclass(frozen=True)
 class InterviewName:
     """What could be read from the file name."""
@@ -53,7 +46,6 @@ class InterviewName:
     number: str = ""
     respondent: str = ""
     part: int = 0
-    tail: tuple[str, ...] = ()
     stem: str = ""
 
     @property
@@ -99,16 +91,10 @@ def parse_interview_name(path: str | Path) -> InterviewName:
     if len(parts) < 3:
         return InterviewName(stem=stem)
 
-    # Trailing marks like «-Р» or «-копия» ("-copy") are dropped, but
-    # remembered.
-    tail: list[str] = []
-    while len(parts) > 3 and parts[-1].casefold() in TAILS:
-        tail.insert(0, parts.pop())
-
     study, interviewer = parts[0], parts[1]
     number_match = NUMBER.match(parts[2])
     if number_match is None:
-        return InterviewName(stem=stem, tail=tuple(tail))
+        return InterviewName(stem=stem)
     number = (number_match.group(1) + number_match.group(2)).strip()
 
     respondent = " ".join(parts[3:]).strip()
@@ -128,7 +114,6 @@ def parse_interview_name(path: str | Path) -> InterviewName:
         number=number,
         respondent=respondent,
         part=part,
-        tail=tuple(tail),
         stem=stem,
     )
 

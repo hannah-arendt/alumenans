@@ -1213,34 +1213,34 @@ def write_result(path: Path, result: TranscriptResult) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Локальная транскрибация интервью")
+    parser = argparse.ArgumentParser(description="Transcribes an interview on this machine")
     parser.add_argument(
         "--models",
         type=Path,
         default=DEFAULT_MODELS,
-        help="папка локальных моделей",
+        help="the folder of the models",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("prepare", help="однократно скачать модели")
-    commands.add_parser("check", help="проверить готовность моделей")
-    run = commands.add_parser("transcribe", help="транскрибировать медиафайл")
-    run.add_argument("source", type=Path, nargs="+", help="один или несколько файлов одной записи")
+    commands.add_parser("prepare", help="download the models, once")
+    commands.add_parser("check", help="check that the models are there")
+    run = commands.add_parser("transcribe", help="transcribe a recording")
+    run.add_argument("source", type=Path, nargs="+", help="the file of the recording, or its several files")
     run.add_argument(
         "--output",
         type=Path,
-        help="записать результат в файл (без него результат уходит в stdout)",
+        help="write the result to this file (without it the result goes to stdout)",
     )
     run.add_argument(
         "--speakers",
         type=int,
         default=2,
         choices=range(MIN_SPEAKERS, MAX_SPEAKERS + 1),
-        help="известное число участников записи",
+        help="how many people speak in the recording",
     )
     run.add_argument(
         "--cancel-file",
         type=Path,
-        help="остановить работу, когда появится этот файл",
+        help="stop when this file appears",
     )
     return parser
 

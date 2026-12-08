@@ -6,8 +6,9 @@ are replaced by that pseudonym, in the grammatical form of the words it
 stands for; without, the text is the person's own.
 
 The text itself follows the language of the recording, not of the
-interface: «Спикер 2». What is said to the researcher around it, such as
-the warning in the key file, is in the interface language.
+interface: a speaker is called what that language calls one. What is said
+to the researcher around it, such as the warning in the key file, is in the
+interface language.
 """
 
 from __future__ import annotations
@@ -75,14 +76,14 @@ def turn_text(turn: Turn, shown: dict[Span, str]) -> str:
     return " ".join(parts)
 
 
-def speaker_label(interview: Interview, speaker: int) -> str:
+def speaker_label(interview: Interview, speaker: int, language: Language) -> str:
     """What stands in front of a speaker's turns: the pseudonym of the
     entity that the speaker's name is, or the name itself if that entity is
     left visible. A speaker nobody named is numbered."""
 
     named = interview.speakers.get(speaker)
     if named is None:
-        return f"Спикер {speaker}"
+        return f"{language.default_pseudonyms['speaker']} {speaker}"
     return interview.entities[named.entity].pseudonym or named.name
 
 
@@ -128,7 +129,7 @@ def transcript_text(interview: Interview, anonymized: bool, language: Language) 
         if turn.speaker == speaker:
             blocks[-1] += " " + text
         else:
-            blocks.append(f"{speaker_label(interview, turn.speaker)}: {text}")
+            blocks.append(f"{speaker_label(interview, turn.speaker, language)}: {text}")
             speaker = turn.speaker
     return "\n\n".join(blocks)
 

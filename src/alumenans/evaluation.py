@@ -36,16 +36,18 @@ from alumenans.lexicon import filler
 from alumenans.text import key
 
 
+# A speaker is written as a word and a number, "Speaker 2", whatever the
+# word: the reference is in the language of the recording.
 REFERENCE_LINE = re.compile(
     r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"(?:Спикер|СПИКЕР|Speaker)\s*(\d{1,2})\s*[:.]\s*(.*)$"
+    r"[^\W\d_]+\s*(\d{1,2})\s*[:.]\s*(.*)$"
 )
 CLOSING_LINE = re.compile(
     r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"(?:конец|КОНЕЦ|end)?\s*$"
+    r"(?:[^\W\d_]+)?\s*$"
 )
 PLAIN_SPEAKER_LINE = re.compile(
-    r"^\s*(?:Спикер|СПИКЕР|Speaker)\s*(\d{1,2})\s*[:.]\s*(.*)$"
+    r"^\s*[^\W\d_]+\s*(\d{1,2})\s*[:.]\s*(.*)$"
 )
 # What is counted: a word or a number, of letters and digits of any script.
 WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
@@ -183,7 +185,7 @@ def parse_timecode(hours: str | None, minutes: str, seconds: str) -> float:
 
 
 def parse_reference(text: str) -> Reference:
-    """Reads a reference of the form ``[01:23] Спикер 2: текст``.
+    """Reads a reference of the form ``[01:23] Speaker 2: text``.
 
     Lines without a timecode are appended to the previous turn: that makes
     annotating by hand easier, without fear of a stray line break. The last
@@ -217,7 +219,7 @@ def parse_reference(text: str) -> Reference:
         if plain:
             raise ValueError(
                 "The reference has a turn without a timecode: "
-                f"«{line[:60]}». Expected format: [01:23] Спикер 2: текст."
+                f"«{line[:60]}». Expected format: [01:23] Speaker 2: text."
             )
         if turns:
             turns[-1] = ReferenceTurn(
@@ -617,7 +619,7 @@ def speaker_error_rate(
 
 
 def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
-    """Reads a reference of the form ``Спикер 2: текст`` without timecodes.
+    """Reads a reference of the form ``Speaker 2: text`` without timecodes.
 
     A paragraph without a label is appended to the previous labelled speaker,
     the same way the program itself does it on output. Such paragraphs are

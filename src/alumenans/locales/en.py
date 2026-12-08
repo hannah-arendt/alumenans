@@ -12,8 +12,6 @@ MESSAGES = {
     'api.folder_open_failed': 'Could not open the folder.',
     'api.interview_not_open': 'No interview is open.',
     'api.key_needs_password': 'The key is not saved without a password.',
-    'api.no_audio': 'The source audio file was not found.',
-    'api.no_new_words': 'The list of new words is empty.',
     'api.no_project': 'The project has not been created yet.',
     'api.no_source_audio': 'No source audio file selected.',
     'api.no_study_folder': 'No study folder selected.',

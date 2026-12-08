@@ -203,7 +203,7 @@ class AppApiTests(unittest.TestCase):
         self.api.interview_create("", "Notes.")
         # The name was found and nothing is decided about it.
         self.assertIn("1", self.api.export_interview()["error"])
-        self.assertIn("1", self.api.save_anonymized_text("anonymized.txt")["error"])
+        self.assertIn("1", self.api.save_anonymized_text()["error"])
 
         view = self.api.interview_anonymization()["anonymization"]
         [suggestion] = view["suggestions"]
@@ -338,23 +338,6 @@ class AppApiTests(unittest.TestCase):
 
         self.assertFalse(response["ok"])
         self.assertIsNone(self.transcriber.started)
-
-    @patch("alumenans.api._schedule_new_words_email")
-    def test_new_words_are_saved_before_email_draft_opens(self, schedule):
-        response = self.api.open_new_words_email(
-            ["донатят", "Донатят", "краудфандинг"]
-        )
-
-        destination = self.media.parent / "Новые слова.txt"
-        self.assertTrue(response["ok"])
-        self.assertEqual(
-            destination.read_text(encoding="utf-8"),
-            "донатят\nкраудфандинг\n",
-        )
-        schedule.assert_called_once_with(
-            destination,
-            ["донатят", "краудфандинг"],
-        )
 
 
 class BundledDependencyTests(unittest.TestCase):

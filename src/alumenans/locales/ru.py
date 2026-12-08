@@ -12,8 +12,6 @@ MESSAGES = {
     'api.folder_open_failed': 'Не удалось открыть папку.',
     'api.interview_not_open': 'Интервью не открыто.',
     'api.key_needs_password': 'Без пароля ключ не сохраняем.',
-    'api.no_audio': 'Не найден исходный аудиофайл.',
-    'api.no_new_words': 'Список новых слов пуст.',
     'api.no_project': 'Проект ещё не создан.',
     'api.no_source_audio': 'Не выбран исходный аудиофайл.',
     'api.no_study_folder': 'Не выбрана папка исследования.',
