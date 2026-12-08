@@ -3,7 +3,7 @@ export, and the key that undoes the anonymization."""
 
 import unittest
 
-from alumenans import i18n, rendering
+from alumenans import i18n, languages, rendering
 from alumenans.document.interview import (
     Interview,
     add_entity,
@@ -14,6 +14,9 @@ from alumenans.document.interview import (
     set_topic,
 )
 from alumenans.document.transcript import from_machine_turns
+
+
+RU = languages.get("ru")
 
 
 def setUpModule():
@@ -52,8 +55,8 @@ class RenderingTests(unittest.TestCase):
         interview = add_entity(interview, [(14, 16)], "age", "[возраст]")
         return add_entity(interview, [(21, 21)], "place:city", None)
 
-    def texts(self, interview):
-        return [turn["text"] for turn in rendering.turns_for_export(interview)]
+    def texts(self, interview, language=RU):
+        return [turn["text"] for turn in rendering.turns_for_export(interview, language)]
 
     def test_a_pseudonym_takes_the_form_of_the_words_it_replaces(self):
         self.assertEqual(
@@ -68,6 +71,17 @@ class RenderingTests(unittest.TestCase):
             ],
         )
 
+    def test_a_language_that_gives_no_forms_writes_the_pseudonym_as_it_is(self):
+        formless = languages.Language("xx", same_letters={})
+        self.assertEqual(
+            self.texts(self.decided(), formless),
+            [
+                "Вчера я звонила Персона 1, а «Организация 2» молчит.",
+                "Персона 1 работает с Организация 2, [возраст].",
+                "Про Персона 1 говорили в Казани.",
+            ],
+        )
+
     def test_the_text_follows_the_decisions_and_the_edits(self):
         interview = self.decided()
         visible = set_pseudonym(interview, 1, None)
@@ -78,7 +92,7 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(self.texts(edited)[2], "Про Персону 1 говорили в Казани, да.")
 
     def test_the_export_holds_each_turn_with_its_place_and_time(self):
-        [first, second, third] = rendering.turns_for_export(self.decided())
+        [first, second, third] = rendering.turns_for_export(self.decided(), RU)
         self.assertEqual(
             {key: value for key, value in second.items() if key != "text"},
             {"id": 2, "ordinal": 1, "speaker": 2, "start": 10.0, "end": 19.0},
@@ -88,17 +102,17 @@ class RenderingTests(unittest.TestCase):
         interview = interview_of("Здравствуйте.", "Добрый день.", "Я Ирина.", "Очень приятно.")
         one_speaker = interview_of("Раз.", "Два.")
         self.assertEqual(
-            rendering.transcript_text(one_speaker, anonymized=False), "Спикер 1: Раз.\n\nСпикер 2: Два."
+            rendering.transcript_text(one_speaker, False, RU), "Спикер 1: Раз.\n\nСпикер 2: Два."
         )
 
         interview = add_entity(interview, [(5, 5)], "person", "Персона 1")
         interview = set_topic(name_speaker(interview, 2, "Анна", "Респондент"), 3, "About her")
         self.assertEqual(
-            rendering.transcript_text(interview, anonymized=True),
+            rendering.transcript_text(interview, True, RU),
             "Спикер 1: Здравствуйте.\n\nРеспондент: Добрый день.\n\n"
             "[00:20]\n\nСпикер 1: Я Персона 1.\n\nРеспондент: Очень приятно.",
         )
-        self.assertIn("Спикер 1: Я Ирина.", rendering.transcript_text(interview, anonymized=False))
+        self.assertIn("Спикер 1: Я Ирина.", rendering.transcript_text(interview, False, RU))
 
     def test_turns_by_one_speaker_in_a_row_are_one_paragraph_unless_a_topic_begins(self):
         transcript = from_machine_turns(
@@ -108,9 +122,9 @@ class RenderingTests(unittest.TestCase):
             ]
         )
         interview = Interview(transcript=transcript)
-        self.assertEqual(rendering.transcript_text(interview, False), "Спикер 1: Раз. Два. Три.")
+        self.assertEqual(rendering.transcript_text(interview, False, RU), "Спикер 1: Раз. Два. Три.")
         self.assertEqual(
-            rendering.transcript_text(set_topic(interview, 3, ""), False),
+            rendering.transcript_text(set_topic(interview, 3, ""), False, RU),
             "Спикер 1: Раз. Два.\n\n[00:20]\n\nСпикер 1: Три.",
         )
 

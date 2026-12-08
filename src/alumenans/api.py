@@ -923,7 +923,7 @@ class AppApi:
                     "duration": details.duration,
                     "anonymized_at": time.time(),
                 },
-                turns=rendering.turns_for_export(anonymized),
+                turns=rendering.turns_for_export(anonymized, self._language),
                 notes=details.notes,
                 coder=self.researcher_name(),
             )
@@ -1226,7 +1226,7 @@ class AppApi:
         anonymized, refusal = self._anonymized()
         if refusal is not None:
             return refusal
-        return self.save_text(suggested_name, rendering.transcript_text(anonymized, anonymized=True))
+        return self.save_text(suggested_name, rendering.transcript_text(anonymized, True, self._language))
 
     def save_key_archive(self, suggested_name, password):
         """The anonymisation key exists only under a password.

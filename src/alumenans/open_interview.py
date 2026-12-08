@@ -392,7 +392,7 @@ def _view(interview: Interview, findings: list[Evidence], language: Language) ->
     the page. Spans are (first word, last word)."""
 
     transcript = interview.transcript
-    shown = rendering.replacements(interview)
+    shown = rendering.replacements(interview, language)
     wordings = rendering.wordings_by_entity(interview)
     mentioned: dict[EntityId, int] = {}
     for mention in interview.mentions:

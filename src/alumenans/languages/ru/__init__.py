@@ -5,7 +5,7 @@ from pathlib import Path
 from alumenans import lexicon
 from alumenans.detection.detectors import CONTACTS, Detector, gliner, names_list
 from alumenans.languages import Dictionary, Language
-from alumenans.languages.ru import detectors, dictionary
+from alumenans.languages.ru import detectors, dictionary, forms
 
 # People and organizations that are publicly known. The list was made by
 # and for one community of researchers; its real place is not the language
@@ -30,4 +30,5 @@ LANGUAGE = Language(
         gliner(detectors.GLINER_PROMPTS, detectors.GLINER_THRESHOLD),
         Detector("part_of_speech", detectors.part_of_speech),
     ),
+    in_form_of=forms.in_form_of,
 )

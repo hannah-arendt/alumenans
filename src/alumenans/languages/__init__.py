@@ -54,6 +54,11 @@ class Language:
     # What finds personal data in a text of the language. Which detectors,
     # and how many, is the pack's own choice.
     detectors: tuple[Detector, ...] = ()
+    # A pseudonym in the form of the words it replaces: (pseudonym, text,
+    # start, stop) gives the pseudonym as it should read in place of those
+    # characters of the text. None for a language whose pseudonyms are
+    # written as they are.
+    in_form_of: Callable[[str, str, int, int], str] | None = None
 
 
 def get(code: str) -> Language:

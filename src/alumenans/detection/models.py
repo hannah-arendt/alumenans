@@ -3,7 +3,7 @@
 import os
 import threading
 
-from alumenans.detection.morphology import morph_tools
+from alumenans.languages.ru.forms import morph_tools
 
 _tagger = None
 
