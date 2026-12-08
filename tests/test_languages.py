@@ -13,7 +13,6 @@ from alumenans.paths import PACKAGE_DIR, RESOURCES
 # takes files out of this list; the last one deletes it.
 STILL_TO_CLEAN = {
     "self_test.py",
-    "transcription/core.py",
 }
 # The same for the page's script: the number of its lines that do.
 PAGE_LINES_STILL_TO_CLEAN = 2

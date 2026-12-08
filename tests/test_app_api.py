@@ -11,13 +11,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
-from alumenans.detection.models import MODEL_STATE
 from alumenans.launch import (
     is_incomplete_build,
     missing_packages,
-    prepare,
     prepare_launch,
-    transcriber_models_ready,
 )
 from alumenans.dependencies import required_modules
 from alumenans.paths import PACKAGE_DIR
@@ -70,7 +67,7 @@ class FakeTranscriber:
     def reset(self):
         return {"ok": True}
 
-    def start(self, path, speaker_count):
+    def start(self, path, language, speaker_count):
         self.started = (path, speaker_count)
         return {"ok": True}
 
@@ -198,7 +195,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_only_a_fully_anonymized_interview_is_exported(self):
         self.addCleanup(self.api._close_interview)
-        MODEL_STATE["gliner"] = "off"
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         self.api.interview_create("", "Notes.")
         # The name was found and nothing is decided about it.
@@ -370,17 +367,7 @@ class BundledDependencyTests(unittest.TestCase):
         self.assertIn("WebKit", required_modules("darwin"))
         self.assertNotIn("WebKit", required_modules("win32"))
 
-    @patch("alumenans.launch.prepare_transcriber_models", return_value=None)
-    @patch("alumenans.launch.subprocess.run")
-    @patch("alumenans.launch.missing_packages", return_value=["gliner"])
-    def test_prepare_never_installs_anything(self, _missing, run, models):
-        answer = prepare(prepare_anonymizer=True)
-        self.assertTrue(is_incomplete_build(answer), answer)
-        self.assertIn("gliner", answer)
-        run.assert_not_called()
-        models.assert_not_called()
-
-    @patch("alumenans.launch.prepare", side_effect=AssertionError("prepare is not needed"))
+    @patch("alumenans.launch.models.prepare", side_effect=AssertionError("no download is needed"))
     @patch("alumenans.launch.missing_packages", return_value=["torch"])
     def test_an_incomplete_build_stops_the_launch_at_once(self, _missing, _prepare):
         answer = prepare_launch()
@@ -393,27 +380,6 @@ class BundledDependencyTests(unittest.TestCase):
         )
         self.assertNotIn('"-m", "pip"', source_text)
         self.assertNotIn("ALUMENANS_PACKAGES", source_text)
-
-    def test_model_check_requires_voxceleb_embedding_not_old_chinese_model(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            for relative in (
-                "asr/v3_e2e_ctc.int8.onnx",
-                "vad/silero_vad.onnx",
-                "embedding/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
-            ):
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
-            with patch("alumenans.launch.TRANSCRIBER_MODELS", root):
-                self.assertFalse(transcriber_models_ready())
-                (
-                    root
-                    / "embedding"
-                    / "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
-                ).touch()
-                self.assertTrue(transcriber_models_ready())
-
 
 # A fast key derivation: the real one takes a noticeable fraction of a second.
 @patch("alumenans.storage.cipher.KDF_ITERATIONS", 10)
@@ -432,6 +398,8 @@ class StudyLockTests(unittest.TestCase):
         )
         remembering.start()
         self.addCleanup(remembering.stop)
+        # Opening a study fetches the models of its language; never here.
+        self.prepare = self.enterContext(patch("alumenans.models.prepare", return_value=None))
 
     def tearDown(self):
         self.api._close_interview()
@@ -457,6 +425,17 @@ class StudyLockTests(unittest.TestCase):
         self.assertTrue(reply["locked"])
         self.assertFalse(self.api.choose_media(str(self.media))["ok"])
         self.assertEqual(list(self.folder.iterdir()), [self.media])
+
+    def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
+        self.api.study_open(str(self.folder))
+        with patch.object(self.api, "_study_interviews", side_effect=AssertionError("read too early")):
+            self.prepare.return_value = "No internet."
+            # Not opened, and locked again: nothing is half-unlocked.
+            self.assertEqual(self.api.study_create("правильный пароль"), {"ok": False, "error": "No internet."})
+        self.assertFalse(self.api.choose_media(str(self.media))["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "ru")
+        self.prepare.return_value = None
+        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))

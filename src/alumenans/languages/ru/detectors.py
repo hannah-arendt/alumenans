@@ -47,6 +47,16 @@ RUSSIAN_CONTACTS = patterns(
     ],
 )
 
+@lru_cache(maxsize=1)
+def natasha_models():
+    """Natasha's sentence splitter and recognizer, loaded on first use.
+    Their files ship inside the package."""
+
+    from natasha import NewsEmbedding, NewsNERTagger, Segmenter
+
+    return Segmenter(), NewsNERTagger(NewsEmbedding())
+
+
 NATASHA_CATEGORIES = {"PER": "person", "ORG": "org", "LOC": "place"}
 
 
@@ -56,9 +66,7 @@ def natasha(text: str) -> list[Found]:
 
     from natasha import Doc
 
-    from alumenans.detection.models import tagger
-
-    segmenter, recognizer = tagger()
+    segmenter, recognizer = natasha_models()
     doc = Doc(text)
     doc.segment(segmenter)
     doc.tag_ner(recognizer)

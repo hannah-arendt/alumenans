@@ -8,9 +8,10 @@ import threading
 import time
 from pathlib import Path
 
-from alumenans import file_names, i18n, languages, rendering
+from alumenans import file_names, i18n, languages, models, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.i18n import t
+from alumenans.detection.detectors import Loading
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
@@ -84,6 +85,10 @@ class AppApi:
         self._study_id = ""
         # The language of the open study's recordings.
         self._language = None
+        # The detectors of the study's language, loaded ahead of the search.
+        self._loading = Loading()
+        # What the download of a language's models last said.
+        self._download_message = ""
         self._study_folder = None
         # The key of the open study, in memory only. None means locked.
         self._study_secret = None
@@ -468,6 +473,8 @@ class AppApi:
         self._study = None
         self._study_id = ""
         self._language = None
+        self._loading = Loading()
+        self._download_message = ""
 
     def _study_interviews(self, found):
         """The list of the series' interviews: first the work, then the recordings.
@@ -606,7 +613,7 @@ class AppApi:
             except Exception as error:
                 return _failed(error)
             self._study_secret = secret
-            return self._study_payload()
+            return self._opened_study()
 
     def study_create(self, password="", language="ru"):
         """Starts a new study in the chosen folder, protected by a new
@@ -631,11 +638,52 @@ class AppApi:
             except Exception as error:
                 self._study_secret = None
                 return _failed(error)
-            reply = self._study_payload()
-            if not reply.get("ok"):
-                self._close_study()
-                self._study_secret = None
-            return reply
+            return self._opened_study()
+
+    def _opened_study(self):
+        """What the window shows of the study that was just unlocked, once
+        the models of its language are there.
+
+        The language is read from the study file, and its models are
+        downloaded here if they are missing: the only time after the launch
+        that the program reaches the network. No interview file is read
+        before that is over."""
+
+        try:
+            self._study_store(create=False)
+
+            def said(message):
+                self._download_message = message
+
+            error = models.prepare(self._language, said)
+            reply = {"ok": False, "error": error} if error else self._study_payload()
+        except Exception as failure:
+            reply = _failed(failure)
+        self._download_message = ""
+        if not reply.get("ok"):
+            self._close_study()
+            self._study_secret = None
+        return reply
+
+    def models_state(self):
+        """Where the models stand: what a download in progress last said,
+        and how far the loading of the detectors is."""
+
+        return {
+            "ok": True,
+            "message": self._download_message,
+            "setup": self._loading.stage,
+            "error": self._loading.error,
+        }
+
+    def load_detectors(self):
+        """Starts loading the detectors of the study's language, in the
+        background. The window asks for it when proofreading begins, not
+        before: transcription needs the memory."""
+
+        if self._language is not None:
+            self._loading.start(self._language)
+        return self.models_state()
 
     def _study_payload(self):
         """Everything the window shows about the unlocked study."""
@@ -1045,7 +1093,7 @@ class AppApi:
             requested_speakers = validate_speaker_count(speaker_count)
         except TranscriptionError as error:
             return {"ok": False, "error": str(error)}
-        return self.transcriber.start(file_parts, requested_speakers)
+        return self.transcriber.start(file_parts, self._language.code, requested_speakers)
 
     def get_transcription_status(self):
         return self.transcriber.status()

@@ -38,9 +38,11 @@ make corpus A="accept my-interview"      # records the current output as the sta
 make corpus A="draft my-interview"       # writes a first reference.txt to correct
 ```
 
-The speech models are taken from this checkout if it has them, otherwise from
-an installed copy of the app. `--models DIR` or `ALUMENANS_MODELS` names
-another folder.
+The models are taken from this checkout's models folder (`src/models/`).
+`python -m alumenans.models ru` puts the models of a language there: it moves
+what an earlier version of the program downloaded and downloads the rest.
+`--models DIR` or `ALUMENANS_MODELS` names another models folder, such as an
+installed copy's.
 
 ## The reference
 

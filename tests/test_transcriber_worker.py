@@ -170,6 +170,8 @@ class RecognitionWorkerTests(unittest.TestCase):
                 5: " а", 6: " и", 7: ",",
             }
             _blank_idx = 0
+            window_step = 0.01
+            _subsampling_factor = 4
 
             def __init__(self):
                 self.asr = self
@@ -203,7 +205,9 @@ class RecognitionWorkerTests(unittest.TestCase):
             load_vad=lambda *_args, **_kwargs: Vad(),
         )
         samples = np.zeros(23 * 16_000, dtype=np.float32)
-        paths = SimpleNamespace(asr=Path("."), vad=Path("."))
+        paths = SimpleNamespace(
+            asr=Path("."), vad=Path("."), speech=SimpleNamespace(onnx_asr="a-model", quantization=None)
+        )
 
         spans = [DiarizedSpan(0, 10, 1), DiarizedSpan(10, 23, 2)]
         with patch.dict(sys.modules, {"onnx_asr": fake_onnx_asr}):

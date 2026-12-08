@@ -33,7 +33,7 @@ def table(*frames: dict[int, float]) -> np.ndarray:
 
 
 def words(*frames: dict[int, float], start: float = 10.0, end: float = 12.0):
-    return recognized_words(table(*frames), VOCABULARY, BLANK, chunk_start=start, chunk_end=end)
+    return recognized_words(table(*frames), VOCABULARY, BLANK, frame_seconds=0.04, chunk_start=start, chunk_end=end)
 
 
 SURE = 0.999

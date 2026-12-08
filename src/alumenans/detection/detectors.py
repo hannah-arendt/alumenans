@@ -9,12 +9,15 @@ patterns, a detector made from a list of names, and one that asks GLiNER.
 
 from __future__ import annotations
 
+import os
 import re
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
 
+from alumenans.models import Model, once_in_the_shared_cache
 from alumenans.text import WORD
 
 
@@ -37,9 +40,15 @@ class Detector:
     # What a claim says it came from.
     name: str
     read: Callable[[str], list[Found]]
-    # Whether it can run now. A detector that needs a model can run once
-    # the model is loaded.
-    available: Callable[[], bool] = lambda: True
+    # The models it needs. It can run when their files are there.
+    models: tuple[Model, ...] = ()
+    # Loads what it needs, if that takes long: called ahead of the first
+    # search, so that the search does not wait.
+    load: Callable[[], object] | None = None
+
+    @property
+    def available(self) -> bool:
+        return all(model.ready() for model in self.models)
 
 
 def patterns(name: str, regexes: Iterable[str], category: str = "contact") -> Detector:
@@ -156,14 +165,36 @@ def names_list(
     return Detector(name, read)
 
 
+# GLiNER, a model that finds in a text what it is asked for in words, in
+# many languages. The second repository is the tokenizer it was built on.
+GLINER = Model(
+    "gliner-multi-v2.1",
+    {
+        "urchade/gliner_multi-v2.1": ("gliner_config.json", "model.safetensors"),
+        "microsoft/mdeberta-v3-base": ("config.json", "tokenizer_config.json", "spm.model"),
+    },
+    as_cache=True,
+    formerly=once_in_the_shared_cache,
+)
+
+
+@lru_cache(maxsize=1)
+def gliner_model():
+    """GLiNER, loaded on first use from the program's own folder."""
+
+    from gliner import GLiNER
+
+    repository = next(iter(GLINER.repositories))
+    return GLiNER.from_pretrained(
+        repository, cache_dir=GLINER.folder, local_files_only=True, low_cpu_mem_usage=True
+    )
+
+
 def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -> Detector:
-    """A detector that asks GLiNER, a model that finds in a text what it
-    is asked for in words. `prompts` gives the category of what each prompt
-    finds; the model's answers under `threshold` are dropped."""
+    """A detector that asks GLiNER. `prompts` gives the category of what
+    each prompt finds; the model's answers under `threshold` are dropped."""
 
     def read(text: str) -> list[Found]:
-        from alumenans.detection.models import gliner_model
-
         model = gliner_model()
         found = []
         # Cut into pieces: the model can't digest a long text in one go.
@@ -175,9 +206,35 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
                 )
         return found
 
-    def available() -> bool:
-        from alumenans.detection.models import MODEL_STATE
+    return Detector(name, read, models=(GLINER,), load=gliner_model)
 
-        return MODEL_STATE.get("gliner") == "ready"
 
-    return Detector(name, read, available)
+class Loading:
+    """The detectors of a language, loaded ahead of the first search, in
+    the background: a model takes long to load, and the window says so
+    meanwhile. Nothing here reaches the network."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # "idle", then "models" while loading, then "done" or "failed".
+        self.stage = "idle"
+        self.error: str | None = None
+
+    def start(self, language) -> None:
+        with self._lock:
+            if self.stage != "idle":
+                return
+            self.stage = "models"
+        threading.Thread(target=self.run, args=(language,), daemon=True, name="detectors-loading").start()
+
+    def run(self, language) -> None:
+        for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
+            os.environ[name] = "1"
+        try:
+            for detector in language.detectors:
+                if detector.load and detector.available:
+                    detector.load()
+            self.stage = "done"
+        except Exception as error:
+            self.error = str(error)[:300] or type(error).__name__
+            self.stage = "failed"

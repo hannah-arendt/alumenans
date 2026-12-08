@@ -136,7 +136,7 @@ def _check_worker_process() -> str:
     from alumenans.transcription.service import WORKER_MODULE, worker_python
 
     answer = subprocess.run(
-        [str(worker_python()), "-m", WORKER_MODULE, "check"],
+        [str(worker_python()), "-m", WORKER_MODULE, "--language", "ru", "check"],
         cwd=existing_directory(INSTALL_ROOT),
         env=child_environment(),
         capture_output=True,

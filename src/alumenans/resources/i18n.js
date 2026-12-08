@@ -445,7 +445,7 @@ const I18N = {
 
 let UI_LANG = (() => {
   const asked = new URLSearchParams(location.search).get("lang");
-  return Object.prototype.hasOwnProperty.call(I18N, asked) ? asked : "ru";
+  return Object.prototype.hasOwnProperty.call(I18N, asked) ? asked : "en";
 })();
 
 function UI_LOCALE(){
@@ -454,7 +454,7 @@ function UI_LOCALE(){
 
 function tr(key, params){
   let text = I18N[UI_LANG][key];
-  if (text === undefined) text = I18N.ru[key];
+  if (text === undefined) text = I18N.en[key];
   if (text === undefined) return key;
   if (params){
     text = text.replace(/\{(\w+)\}/g, (whole, name) =>

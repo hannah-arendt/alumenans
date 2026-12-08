@@ -21,12 +21,13 @@ import shutil
 import subprocess
 import sys
 import threading
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-from alumenans.paths import INSTALL_ROOT, models_home
+from alumenans import languages, models
+from alumenans.models import Speech
+from alumenans.paths import INSTALL_ROOT
 from alumenans.transcription.core import (
     MAX_SPEAKERS,
     MIN_SPEAKERS,
@@ -54,11 +55,6 @@ from alumenans.transcription.core import (
 from alumenans.i18n import t
 
 
-# The same folder the window uses: next to the program or in the home
-# support folder.
-DEFAULT_MODELS = models_home()
-ASR_MODEL_NAME = "gigaam-v3-e2e-ctc"
-ASR_FILE_NAME = "v3_e2e_ctc.int8.onnx"
 ASR_TARGET_SECONDS = 20.0
 ASR_MINIMUM_SECONDS = 16.0
 ASR_MAXIMUM_SECONDS = 24.0
@@ -67,11 +63,6 @@ ASR_FORCED_OVERLAP_SECONDS = 1.2
 ASR_BOUNDARY_PADDING_SECONDS = 0.3
 DIARIZATION_MINIMUM_WINDOW_SECONDS = 0.8
 DIARIZATION_MINIMUM_SILENCE_MS = 600
-EMBEDDING_FILE_NAME = "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
-EMBEDDING_URL = (
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
-    f"speaker-recongition-models/{EMBEDDING_FILE_NAME}"
-)
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -85,23 +76,25 @@ def _configure_stdio() -> None:
 
 @dataclass(frozen=True)
 class ModelPaths:
-    root: Path
+    """Where the models of one transcription lie: the speech model of the
+    recording's language, and the two that no language is in."""
+
+    speech: Speech
 
     @property
     def asr(self) -> Path:
-        return self.root / "asr"
+        return self.speech.model.folder
 
     @property
     def vad(self) -> Path:
-        return self.root / "vad"
-
-    @property
-    def embedding(self) -> Path:
-        return self.root / "embedding"
+        return models.SPEECH_FINDER.folder
 
     @property
     def embedding_model(self) -> Path:
-        return self.embedding / EMBEDDING_FILE_NAME
+        return models.VOICES.folder / models.VOICE_FILE
+
+    def ready(self) -> bool:
+        return not models.missing((*models.SHARED, self.speech.model))
 
 
 def open_protocol_channel():
@@ -172,96 +165,6 @@ class JsonProgress:
 
 
 CancelCallback = Callable[[], bool]
-
-
-def model_paths(root: str | Path) -> ModelPaths:
-    return ModelPaths(Path(root).expanduser().resolve())
-
-
-def models_ready(paths: ModelPaths) -> bool:
-    return all(
-        (
-            (paths.asr / ASR_FILE_NAME).is_file(),
-            any(paths.vad.glob("*.onnx")),
-            paths.embedding_model.is_file(),
-        )
-    )
-
-
-def _download(
-    url: str,
-    destination: Path,
-    *,
-    progress: JsonProgress,
-    stage: str,
-    message: str,
-) -> Path:
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = destination.with_suffix(destination.suffix + ".part")
-    if destination.is_file() and destination.stat().st_size:
-        return destination
-
-    request = urllib.request.Request(url, headers={"User-Agent": "InterviewTranscriber/1"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:
-            total = int(response.headers.get("Content-Length") or 0)
-            downloaded = 0
-            while True:
-                block = response.read(1024 * 1024)
-                if not block:
-                    break
-                out.write(block)
-                downloaded += len(block)
-                progress.emit(
-                    stage,
-                    message,
-                    downloaded / total if total else None,
-                    downloaded=downloaded,
-                    total=total or None,
-                )
-        if not partial.stat().st_size:
-            raise TranscriptionError(t("transcription.empty_model"))
-        os.replace(partial, destination)
-        return destination
-    except Exception:
-        partial.unlink(missing_ok=True)
-        raise
-
-
-def prepare_models(paths: ModelPaths, progress: JsonProgress) -> None:
-    """Downloads the models once. This function deliberately allows network
-    access."""
-
-    paths.root.mkdir(parents=True, exist_ok=True)
-    progress.emit("models", t("transcription.loading_asr"))
-    import onnx_asr
-
-    asr = onnx_asr.load_model(
-        ASR_MODEL_NAME,
-        paths.asr,
-        quantization="int8",
-        providers=["CPUExecutionProvider"],
-    )
-    del asr
-
-    progress.emit("models", t("transcription.loading_vad"))
-    vad = onnx_asr.load_vad(
-        "silero",
-        paths.vad,
-        providers=["CPUExecutionProvider"],
-    )
-    del vad
-
-    _download(
-        EMBEDDING_URL,
-        paths.embedding_model,
-        progress=progress,
-        stage="models",
-        message=t("transcription.loading_diarization"),
-    )
-    if not models_ready(paths):
-        raise TranscriptionError(t("transcription.models_failed"))
-    progress.emit("models", t("transcription.models_ready"), 1.0)
 
 
 def get_ffmpeg_executable() -> Path:
@@ -949,9 +852,9 @@ def recognize_words(
     # pieces. The names are private to the package: check them when its
     # version in pyproject.toml changes.
     model = onnx_asr.load_model(
-        ASR_MODEL_NAME,
+        paths.speech.onnx_asr,
         paths.asr,
-        quantization="int8",
+        quantization=paths.speech.quantization,
         providers=["CPUExecutionProvider"],
     ).asr
     vad = onnx_asr.load_vad(
@@ -995,6 +898,7 @@ def recognize_words(
                 tables[0, : int(lengths[0])],
                 model._vocab,
                 model._blank_idx,
+                frame_seconds=model.window_step * model._subsampling_factor,
                 chunk_start=start_frame / TARGET_SAMPLE_RATE,
                 chunk_end=end_frame / TARGET_SAMPLE_RATE,
             )
@@ -1128,6 +1032,7 @@ def transcribe(
     paths: ModelPaths,
     *,
     speaker_count: int,
+    speaker_label: str,
     progress: JsonProgress,
     cancel: CancelCallback | None = None,
 ) -> TranscriptResult:
@@ -1141,7 +1046,7 @@ def transcribe(
     sources = [validate_media_path(item) for item in given]
     source = sources[0]
     speaker_count = validate_speaker_count(speaker_count)
-    if not models_ready(paths):
+    if not paths.ready():
         raise TranscriptionError(t("transcription.models_missing"))
     duration_hint = sum(probe_media_duration(item) or 0.0 for item in sources) or None
 
@@ -1199,6 +1104,7 @@ def transcribe(
         source_name=source.name,
         duration=duration,
         turns=tuple(assign_turn_identifiers(turns, source.name)),
+        speaker_label=speaker_label,
     )
 
 
@@ -1215,13 +1121,11 @@ def write_result(path: Path, result: TranscriptResult) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Transcribes an interview on this machine")
     parser.add_argument(
-        "--models",
-        type=Path,
-        default=DEFAULT_MODELS,
-        help="the folder of the models",
+        "--language",
+        required=True,
+        help="the code of the language of the recording, as a language pack has it",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("prepare", help="download the models, once")
     commands.add_parser("check", help="check that the models are there")
     run = commands.add_parser("transcribe", help="transcribe a recording")
     run.add_argument("source", type=Path, nargs="+", help="the file of the recording, or its several files")
@@ -1248,15 +1152,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
     arguments = build_parser().parse_args(argv)
-    paths = model_paths(arguments.models)
     progress = JsonProgress(open_protocol_channel())
     try:
-        if arguments.command == "prepare":
-            prepare_models(paths, progress)
-            return 0
+        language = languages.get(arguments.language)
+        if language.speech is None:
+            raise TranscriptionError(t("transcription.no_speech_model"))
+        paths = ModelPaths(language.speech)
         if arguments.command == "check":
-            progress.send({"type": "check", "ready": models_ready(paths)})
-            return 0 if models_ready(paths) else 1
+            progress.send({"type": "check", "ready": paths.ready()})
+            return 0 if paths.ready() else 1
 
         cancel_file = (
             arguments.cancel_file.expanduser().resolve()
@@ -1268,6 +1172,7 @@ def main(argv: list[str] | None = None) -> int:
             arguments.source,
             paths,
             speaker_count=arguments.speakers,
+            speaker_label=language.default_pseudonyms["speaker"],
             progress=progress,
             cancel=cancel,
         )

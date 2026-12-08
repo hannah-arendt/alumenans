@@ -334,7 +334,8 @@ class TranscriptLogicTests(unittest.TestCase):
                 TranscriptTurn(0, 5, 2, "Первый абзац."),
                 TranscriptTurn(10, 15, 2, "Второй абзац."),
                 TranscriptTurn(20, 25, 1, "Ответ другого человека."),
-            ]
+            ],
+            "Спикер",
         )
         self.assertEqual(text.count("Спикер 2:"), 1)
         self.assertIn("Первый абзац.\n\nВторой абзац.", text)

@@ -29,6 +29,9 @@ class WorkflowContractTests(unittest.TestCase):
             "if (proofreading || anonymizer) ensureAnonymizerReady();",
             HTML,
         )
+        # Through the application, which knows the study's language.
+        self.assertIn('await appCall("load_detectors");', HTML)
+        self.assertIn('await appCall("models_state");', HTML)
 
     def test_main_window_reports_that_python_bridge_is_ready(self):
         self.assertIn(

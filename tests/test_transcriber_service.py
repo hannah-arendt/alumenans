@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
+parser.add_argument("--language", required=True)
 parser.add_argument("command")
 parser.add_argument("source", type=Path)
 # No --output: the manager must not ask for a file (argparse would exit 2).
@@ -116,7 +117,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        self.assertEqual(manager.start(source, 4), {"ok": True})
+        self.assertEqual(manager.start(source, "ru", 4), {"ok": True})
         state = self.wait(manager)
 
         self.assertEqual(state["status"], "done")
@@ -130,7 +131,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        manager.start(source, 2)
+        manager.start(source, "ru", 2)
         state = self.wait(manager, timeout=20)
 
         self.assertEqual(state["status"], "done")
@@ -141,7 +142,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        manager.start(source, 2)
+        manager.start(source, "ru", 2)
         state = self.wait(manager)
 
         self.assertEqual(state["status"], "error")
@@ -153,7 +154,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        manager.start(source, 2)
+        manager.start(source, "ru", 2)
         state = self.wait(manager)
 
         self.assertEqual(state["status"], "error")
@@ -164,7 +165,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        self.assertEqual(manager.start(source), {"ok": True})
+        self.assertEqual(manager.start(source, "ru"), {"ok": True})
         deadline = time.monotonic() + 2
         while manager.status()["stage"] == "starting" and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -180,7 +181,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        response = manager.start(source, 11)
+        response = manager.start(source, "ru", 11)
 
         self.assertFalse(response["ok"])
         self.assertIn("от 1 до 10", response["error"])
@@ -191,7 +192,7 @@ class TranscriptionManagerTests(unittest.TestCase):
         source.touch()
         manager = TranscriptionManager(self.worker)
 
-        self.assertTrue(manager.start(source, 1)["ok"])
+        self.assertTrue(manager.start(source, "ru", 1)["ok"])
 
     def test_progress_never_moves_backwards(self):
         manager = TranscriptionManager(self.worker)

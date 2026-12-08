@@ -245,24 +245,6 @@ def cache_status(case: Case) -> str:
     return "ok"
 
 
-def find_models() -> Path | None:
-    """The speech models are large; reuse the ones an installed copy of the
-    app has already downloaded when this checkout has none of its own."""
-
-    from alumenans.transcription.worker import DEFAULT_MODELS
-
-    candidates = [
-        os.environ.get("ALUMENANS_MODELS"),
-        DEFAULT_MODELS,
-        Path.home() / "Library" / "Application Support" / "ALumenans" / "models" / "transcriber",
-        Path.home() / ".alumenans" / "models" / "transcriber",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_dir():
-            return Path(candidate)
-    return None
-
-
 def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -> bool:
     """Runs the transcription worker on the recording. Returns False when
     the cached transcript was still good and nothing was done."""
@@ -275,12 +257,10 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
     audio = case.audio
     if not audio or not audio.is_file():
         raise CorpusError(f"{case.name}: the recording «{case.manifest.get('audio')}» is not in the case folder.")
-    models = models or find_models()
     case.transcript_path.parent.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, "-m", "alumenans.transcription.worker"]
-    if models:
-        command += ["--models", str(models)]
-    command += [
+    command = [
+        sys.executable, "-m", "alumenans.transcription.worker",
+        "--language", case.language,
         "transcribe", str(audio),
         "--output", str(case.transcript_path),
         "--speakers", str(case.speakers),
@@ -288,13 +268,14 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
     # The worker's stdout is its progress protocol; it is of no use here. A
     # pipe, not the null device: the worker reconfigures its stdout, and
     # that fails on /dev/null.
-    finished = subprocess.run(
-        command, env=child_environment(), stdout=subprocess.PIPE, check=False
-    )
+    environment = child_environment()
+    if models:
+        environment["ALUMENANS_MODELS"] = str(models)
+    finished = subprocess.run(command, env=environment, stdout=subprocess.PIPE, check=False)
     if finished.returncode != 0 or not case.transcript_path.is_file():
         raise CorpusError(
             f"{case.name}: transcription failed (exit code {finished.returncode}). "
-            "If the models are missing, run the app once or pass --models."
+            f"If the models are missing, run python -m alumenans.models {case.language} or pass --models."
         )
     meta = {
         "audio_sha256": file_digest(audio),
@@ -339,18 +320,22 @@ def _reset_shared_state(case: Case) -> None:
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
 
 
-def _detection_models() -> dict:
-    from alumenans.detection.models import MODEL_STATE, warmup
+def _detection_models(language) -> None:
+    """The detectors of the language, loaded; refused unless every one of
+    them can run here."""
 
-    if MODEL_STATE.get("setup") != "done":
-        warmup()
-    state = {key: MODEL_STATE.get(key) for key in ("natasha", "gliner")}
-    not_ready = [name for name, value in state.items() if value != "ready"]
+    from alumenans.detection.detectors import Loading
+
+    not_ready = [detector.name for detector in language.detectors if not detector.available]
     if not_ready:
         raise StageUnavailable(
-            "Anonymization models are not installed here: " + ", ".join(not_ready)
+            f"The models of these detectors are not here (python -m alumenans.models {language.code}): "
+            + ", ".join(not_ready)
         )
-    return state
+    loading = Loading()
+    loading.run(language)
+    if loading.error:
+        raise StageUnavailable("The detectors did not load: " + loading.error)
 
 
 def detect(case: Case, turns: list[dict]) -> dict:
@@ -362,7 +347,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
     from alumenans.document.interview import Interview
     from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
 
-    models = _detection_models()
+    _detection_models(case.pack)
     _reset_shared_state(case)
     # Only the text matters here: each turn is one entry, which the
     # transcript cuts into words.
@@ -397,7 +382,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
             }
         )
     return {
-        "models": models,
         "findings": listed,
         "suggestions": [
             {
@@ -1029,7 +1013,7 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe_ = commands.add_parser("transcribe", help="run speech recognition and cache the result")
     transcribe_.add_argument("cases", nargs="*")
     transcribe_.add_argument("--force", action="store_true", help="even if the cache is up to date")
-    transcribe_.add_argument("--models", type=Path, help="folder with the speech models")
+    transcribe_.add_argument("--models", type=Path, help="the models folder to use in place of this checkout's")
     transcribe_.set_defaults(run=command_transcribe)
 
     draft = commands.add_parser(

@@ -11,7 +11,6 @@ from alumenans import languages
 from alumenans.document.editing import EditError
 from alumenans.document.interview import PROOFREADING, Interview, validate
 from alumenans.document.transcript import from_machine_turns
-from alumenans.detection import models
 from alumenans.detection.findings import detect
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.storage.cipher import StudySecret
@@ -311,7 +310,7 @@ class OpenInterviewTests(unittest.TestCase):
         """An interview of two turns: words 1-5 and 6-8. Zarema (3) and
         Kazan (5) are found in the first, Zarema (6) in the second."""
 
-        models.MODEL_STATE["gliner"] = "off"
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         return self.open(
             machine_turn(1, "Вчера звонила Зарема из Казани.", 0.0),
             machine_turn(2, "Зарема приедет завтра.", 10.0),

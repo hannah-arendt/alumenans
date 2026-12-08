@@ -2,9 +2,9 @@
 after the person's decisions; and what the program suggests for it."""
 
 import unittest
+from unittest.mock import patch
 
 from alumenans import languages
-from alumenans.detection import models
 from alumenans.detection.detectors import CONTACTS, Detector, Found
 from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
 from alumenans.detection.suggestions import Suggestion, suggestions
@@ -72,7 +72,8 @@ class ContactTests(unittest.TestCase):
 
 class DetectTests(unittest.TestCase):
     def setUp(self):
-        models.MODEL_STATE["gliner"] = "off"
+        # No model is downloaded here: the detectors that need one do not run.
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
 
     def test_findings_are_whole_words_in_the_order_of_the_text(self):
         transcript = transcript_of(
@@ -237,7 +238,8 @@ class OpenFindingsTests(unittest.TestCase):
 
 class SuggestionTests(unittest.TestCase):
     def setUp(self):
-        models.MODEL_STATE["gliner"] = "off"
+        # No model is downloaded here: the detectors that need one do not run.
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
 
     def suggested(self, interview, findings):
         return [

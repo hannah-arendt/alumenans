@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Callable, Mapping
 
 if TYPE_CHECKING:
     from alumenans.detection.detectors import Detector
+    from alumenans.models import Speech
 
 
 # What a pack gives a default pseudonym for: each category of personal
@@ -72,6 +73,9 @@ class Language:
     # characters of the text. None for a language whose pseudonyms are
     # written as they are.
     in_form_of: Callable[[str, str, int, int], str] | None = None
+    # The model that turns speech in the language into words. None for a
+    # language the program cannot transcribe.
+    speech: Speech | None = None
     # A default pseudonym for each of PSEUDONYM_KEYS. They are written
     # into the person's documents, so they are in the language of the
     # recording, whatever the language of the interface.

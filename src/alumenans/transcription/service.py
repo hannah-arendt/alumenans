@@ -114,8 +114,10 @@ class TranscriptionManager:
     def start(
         self,
         source_path,
+        language: str,
         speaker_count: int = 2,
     ) -> dict:
+        # `language` is the code of the language of the recording.
         # An interrupted interview arrives as several files. For everything
         # else it is one recording: one transcript, one set of speakers,
         # continuous time.
@@ -157,7 +159,7 @@ class TranscriptionManager:
             }
             self._thread = threading.Thread(
                 target=self._run,
-                args=(generation, sources, requested_speakers),
+                args=(generation, sources, language, requested_speakers),
                 daemon=True,
                 name="transcription-manager",
             )
@@ -257,6 +259,7 @@ class TranscriptionManager:
         self,
         generation: int,
         sources: list[Path],
+        language: str,
         requested_speakers: int,
     ) -> None:
         last_error = None
@@ -301,6 +304,8 @@ class TranscriptionManager:
                 command = [
                     str(worker_python()),
                     *self._launch,
+                    "--language",
+                    language,
                     "transcribe",
                     *[str(item) for item in sources],
                     # No --output: the transcript comes back in the

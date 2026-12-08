@@ -147,10 +147,6 @@ class AudioEndpointTests(unittest.TestCase):
         for path in ("/health",):
             with self.subTest(path=path):
                 self.assertEqual(self.raw(path, {})[0], 403)
-        status, _ = self.raw(
-            "/warmup", {"Content-Type": "application/json"}, method="POST", body=b"{}"
-        )
-        self.assertEqual(status, 403)
 
     def test_the_page_itself_loads_without_the_secret(self):
         status, body = self.raw("/?lang=ru", {})

@@ -56,7 +56,7 @@ def detect(transcript: Transcript, language: Language) -> list[Evidence]:
     """Everything in the transcript that looks like personal data, in the
     order of the text. No two findings share a word."""
 
-    detectors = [detector for detector in language.detectors if detector.available()]
+    detectors = [detector for detector in language.detectors if detector.available]
     return findings(claims(transcript, detectors), transcript)
 
 

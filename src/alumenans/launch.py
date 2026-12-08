@@ -1,6 +1,5 @@
 """Getting ready to start: checking the build, downloading models, the setup window."""
 
-import json
 import os
 import subprocess
 import sys
@@ -9,19 +8,17 @@ import threading
 import time
 from pathlib import Path
 
+from alumenans import models
 from alumenans.dependencies import missing_modules, required_modules
 from alumenans.i18n import t
 from alumenans.paths import (
     INSTALL_ROOT,
     RESOURCES,
     child_environment,
-    models_home,
     state_file,
 )
 from alumenans.transcription.core import existing_directory
-from alumenans.transcription.service import WORKER_MODULE, worker_python
 
-FIRST_RUN_MARK = state_file(".installed")
 
 
 NL2 = chr(10) * 2
@@ -33,95 +30,10 @@ ICON = RESOURCES / "ALumenans_logo.ico"
 WINDOWS_APP_ID = "ALumenans.InterviewProcessing"
 
 
-TRANSCRIBER_MODELS = models_home()
-
-
-ANONYMIZER_SETUP_ARG = "--prepare-anonymizer-models"
-
-
 SETUP_WINDOW_ARG = "--setup-window"
 
 
 REQUIRED_MODULES = required_modules()
-
-
-def transcriber_models_ready():
-    root = TRANSCRIBER_MODELS
-    return all(
-        (
-            (root / "asr" / "v3_e2e_ctc.int8.onnx").is_file(),
-            (root / "vad" / "silero_vad.onnx").is_file(),
-            (
-                root
-                / "embedding"
-                / "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
-            ).is_file(),
-        )
-    )
-
-
-def prepare_transcriber_models(progress):
-    if transcriber_models_ready():
-        return None
-
-    progress(t("launch.loading_transcription_models"))
-    environment = child_environment()
-    environment["PYTHONIOENCODING"] = "utf-8"
-    environment["PYTHONUTF8"] = "1"
-    try:
-        process = subprocess.Popen(
-            [str(worker_python()), "-m", WORKER_MODULE, "prepare"],
-            cwd=existing_directory(INSTALL_ROOT),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=environment,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        assert process.stdout is not None
-        last_error = None
-        for line in process.stdout:
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if event.get("type") == "progress" and event.get("message"):
-                progress(event["message"])
-            elif event.get("type") == "error":
-                last_error = event.get("message")
-        process.stdout.close()
-        return_code = process.wait()
-        if return_code:
-            return str(last_error or t("launch.transcription_models_failed"))[:400]
-    except Exception as error:
-        return str(error)[:400]
-
-    if not transcriber_models_ready():
-        return t("launch.transcription_models_incomplete")
-    return None
-
-
-def prepare_anonymizer_models():
-    try:
-        process = subprocess.run(
-            [str(worker_python()), "-m", "alumenans", ANONYMIZER_SETUP_ARG],
-            cwd=existing_directory(INSTALL_ROOT),
-            env=child_environment(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except Exception as error:
-        return str(error)[:400]
-    if process.returncode:
-        output = (process.stdout or "").strip()
-        return output[-400:] or t("launch.anonymizer_models_failed")
-    return None
 
 
 def is_incomplete_build(message) -> bool:
@@ -139,23 +51,6 @@ def incomplete_build_message(missing):
         t("launch.incomplete_build") + ", ".join(missing) + "."
         + NL2 + t("launch.reinstall")
     )[:400]
-
-
-def prepare(progress=lambda text: None, *, prepare_anonymizer=False):
-    """Loads the models once, in child processes.
-
-    No packages are installed here: they are already in the build."""
-    missing = missing_packages()
-    if missing:
-        return incomplete_build_message(missing)
-
-    if prepare_anonymizer:
-        progress(t("launch.preparing_anonymizer"))
-        error = prepare_anonymizer_models()
-        if error:
-            return error
-
-    return prepare_transcriber_models(progress)
 
 
 def stabilize_wallpaper():
@@ -220,30 +115,18 @@ def prepare_launch(progress=lambda text: None):
         _write_startup_log(log)
         return incomplete_build_message(missing)
 
-    first_run = not FIRST_RUN_MARK.exists()
-    models_ready = transcriber_models_ready()
-    note(f"first run: {'yes' if first_run else 'no'}")
-    note(f"transcription models: {'present' if models_ready else 'not found'}")
-
-    needs_anonymizer = first_run
-    note(
-        "anonymization models: "
-        + ("being prepared" if needs_anonymizer else "need no preparation")
-    )
-
-    if first_run or not models_ready:
-        note("STARTING THE LONG PREPARATION")
-        error = prepare(progress, prepare_anonymizer=needs_anonymizer)
-        note("preparation finished" + (f" with an error: {error}" if error else ""))
+    # The models that no language is in. A language's own are fetched when
+    # a study in it is first opened (`AppApi`).
+    models.bring_over(models.SHARED)
+    absent = [model.name for model in models.missing(models.SHARED)]
+    note("shared models: " + ("MISSING " + ", ".join(absent) if absent else "all present"))
+    if absent:
+        note("STARTING THE DOWNLOAD")
+        error = models.prepare(progress=progress)
+        note("download finished" + (f" with an error: {error}" if error else ""))
         if error:
             _write_startup_log(log)
             return error
-        try:
-            FIRST_RUN_MARK.write_text("done", encoding="utf-8")
-        except Exception:
-            pass
-    else:
-        note("no long preparation needed, skipping")
 
     progress(t("launch.opening_window"))
     stabilize_wallpaper()

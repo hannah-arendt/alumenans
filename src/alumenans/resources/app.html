@@ -1663,10 +1663,10 @@ function renderSetup(){
 
 async function pollStatus(){
   try {
-    const d = await (await localFetch("/health")).json();
+    const state = await appCall("models_state");
     const was = SETUP.stage;
-    SETUP.stage = (d.model && d.model.setup) || "starting";
-    SETUP.error = (d.model && d.model.error) || null;
+    SETUP.stage = state.setup || "starting";
+    SETUP.error = state.error || null;
     renderSetup();
     // The models have arrived: the text can be searched now.
     const settled = SETUP.stage === "done" || SETUP.stage === "failed";
@@ -1681,7 +1681,7 @@ async function ensureAnonymizerReady(){
   SETUP.stage = "models";
   renderSetup();
   try {
-    await localFetch("/warmup", {method:"POST"});
+    await appCall("load_detectors");
     pollStatus();
   } catch (error) {
     SETUP.stage = "done";
@@ -3480,6 +3480,9 @@ async function openStudyFolder(folder = ""){
     /* The program has let go of the previous study and its recording: the
        window must too, or it would keep showing work it can no longer save. */
     STUDY.unlocked = false;
+    /* The detectors are those of a study's language: loaded anew for this one. */
+    SETUP.requested = false;
+    SETUP.stage = "idle";
     STUDY.folder = chosen.folder;
     STUDY.title = "";
     STUDY.recordings = [];
@@ -3496,7 +3499,14 @@ async function openStudyFolder(folder = ""){
     while (!found){
       const password = await askStudyPassword(mode, complaint);
       if (!password) return;
-      const reply = await appCall(mode === "new" ? "study_create" : "study_unlock", password);
+      /* The first time a language is used its models are downloaded, and
+         that takes a while: the window says what is being fetched. */
+      const watching = setInterval(async () => {
+        const state = await appCall("models_state").catch(() => null);
+        if (state && state.message) $("studyMeta").textContent = state.message;
+      }, 800);
+      const reply = await appCall(mode === "new" ? "study_create" : "study_unlock", password)
+        .finally(() => clearInterval(watching));
       if (reply.ok){
         found = reply;
       } else if (reply.wrong_password){

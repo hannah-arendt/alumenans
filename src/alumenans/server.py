@@ -12,7 +12,6 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from alumenans.current_audio import AUDIO_STATE
-from alumenans.detection.models import MODEL_STATE, request_anonymizer_warmup
 from alumenans.i18n import t
 from alumenans.paths import RESOURCES
 
@@ -209,18 +208,13 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.split("?", 1)[0] == "/audio":
             self._send_audio()
         elif self.path == "/health":
-            self._send(200, json.dumps({"model": dict(MODEL_STATE)}))
+            self._send(200, json.dumps({"ok": True}))
         else:
             self._send(404, json.dumps({"error": t("http.not_found")}))
 
     def do_POST(self):
         if not self._allowed():
             return
-        if self.path == "/warmup":
-            request_anonymizer_warmup()
-            self._send(202, json.dumps({"model": dict(MODEL_STATE)}))
-            return
-
         if self.path == "/page-error":
             # Whatever went wrong in the window: its own errors, and replies
             # from the program that said "failed". The window has no console

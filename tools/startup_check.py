@@ -17,7 +17,7 @@ from pathlib import Path
 # taken from src/, even if `pip install -e .` hasn't been run yet.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from alumenans import launch  # noqa: E402
+from alumenans import launch, models  # noqa: E402
 
 
 def timed(label, action):
@@ -46,27 +46,14 @@ def main() -> int:
         print("   all present")
     print()
 
-    ready, elapsed, _ = timed("models", launch.transcriber_models_ready)
-    print(f"[{elapsed:5.2f} s] Transcription models: "
-          f"{'present' if ready else 'NOT FOUND'}")
-    if not ready:
-        root = launch.TRANSCRIBER_MODELS
-        for relative in (
-            Path("asr") / "v3_e2e_ctc.int8.onnx",
-            Path("vad") / "silero_vad.onnx",
-            Path("embedding")
-            / "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx",
-        ):
-            mark = "ok  " if (root / relative).is_file() else "MISS"
-            print(f"     {mark}  {relative}")
+    absent, elapsed, _ = timed("models", lambda: models.missing(models.SHARED))
+    print(f"[{elapsed:5.2f} s] Shared models: {'present' if not absent else 'NOT FOUND'}")
+    for model in absent:
+        print(f"     MISS  {model.folder}")
+    if absent:
         print("   while any of them is missing, the program will try to")
         print("   download them on every launch")
-    print()
-
-    first_run = not launch.FIRST_RUN_MARK.exists()
-    print(f"[       ] First-run mark: "
-          f"{'MISSING — counts as a first run' if first_run else 'present'}")
-    print(f"          {launch.FIRST_RUN_MARK}")
+    print("   (a language's own models are downloaded when a study in it is first opened)")
     print()
 
     # Versions are for the email to the developer: the build installs them
@@ -85,7 +72,7 @@ def main() -> int:
     print("=" * 62)
     if missing:
         print("RESULT: the build is incomplete — the program will say so and not open.")
-    elif first_run or not ready:
+    elif absent:
         print("RESULT: launch runs the long preparation — downloading the models.")
         print("Reason: whatever is marked NOT FOUND or MISSING above.")
     else:

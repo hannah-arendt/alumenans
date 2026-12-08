@@ -442,16 +442,12 @@ class PlatformTests(unittest.TestCase):
 
     def test_models_move_out_of_a_read_only_bundle(self):
         # A regular user can't write to /Applications, and the models weigh
-        # half a gigabyte and are downloaded on first launch.
+        # gigabytes and are downloaded.
         paths = (PACKAGE_DIR / "paths.py").read_text(encoding="utf-8")
         self.assertIn("def models_home()", paths)
         self.assertIn('"Library" / "Application Support" / "ALumenans"', paths)
-        # The window and the worker get the folder from one place, rather
-        # than each having its own.
-        for name in ("launch.py", "transcription/worker.py"):
-            with self.subTest(file=name):
-                source_text = (PACKAGE_DIR / name).read_text(encoding="utf-8")
-                self.assertIn("models_home()", source_text)
+        # Every model's folder comes from that one place.
+        self.assertIn("models_home() / self.name", (PACKAGE_DIR / "models.py").read_text(encoding="utf-8"))
 
     def test_the_window_asks_for_pyobjc_on_mac_only(self):
         from alumenans.dependencies import required_modules

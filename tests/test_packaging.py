@@ -31,6 +31,7 @@ PYPROJECT = REPO / "pyproject.toml"
 DISTRIBUTION = {
     "webview": "pywebview",
     "onnx_asr": "onnx-asr",
+    "huggingface_hub": "huggingface-hub",
     "sherpa_onnx": "sherpa-onnx",
     "imageio_ffmpeg": "imageio-ffmpeg",
     "objc": "pyobjc-core",
