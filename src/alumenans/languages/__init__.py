@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import importlib
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Callable, Mapping
 
 
 class UnknownLanguage(LookupError):
@@ -20,12 +20,30 @@ class UnknownLanguage(LookupError):
 
 
 @dataclass(frozen=True)
+class Dictionary:
+    """The words of a language. Both questions are asked about one word in
+    key form (`alumenans.text.key`)."""
+
+    # Whether this is a word of the language, in any of its forms.
+    knows: Callable[[str], bool]
+    # What the base form of the word may be, spelled as the dictionary
+    # spells it. For a word the dictionary does not know these are guesses.
+    base_forms: Callable[[str], frozenset[str]]
+
+
+# Compared by identity: there is one value for each language.
+@dataclass(frozen=True, eq=False)
 class Language:
     # The code a study file names its language by: "ru".
     code: str
     # Letters that are compared as one, each mapped to the one it is taken
     # for.
     same_letters: Mapping[str, str]
+    # Sounds that are not words, each in key form and in one spelling:
+    # without hyphens and without a letter repeated.
+    fillers: frozenset[str] = frozenset()
+    # None for a language the program has no dictionary of.
+    dictionary: Dictionary | None = None
 
 
 def get(code: str) -> Language:

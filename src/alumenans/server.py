@@ -235,28 +235,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(204, "")
             return
 
-        if self.path == "/known-words":
-            # Replacing throughout the text has to tell a proper name from
-            # an ordinary word: «Морем» is a name, «морем» is the
-            # instrumental case of «море» ("sea"). The Russian dictionary is
-            # already installed alongside.
-            length = int(self.headers.get("Content-Length") or 0)
-            try:
-                from alumenans.lexicon import in_dictionary
-
-                request = json.loads(self.rfile.read(length).decode("utf-8"))
-                words = request.get("words") or []
-                known = {
-                    str(word): in_dictionary(str(word))
-                    for word in words[:400]
-                    if isinstance(word, (str, int))
-                }
-            except Exception:
-                log.exception("%s failed", self.path)
-                known = {}
-            self._send(200, json.dumps({"known": known}, ensure_ascii=False))
-            return
-
         self._send(404, json.dumps({"error": t("http.not_found")}))
 
 

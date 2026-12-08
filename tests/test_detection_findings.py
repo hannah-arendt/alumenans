@@ -3,6 +3,7 @@ after the person's decisions; and what the program suggests for it."""
 
 import unittest
 
+from alumenans import languages
 from alumenans.detection import models
 from alumenans.detection.findings import POLICY, Evidence, detect, open_findings
 from alumenans.detection.patterns import contact_spans
@@ -17,6 +18,9 @@ from alumenans.document.interview import (
     retext,
 )
 from alumenans.document.transcript import from_machine_turns, span_words
+
+
+RU = languages.get("ru")
 
 
 def transcript_of(*texts):
@@ -204,7 +208,7 @@ class SuggestionTests(unittest.TestCase):
     def suggested(self, interview, findings):
         return [
             (worded(interview.transcript, suggestion.spans), suggestion.entity, suggestion.category, suggestion.pseudonym)
-            for suggestion in suggestions(interview, open_findings(interview, findings))
+            for suggestion in suggestions(interview, open_findings(interview, findings), RU)
         ]
 
     def test_findings_that_name_one_thing_are_one_suggestion(self):
@@ -289,7 +293,7 @@ class SuggestionTests(unittest.TestCase):
     def test_a_decision_outlives_the_finding_and_a_new_finding_is_open(self):
         transcript = transcript_of("Вчера звонила Зарема Ахмедова из Казани.")
         interview = Interview(transcript=transcript)
-        [name, place] = suggestions(interview, detect(transcript))
+        [name, place] = suggestions(interview, detect(transcript), RU)
         self.assertEqual(name, Suggestion(((3, 4),), None, "person", "Персона 1"))
         interview = add_entity(interview, name.spans, name.category, name.pseudonym)
         interview = add_entity(interview, place.spans, place.category, place.pseudonym)

@@ -8,6 +8,7 @@ the argument about whether things got better just moves one level up.
 
 import unittest
 
+from alumenans import languages
 
 from alumenans.evaluation import (
     ReferenceTurn,
@@ -38,6 +39,9 @@ TIMECODED = """[00:00] Спикер 1: Угу.
 понять опыт людей.
 [00:20] Спикер 1: Потому что я совершенно без понятия.
 [00:30]"""
+
+
+RU = languages.get("ru")
 
 
 class ReferenceParsingTests(unittest.TestCase):
@@ -81,13 +85,13 @@ class ReferenceParsingTests(unittest.TestCase):
 class WordErrorTests(unittest.TestCase):
     def test_case_yo_and_punctuation_are_ignored(self):
         self.assertEqual(
-            normalize_words("Ещё, «Мария»! Всё."),
+            normalize_words("Ещё, «Мария»! Всё.", RU),
             ["еще", "мария", "все"],
         )
 
     def test_fillers_can_be_dropped(self):
         self.assertEqual(
-            normalize_words("Э-э, угу, работа.", keep_fillers=False),
+            normalize_words("Э-э, угу, работа.", RU, keep_fillers=False),
             ["работа"],
         )
 
@@ -103,14 +107,14 @@ class WordErrorTests(unittest.TestCase):
         self.assertAlmostEqual(counts.rate, 0.75)
 
     def test_identical_text_has_no_errors(self):
-        counts = word_error_rate("Мне сорок лет.", "мне сорок лет")
+        counts = word_error_rate("Мне сорок лет.", "мне сорок лет", RU)
         self.assertEqual(counts.errors, 0)
         self.assertAlmostEqual(counts.rate, 0.0)
 
     def test_a_filler_is_the_same_word_however_it_is_drawn_out(self):
-        self.assertEqual(normalize_words("Ээ, э-э-э, э. Ммм, и-и-и!"), ["э", "э", "э", "м", "и"])
-        self.assertEqual(normalize_words("Мама, сумма, 11."), ["мама", "сумма", "11"])
-        self.assertEqual(word_error_rate("Э-э, да.", "Ээ, да.").errors, 0)
+        self.assertEqual(normalize_words("Ээ, э-э-э, э. Ммм, и-и-и!", RU), ["э", "э", "э", "м", "и"])
+        self.assertEqual(normalize_words("Мама, сумма, 11.", RU), ["мама", "сумма", "11"])
+        self.assertEqual(word_error_rate("Э-э, да.", "Ээ, да.", RU).errors, 0)
 
     def test_the_alignment_says_what_happened_to_each_word(self):
         self.assertEqual(
@@ -126,12 +130,13 @@ class FlagQualityTests(unittest.TestCase):
         wrong = wrong_words(
             "Я живу в Казани, ээ, давно.",
             ["Я", "живу", "тут", "в", "Рязани,", "—", "э-э,", "давно."],
+            RU,
         )
         self.assertEqual(wrong, [False, False, True, False, True, None, False, False])
 
     def test_a_word_written_as_several_is_wrong_if_any_part_is(self):
-        self.assertEqual(wrong_words("в 10 30", ["в", "10:30"]), [False, False])
-        self.assertEqual(wrong_words("в 10 40", ["в", "10:30"]), [False, True])
+        self.assertEqual(wrong_words("в 10 30", ["в", "10:30"], RU), [False, False])
+        self.assertEqual(wrong_words("в 10 40", ["в", "10:30"], RU), [False, True])
 
     def test_flags_are_counted_against_the_wrong_words(self):
         wrong = [False, True, True, None, False, True]
@@ -217,7 +222,7 @@ class SpeakerWordTests(unittest.TestCase):
             {"speaker": 2, "text": "Угу. Расскажите немного о себе, пожалуйста."},
             {"speaker": 1, "text": "Я художница."},
         ]
-        score = speaker_word_error_rate(blocks, hypothesis)
+        score = speaker_word_error_rate(blocks, hypothesis, RU)
         # «Угу» ("uh-huh") went to the wrong voice: one word out of eight.
         self.assertEqual(score.misattributed, 1)
         self.assertEqual(score.scored, 8)
@@ -230,7 +235,7 @@ class SpeakerWordTests(unittest.TestCase):
             {"speaker": 2, "text": "Расскажите о себе."},
             {"speaker": 1, "text": "Много позднего текста, которого в эталоне нет."},
         ]
-        score = speaker_word_error_rate(blocks, hypothesis)
+        score = speaker_word_error_rate(blocks, hypothesis, RU)
         self.assertEqual(score.misattributed, 0)
         self.assertAlmostEqual(score.coverage, 1.0)
 
@@ -241,7 +246,7 @@ class KnownWordTests(unittest.TestCase):
     def setUp(self):
         from alumenans.lexicon import in_dictionary
 
-        self.known = in_dictionary
+        self.known = lambda word: in_dictionary(word, RU)
 
     def test_ordinary_words_are_recognised(self):
         for word in ("морем", "хоспис", "работа"):
@@ -292,6 +297,7 @@ class ReportTests(unittest.TestCase):
                     {"start": 20.0, "end": 30.0, "speaker": 1, "text": "Потому что."},
                 ]
             },
+            RU,
         )
         text = format_report(report)
         self.assertIn("WER", text)
@@ -305,6 +311,7 @@ class ReportTests(unittest.TestCase):
         report = evaluate_speakers(
             blocks,
             {"turns": [{"speaker": 1, "text": "Угу. Расскажите. Забытая метка."}]},
+            RU,
             unlabelled=unlabelled,
         )
         text = format_speaker_report(report)

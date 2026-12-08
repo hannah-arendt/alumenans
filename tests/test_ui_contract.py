@@ -143,7 +143,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("function collectSimilarForms(fragment)", HTML)
         # Two safeguards against replacing an unrelated word: letter case and the dictionary.
         self.assertIn("const sameCase = !named || startsCapital(piece);", HTML)
-        self.assertIn('localFetch("/known-words"', HTML)
+        self.assertIn("window.pywebview.api.known_words(", HTML)
         self.assertIn("есть в словаре русского языка", UI)
 
     def test_two_hyphens_become_a_dash_while_typing(self):

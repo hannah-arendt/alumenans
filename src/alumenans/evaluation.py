@@ -31,6 +31,10 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
+from alumenans.languages import Language
+from alumenans.lexicon import filler
+from alumenans.text import key
+
 
 REFERENCE_LINE = re.compile(
     r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
@@ -45,11 +49,6 @@ PLAIN_SPEAKER_LINE = re.compile(
 )
 # What is counted: a word or a number, of letters and digits of any script.
 WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
-FILLER = re.compile(
-    r"^(?:[аэоумх](?:-[аэоумх])*|угу|ага|мг+|хм+|эм+|ээ+|мм+|ну|вот)$"
-)
-# A word made of these letters alone is a filler sound.
-FILLER_LETTERS = frozenset("аэоумх")
 # The lower edges of the bands of the speech model's confidence.
 CONFIDENCE_BANDS = (0.0, 0.42, 0.62, 0.72, 0.85, 0.95)
 
@@ -269,29 +268,18 @@ def load_hypothesis(path: str | Path) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def fold_filler(word: str) -> str:
-    """One spelling for a filler sound, however long it was drawn out:
-    «ээ», «э-э» and «э-э-э» are the same word. Other words come back as
-    they are."""
-
-    joined = word.replace("-", "")
-    drawn_out = set(joined) <= FILLER_LETTERS or len(set(joined)) == 1
-    if joined and drawn_out and not joined.isdigit():
-        return re.sub(r"(.)\1+", r"\1", joined)
-    return word
-
-
-def normalize_words(text: str, *, keep_fillers: bool = True) -> list[str]:
-    """Words in comparable form: no case, no ё, no punctuation, fillers in
-    one spelling."""
+def normalize_words(text: str, language: Language, *, keep_fillers: bool = True) -> list[str]:
+    """Words in comparable form: in key form, without punctuation, fillers
+    in one spelling."""
 
     words = []
     for match in WORD.finditer(str(text or "")):
-        word = match.group(0).lower().replace("ё", "е")
-        word = word.replace("’", "'")
-        if not keep_fillers and FILLER.fullmatch(word.replace("-", "")):
-            continue
-        words.append(fold_filler(word))
+        word = key(match.group(0), language).replace("’", "'")
+        sound = filler(word, language)
+        if sound is None:
+            words.append(word)
+        elif keep_fillers:
+            words.append(sound)
     return words
 
 
@@ -366,6 +354,7 @@ def align_words(
 def word_error_rate(
     reference: Reference | Iterable[ReferenceTurn] | str,
     hypothesis: Iterable[dict] | str,
+    language: Language,
     *,
     keep_fillers: bool = True,
 ) -> ErrorCounts:
@@ -382,8 +371,8 @@ def word_error_rate(
             str(turn.get("text") or "") for turn in hypothesis
         )
     return align_words(
-        normalize_words(reference_text, keep_fillers=keep_fillers),
-        normalize_words(hypothesis_text, keep_fillers=keep_fillers),
+        normalize_words(reference_text, language, keep_fillers=keep_fillers),
+        normalize_words(hypothesis_text, language, keep_fillers=keep_fillers),
     )
 
 
@@ -392,7 +381,7 @@ def word_error_rate(
 # ---------------------------------------------------------------------------
 
 
-def wrong_words(reference: str, words: Sequence[str]) -> list[bool | None]:
+def wrong_words(reference: str, words: Sequence[str], language: Language) -> list[bool | None]:
     """For each word of a transcript, whether it is wrong: the reference
     has another word in its place, or none. None for a word with nothing
     to compare, such as a lone dash.
@@ -403,11 +392,11 @@ def wrong_words(reference: str, words: Sequence[str]) -> list[bool | None]:
     tokens: list[str] = []
     owner: list[int] = []
     for index, word in enumerate(words):
-        for token in normalize_words(word):
+        for token in normalize_words(word, language):
             tokens.append(token)
             owner.append(index)
     wrong: list[bool | None] = [None] * len(words)
-    for kind, _, place in alignment(normalize_words(reference), tokens):
+    for kind, _, place in alignment(normalize_words(reference, language), tokens):
         if place is not None:
             wrong[owner[place]] = bool(wrong[owner[place]]) or kind != "="
     return wrong
@@ -667,13 +656,14 @@ def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
 
 def _tagged_words(
     pieces: Iterable[tuple[int, str]],
+    language: Language,
     *,
     keep_fillers: bool,
 ) -> tuple[list[str], list[int]]:
     words: list[str] = []
     owners: list[int] = []
     for speaker, text in pieces:
-        for word in normalize_words(text, keep_fillers=keep_fillers):
+        for word in normalize_words(text, language, keep_fillers=keep_fillers):
             words.append(word)
             owners.append(speaker)
     return words, owners
@@ -682,6 +672,7 @@ def _tagged_words(
 def speaker_word_error_rate(
     reference: Sequence[SpeakerBlock],
     hypothesis: Iterable[dict],
+    language: Language,
     *,
     keep_fillers: bool = True,
     unlabelled: Sequence[str] = (),
@@ -697,6 +688,7 @@ def speaker_word_error_rate(
 
     reference_words, reference_owners = _tagged_words(
         ((block.speaker, block.text) for block in reference),
+        language,
         keep_fillers=keep_fillers,
     )
     hypothesis_words, hypothesis_owners = _tagged_words(
@@ -704,6 +696,7 @@ def speaker_word_error_rate(
             (int(turn.get("speaker") or 1), str(turn.get("text") or ""))
             for turn in hypothesis
         ),
+        language,
         keep_fillers=keep_fillers,
     )
     if not reference_words or not hypothesis_words:
@@ -813,6 +806,7 @@ def anonymization_scores(
 def evaluate(
     reference: Reference,
     result: dict,
+    language: Language,
     *,
     keep_fillers: bool = True,
 ) -> dict:
@@ -828,7 +822,7 @@ def evaluate(
     inside = [
         turn for turn in turns if float(turn.get("start") or 0.0) < window_end
     ]
-    recognition = word_error_rate(reference, inside, keep_fillers=keep_fillers)
+    recognition = word_error_rate(reference, inside, language, keep_fillers=keep_fillers)
     speakers = speaker_error_rate(reference, turns, until=window_end)
     return {
         "window_seconds": round(window_end, 2),
@@ -842,6 +836,7 @@ def evaluate(
 def evaluate_speakers(
     blocks: Sequence[SpeakerBlock],
     result: dict,
+    language: Language,
     *,
     keep_fillers: bool = True,
     unlabelled: Sequence[str] = (),
@@ -857,6 +852,7 @@ def evaluate_speakers(
     score = speaker_word_error_rate(
         blocks,
         turns,
+        language,
         keep_fillers=keep_fillers,
         unlabelled=unlabelled,
     )

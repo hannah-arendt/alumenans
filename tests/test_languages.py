@@ -19,7 +19,6 @@ STILL_TO_CLEAN = {
     "detection/suggestions.py",
     "evaluation.py",
     "interview_name.py",
-    "lexicon.py",
     "rendering.py",
     "self_test.py",
     "storage/exchange.py",

@@ -37,6 +37,7 @@ from alumenans.document.transcript import (
     TurnId,
     changed_turns,
 )
+from alumenans.languages import Language
 from alumenans.storage.interview_store import InterviewStore
 from alumenans.text import letters
 
@@ -70,8 +71,9 @@ class OpenInterview:
     has moved on. They raise EditError for a change that does not fit the
     interview. In both cases nothing changes."""
 
-    def __init__(self, store: InterviewStore, interview: Interview) -> None:
+    def __init__(self, store: InterviewStore, interview: Interview, language: Language) -> None:
         self._store = store
+        self._language = language
         self._value = interview
         # Earlier and later values, each with the tab its step is seen in;
         # None for a change of the text, which both tabs show.
@@ -358,7 +360,7 @@ class OpenInterview:
         interview = self._value
         if self._found is None or self._found[0] is not interview.transcript:
             return None
-        return _view(interview, self._found[1])
+        return _view(interview, self._found[1], self._language)
 
     def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
@@ -385,7 +387,7 @@ class OpenInterview:
         }
 
 
-def _view(interview: Interview, findings: list[Evidence]) -> dict:
+def _view(interview: Interview, findings: list[Evidence], language: Language) -> dict:
     """The decisions about personal data and what is still to decide, for
     the page. Spans are (first word, last word)."""
 
@@ -414,7 +416,7 @@ def _view(interview: Interview, findings: list[Evidence]) -> dict:
                 "category": suggestion.category,
                 "pseudonym": suggestion.pseudonym,
             }
-            for suggestion in suggestions(interview, still_open)
+            for suggestion in suggestions(interview, still_open, language)
         ],
         "entities": [
             {

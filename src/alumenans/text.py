@@ -1,11 +1,18 @@
-"""Text of any language: what a word is, and what of it is heard.
+"""Text of any language: what a word is, what of it is heard, and when two
+words are the same.
 
 Letters are told by their Unicode category, never by spelling out an
 alphabet: a pattern like "[A-Za-z]" silently drops the letters of the
 next language.
 """
 
+from __future__ import annotations
+
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from alumenans.languages import Language
 
 # A letter of any script.
 _LETTER = r"[^\W\d_]"
@@ -35,3 +42,13 @@ def bare(text: str) -> str:
     while last > first and not text[last - 1].isalnum():
         last -= 1
     return text[first:last]
+
+
+def key(word: str, language: Language) -> str:
+    """The form in which two words are compared: without case, and with
+    the letters the language writes two ways made one."""
+
+    word = word.casefold()
+    for letter, same in language.same_letters.items():
+        word = word.replace(letter, same)
+    return word

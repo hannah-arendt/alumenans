@@ -15,6 +15,7 @@ from alumenans.detection.findings import Evidence
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, span_words
 from alumenans.entities import group_mentions
+from alumenans.languages import Language
 from alumenans.lexicon import base_forms
 
 # What stands in the text in place of a name of each category. Russian,
@@ -48,9 +49,10 @@ class Suggestion:
     pseudonym: str | None
 
 
-def suggestions(interview: Interview, open: list[Evidence]) -> list[Suggestion]:
+def suggestions(interview: Interview, open: list[Evidence], language: Language) -> list[Suggestion]:
     """One suggestion for each group of open findings, in the order in
-    which the groups first appear."""
+    which the groups first appear. The findings that are forms of one name
+    in the language are one group."""
 
     transcript = interview.transcript
 
@@ -74,7 +76,7 @@ def suggestions(interview: Interview, open: list[Evidence]) -> list[Suggestion]:
             }
             for index, (text, entity, finding) in enumerate(named)
         ],
-        base_forms,
+        lambda word: base_forms(word, language),
     )
 
     taken = _numbers_in_use(interview)

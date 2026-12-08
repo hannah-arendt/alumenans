@@ -61,7 +61,7 @@ def _check_resources() -> str:
 
 
 def _check_text_pipeline() -> str:
-    from alumenans.detection.morphology import morph_tools
+    from alumenans import languages
     from alumenans.detection.spans import natasha_spans
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
@@ -70,20 +70,20 @@ def _check_text_pipeline() -> str:
     people = [s for s in natasha_spans(SAMPLE) if s["cat"] == "person"]
     if not people:
         raise AssertionError(f"Natasha found no person in {SAMPLE!r}")
-    _, pymorphy = morph_tools()
-    lemma = pymorphy.parse("Петровым")[0].normal_form
-    if lemma != "петров":
-        raise AssertionError(f"pymorphy3 lemma of 'Петровым' is {lemma!r}")
+    russian = languages.get("ru")
+    forms = russian.dictionary.base_forms("петровым")
+    if "петров" not in forms:
+        raise AssertionError(f"the dictionary's base forms of 'петровым' are {sorted(forms)!r}")
     heard = from_machine_turns(
         [{"speaker": 1, "words": [
             {"text": text, "start": place, "end": place + 1.0, "confidence": 0.99}
             for place, text in enumerate("Это мжно исправить.".split())
         ]}]
     )
-    flagged = [flag.span for flag in check(heard, study_lexicon())]
+    flagged = [flag.span for flag in check(heard, study_lexicon(russian))]
     if flagged != [(2, 2)]:
         raise AssertionError(f"proofreading flagged {flagged!r}, not the misspelt word")
-    return f"{len(people)} person span(s), lemma {lemma!r}"
+    return f"{len(people)} person span(s), {len(forms)} base form(s)"
 
 
 def _check_http() -> str:

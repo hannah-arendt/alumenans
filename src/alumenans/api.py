@@ -18,7 +18,7 @@ from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
-from alumenans.lexicon import study_lexicon
+from alumenans.lexicon import in_dictionary, study_lexicon
 from alumenans.proofreading import check, shown
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
@@ -235,7 +235,7 @@ class AppApi:
             store.close()
             return None
         self._interview_store = store
-        self._interview = OpenInterview(store, interview)
+        self._interview = OpenInterview(store, interview, self._language)
         return {
             "recording": details.recording,
             "duration": details.duration,
@@ -403,13 +403,27 @@ class AppApi:
             with self._study_lock:
                 store = self._study_store(create=False)
                 vocabularies = store.vocabularies(self._study_id) if store else ()
-            found = check(value.transcript, study_lexicon(vocabularies), value.dismissals)
+            found = check(value.transcript, study_lexicon(self._language, vocabularies), value.dismissals)
         except Exception as error:
             return _failed(error)
         return {
             "ok": True,
             "revision": value.revision,
             "flags": [shown(flag, value.transcript) for flag in found],
+        }
+
+    def known_words(self, words):
+        """For each of the words, whether the dictionary of the study's
+        language has it. Replacing throughout the text asks: it has to tell
+        a name from an ordinary word that is spelled the same."""
+
+        with self._study_lock:
+            language = self._language
+        if language is None:
+            return {"ok": False, "error": t("api.choose_study_first")}
+        return {
+            "ok": True,
+            "known": {str(word): in_dictionary(str(word), language) for word in list(words or [])[:400]},
         }
 
     def interview_dismiss(self, revision, spans, kind):

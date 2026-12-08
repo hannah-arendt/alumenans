@@ -3313,19 +3313,14 @@ function openProofBatch(issue){
   void markKnownForms(PROOF.batch);
 }
 
-/* We ask the Russian-language dictionary whether a similar finding is
-   an ordinary word */
+/* We ask the dictionary of the study's language whether a similar finding
+   is an ordinary word */
 async function markKnownForms(batch){
   if (!batch || !batch.groups.length) return;
   const single = batch.groups.filter(group => !/\s/.test(group.form));
   if (!single.length) return;
   try {
-    const response = await localFetch("/known-words", {
-      method:"POST",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({words:single.map(group => group.form)})
-    });
-    const payload = await response.json();
+    const payload = await window.pywebview.api.known_words(single.map(group => group.form));
     const known = payload.known || {};
     let changed = false;
     for (const group of single){

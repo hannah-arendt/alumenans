@@ -5,11 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from alumenans import languages
 from alumenans import i18n
 from alumenans.storage import cipher
 from alumenans.lexicon import Lexicon
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import STUDY_FILE_NAME, StudyError, StudyStore
+
+
+RU = languages.get("ru")
 
 
 def setUpModule():
@@ -71,7 +75,7 @@ class VocabularyTests(unittest.TestCase):
         path.unlink()
 
         self.assertEqual(self.store.vocabularies(self.study), ["", "Пакман\nМедиазона, МЗ\n"])
-        lexicon = Lexicon(self.store.vocabularies(self.study))
+        lexicon = Lexicon(RU, self.store.vocabularies(self.study))
         self.assertTrue(lexicon.knows("Пакмана"))
         # The copy is inside the encrypted file, not readable from outside.
         self.assertNotIn("Пакман".encode("utf-8"), (self.folder / STUDY_FILE_NAME).read_bytes())

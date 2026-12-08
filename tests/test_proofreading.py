@@ -2,6 +2,7 @@
 
 import unittest
 
+from alumenans import languages
 from alumenans.document.editing import ReplaceWords, apply
 from alumenans.document.interview import PERSONAL_DATA, PROOFREADING, Dismissal
 from alumenans.document.transcript import from_machine_turns
@@ -17,6 +18,9 @@ from alumenans.proofreading import (
     shown,
     speech_model,
 )
+
+
+RU = languages.get("ru")
 
 
 def heard(*words):
@@ -44,7 +48,7 @@ def flagged(transcript, lexicon=None, dismissals=()):
         (view["text"], view["score"], view["reasons"], view["suggestion"])
         for view in (
             shown(flag, transcript)
-            for flag in check(transcript, lexicon or Lexicon(), dismissals)
+            for flag in check(transcript, lexicon or Lexicon(RU), dismissals)
         )
     ]
 
@@ -54,23 +58,23 @@ class SourceTests(unittest.TestCase):
         transcript = heard(("можно", 0.9), ("так", 0.4))
         (turn,) = transcript.turns
         self.assertEqual(
-            [(item.span, item.source, round(item.score, 2)) for item in speech_model(turn, Lexicon())],
+            [(item.span, item.source, round(item.score, 2)) for item in speech_model(turn, Lexicon(RU))],
             [((1, 1), SPEECH_MODEL, 0.1), ((2, 2), SPEECH_MODEL, 0.6)],
         )
 
     def test_the_speech_model_says_nothing_of_a_word_a_person_typed(self):
         transcript, _ = apply(heard(("мжно", 0.4), "так"), ReplaceWords(1, 0, 1, ("можно",)))
         (turn,) = transcript.turns
-        self.assertEqual([item.span for item in speech_model(turn, Lexicon())], [(2, 2)])
+        self.assertEqual([item.span for item in speech_model(turn, Lexicon(RU))], [(2, 2)])
 
     def test_the_lexicon_names_every_word_it_does_not_know(self):
         transcript = heard("Это", "мжно,", "задонатить", "—", "э-э-э")
         (turn,) = transcript.turns
         self.assertEqual(
-            [(item.span, item.source, item.score) for item in not_in_lexicon(turn, Lexicon())],
+            [(item.span, item.source, item.score) for item in not_in_lexicon(turn, Lexicon(RU))],
             [((2, 2), LEXICON, 1.0), ((3, 3), LEXICON, 1.0)],
         )
-        known = Lexicon(["задонатить"])
+        known = Lexicon(RU, ["задонатить"])
         self.assertEqual([item.span for item in not_in_lexicon(turn, known)], [(2, 2)])
 
 
@@ -97,7 +101,7 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(flagged(heard("Мжно,")), [("Мжно", 0.25, [LEXICON], None)])
 
     def test_a_flag_is_the_evidence_of_the_policy_and_rests_on_what_the_sources_said(self):
-        (flag,) = check(heard(("мжно", 0.4)), Lexicon())
+        (flag,) = check(heard(("мжно", 0.4)), Lexicon(RU))
         self.assertEqual((flag.span, flag.source), ((1, 1), POLICY))
         self.assertEqual(
             [(item.source, round(item.score, 2), item.because) for item in flag.because],
@@ -108,7 +112,7 @@ class PolicyTests(unittest.TestCase):
         transcript = heard(("мжно", 0.3), "так", ("сделть", 0.99), ("сделац", 0.2))
         self.assertEqual([text for text, *_ in flagged(transcript)], ["мжно", "сделть", "сделац"])
         self.assertEqual(
-            [shown(flag, transcript)["id"] for flag in check(transcript, Lexicon())],
+            [shown(flag, transcript)["id"] for flag in check(transcript, Lexicon(RU))],
             ["flag-1-1", "flag-3-3", "flag-4-4"],
         )
 
@@ -133,7 +137,7 @@ class PolicyTests(unittest.TestCase):
             Evidence((2, 2), SPEECH_MODEL, 0.9),
         ]
         self.assertEqual(
-            [(flag.span, flag.score) for flag in flags(evidence, words, Lexicon())],
+            [(flag.span, flag.score) for flag in flags(evidence, words, Lexicon(RU))],
             [((1, 1), 0.25), ((3, 3), 0.5)],
         )
 
@@ -161,7 +165,7 @@ class SuggestionTests(unittest.TestCase):
     def test_a_word_of_the_study_s_vocabulary_can_be_the_suggestion(self):
         self.assertEqual(flagged(heard(("Морэм", 0.9, [["Марем", 0.3]]))), [("Морэм", 0.25, [LEXICON], None)])
         self.assertEqual(
-            flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(["Марем"])),
+            flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(RU, ["Марем"])),
             [("Морэм", 0.25, [LEXICON], "Марем")],
         )
 
@@ -169,6 +173,13 @@ class SuggestionTests(unittest.TestCase):
         word = ("можно", 0.5, [["мощно", 0.9]])
         transcript, _ = apply(heard(word, "так"), ReplaceWords(1, 0, 1, ("мжно",)))
         self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
+
+    def test_in_a_language_without_a_dictionary_no_word_is_flagged_as_unknown(self):
+        lexicon = Lexicon(languages.Language("xx", same_letters={}))
+        # The same words in a language that has one are all unknown.
+        transcript = heard("this", ("is", 0.3), "fine")
+        self.assertEqual(len(flagged(transcript)), 3)
+        self.assertEqual(flagged(transcript, lexicon), [])
 
 
 if __name__ == "__main__":

@@ -114,6 +114,14 @@ class Case:
         return str(self.manifest.get("language") or "ru")
 
     @property
+    def pack(self):
+        """What the program knows about the language of the recording."""
+
+        from alumenans import languages
+
+        return languages.get(self.language)
+
+    @property
     def draft(self) -> bool:
         """Whether the reference is still to be checked by a person."""
 
@@ -397,7 +405,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
                 "pseudonym": suggestion.pseudonym,
                 "texts": [wording(span) for span in suggestion.spans],
             }
-            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found)
+            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found, case.pack)
         ],
     }
 
@@ -429,7 +437,7 @@ def checked(case: Case, transcript: dict):
 
     _reset_shared_state(case)
     made = from_machine_turns(transcript["turns"])
-    return made, [shown(flag, made) for flag in check(made, study_lexicon())]
+    return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack))]
 
 
 def stage_proofreading(case: Case, transcript: dict) -> dict:
@@ -454,7 +462,7 @@ def stage_flag_quality(case: Case, transcript: dict) -> dict:
         word for turn in made.turns if turn.start < reference.end for word in turn.words
     ]
     wrong = wrong_words(
-        " ".join(turn.text for turn in reference.turns), [word.text for word in words]
+        " ".join(turn.text for turn in reference.turns), [word.text for word in words], case.pack
     )
     place = {word.id: index for index, word in enumerate(words)}
     spans = [flag["span"] for flag in flags if flag["span"][0] in place]
@@ -723,7 +731,7 @@ def metrics(case: Case) -> dict:
     reference, marks = parse_marked_reference(
         case.reference_path.read_text(encoding="utf-8")
     )
-    report = evaluate(reference, load_transcript(case))
+    report = evaluate(reference, load_transcript(case), case.pack)
     result = {
         "wer": report["recognition"]["wer"],
         "speaker_error_rate": report["speakers"]["speaker_error_rate"],

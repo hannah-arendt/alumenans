@@ -23,6 +23,7 @@ from pathlib import Path
 # taken from src/, even if `pip install -e .` hasn't been run yet.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from alumenans import languages  # noqa: E402
 from alumenans.evaluation import (  # noqa: E402
     anonymization_scores,
     evaluate,
@@ -61,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="JSON with fields gold and found: lists of [start, end] pairs",
     )
     parser.add_argument(
+        "--language",
+        default="ru",
+        help="the code of the language of the recording (default: ru)",
+    )
+    parser.add_argument(
         "--json",
         type=Path,
         help="where to write the machine-readable report",
@@ -83,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             report = evaluate(
                 parse_reference(text),
                 result,
+                languages.get(arguments.language),
                 keep_fillers=not arguments.drop_fillers,
             )
         else:
@@ -90,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
             report = evaluate_speakers(
                 blocks,
                 result,
+                languages.get(arguments.language),
                 keep_fillers=not arguments.drop_fillers,
                 unlabelled=unlabelled,
             )

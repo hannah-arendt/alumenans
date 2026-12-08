@@ -4,8 +4,16 @@ import re
 from functools import lru_cache
 
 from alumenans.text import WORD
-from alumenans.lexicon import base_forms
+from alumenans import languages, lexicon
 from alumenans.paths import RESOURCES
+
+
+
+def base_forms(word):
+    # The list is Russian's and is read as Russian until it moves into the
+    # pack with the other detectors.
+    return lexicon.base_forms(word, languages.get("ru"))
+
 
 CURATED_PATH = RESOURCES / "names-and-organizations.txt"
 

@@ -274,6 +274,10 @@ class AppApiTests(unittest.TestCase):
             "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
             "reasons": ["lexicon", "speech_model"], "suggestion": None,
         }])
+        self.assertEqual(
+            self.api.known_words(["Морем", "мгазин"]),
+            {"ok": True, "known": {"Морем": True, "мгазин": False}},
+        )
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 

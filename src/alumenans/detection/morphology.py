@@ -4,32 +4,17 @@ import re
 import threading
 from functools import lru_cache
 
+from alumenans.languages.ru.dictionary import analyzer
+
 
 # Separate locks: a long load of one model must not hold up the work of
 # the other one or of the whole program.
 _morph = None
-
-
-_pymorphy = None
-
-
 _morph_lock = threading.Lock()
-_pymorphy_lock = threading.Lock()
 
 
 UD_CASE = {"Nom": "nomn", "Gen": "gent", "Dat": "datv",
            "Acc": "accs", "Ins": "ablt", "Loc": "loct"}
-
-
-def word_analyzer():
-    """The dictionary of the language (pymorphy3): whether a word is known,
-    its base form, its other forms."""
-    global _pymorphy
-    with _pymorphy_lock:
-        if _pymorphy is None:
-            import pymorphy3
-            _pymorphy = pymorphy3.MorphAnalyzer()
-    return _pymorphy
 
 
 def morph_tools():
@@ -44,7 +29,7 @@ def morph_tools():
         if _morph is None:
             from natasha import Segmenter, NewsEmbedding, NewsMorphTagger
             _morph = (Segmenter(), NewsMorphTagger(NewsEmbedding()))
-    return _morph, word_analyzer()
+    return _morph, analyzer()
 
 
 @lru_cache(maxsize=4096)

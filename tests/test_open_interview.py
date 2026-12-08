@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from alumenans import languages
 from alumenans.document.editing import EditError
 from alumenans.document.interview import PROOFREADING, Interview, validate
 from alumenans.document.transcript import from_machine_turns
@@ -48,7 +49,7 @@ class OpenInterviewTests(unittest.TestCase):
         )
         machine = from_machine_turns(turns)
         self.store.create(machine, Details())
-        self.interview = OpenInterview(self.store, Interview(transcript=machine))
+        self.interview = OpenInterview(self.store, Interview(transcript=machine), languages.get("ru"))
         return self.interview
 
     def texts(self):
