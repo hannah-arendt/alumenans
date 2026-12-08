@@ -36,9 +36,9 @@ from alumenans.document.transcript import (
     Turn,
     TurnId,
     changed_turns,
-    letters,
 )
 from alumenans.storage.interview_store import InterviewStore
+from alumenans.text import letters
 
 
 class StaleRevision(Exception):

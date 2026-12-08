@@ -31,7 +31,7 @@ SEPARATOR = re.compile(r"\s*[-_]\s*")
 
 # Interview number: usually just digits, but a leading letter also occurs,
 # as in «С8».
-NUMBER = re.compile(r"^([A-Za-zА-Яа-яЁё]{0,2})(\d{1,3})$")
+NUMBER = re.compile(r"^([^\W\d_]{0,2})(\d{1,3})$")
 
 # A trailing digit on the pseudonym is the recording's number within an
 # interrupted interview.

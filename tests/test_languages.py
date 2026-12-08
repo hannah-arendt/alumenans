@@ -14,11 +14,9 @@ from alumenans.paths import PACKAGE_DIR, RESOURCES
 STILL_TO_CLEAN = {
     "api.py",
     "detection/curated.py",
-    "detection/filters.py",
     "detection/patterns.py",
     "detection/spans.py",
     "detection/suggestions.py",
-    "entities.py",
     "evaluation.py",
     "interview_name.py",
     "lexicon.py",
@@ -31,7 +29,7 @@ STILL_TO_CLEAN = {
     "transcription/worker.py",
 }
 # The same for the page's script: the number of its lines that do.
-PAGE_LINES_STILL_TO_CLEAN = 12
+PAGE_LINES_STILL_TO_CLEAN = 11
 
 
 def _foreign(text: str) -> bool:

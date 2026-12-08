@@ -6,11 +6,9 @@ start of a sentence for a name. Measured on the corpus, this one test
 removes nearly every false finding that a longer list of rules did
 (`docs/local/DETECTION-EXPERIMENT.md`, section 10.3)."""
 
-import re
-
 from alumenans.detection.morphology import morph_tools
+from alumenans.text import WORD
 
-_ENTITY_WORD = re.compile(r"[A-Za-zА-Яа-яЁё]+(?:-[A-Za-zА-Яа-яЁё]+)*")
 
 # The parts of speech, in pymorphy3's names, that a name or a place is not.
 _NON_ENTITY_POS = {
@@ -23,7 +21,7 @@ def can_be_a_name(wording):
     when they are one word that the dictionary reads first as a verb, a
     particle and so on. Several words always can."""
 
-    words = _ENTITY_WORD.findall(wording)
+    words = WORD.findall(wording)
     if len(words) != 1:
         return True
     try:

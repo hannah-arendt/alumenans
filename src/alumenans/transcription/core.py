@@ -13,8 +13,8 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from alumenans.document.transcript import letters
 from alumenans.i18n import t
+from alumenans.text import letters
 
 
 SUPPORTED_MEDIA_EXTENSIONS = frozenset(

@@ -20,8 +20,8 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from alumenans.document.transcript import bare
 from alumenans.transcription.core import TimedWord, clean_recognized_text
+from alumenans.text import bare
 
 FRAME_SECONDS = 0.04
 # A word's other wordings are kept down to this probability, relative to

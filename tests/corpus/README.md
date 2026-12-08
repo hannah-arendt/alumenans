@@ -54,6 +54,12 @@ line per turn, with the personal data the program found already marked.
 [00:16.5]
 ```
 
+A new case is a draft: `case.toml` says `draft = true`. A draft is left
+out of the tests, and a command that is given no case name skips it (`run`,
+`accept`, `sources` and the others), so its numbers are never taken for
+measurements. Name the case to work on it. Delete the line when the
+reference is checked.
+
 Correct it while listening to the recording:
 
 - **Words.** Write what was said, including what the program missed.

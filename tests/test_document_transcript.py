@@ -10,17 +10,16 @@ from alumenans.document.transcript import (
     Transcript,
     Turn,
     Word,
-    bare,
     changed_turns,
     divide_time,
     from_machine_turns,
-    letters,
     occurrences,
     span_words,
     validate,
     word_ranges,
     words_in_range,
 )
+from alumenans.text import bare, letters
 
 
 def machine_turn(speaker, text, start=0.0, step=1.0, length=0.8):

@@ -21,10 +21,10 @@ from alumenans.document.editing import (
 from alumenans.document.transcript import (
     Author,
     from_machine_turns,
-    letters,
     validate,
 )
 from alumenans.paths import PACKAGE_DIR
+from alumenans.text import letters
 
 REPO = PACKAGE_DIR.parents[1]
 

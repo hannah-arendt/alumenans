@@ -27,7 +27,8 @@ from alumenans.detection.models import MODEL_STATE
 from alumenans.detection.patterns import contact_spans
 from alumenans.detection.spans import gliner_spans, natasha_spans
 from alumenans.document.interview import PERSONAL_DATA, Interview
-from alumenans.document.transcript import Span, Transcript, bare, span_words, words_in_range
+from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
+from alumenans.text import bare
 
 REPEAT = "repeat"
 POLICY = "policy"

@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 
-from alumenans.detection.patterns import WORD_RE
+from alumenans.text import WORD
 from alumenans.lexicon import base_forms
 from alumenans.paths import RESOURCES
 
@@ -120,7 +120,7 @@ def curated_index():
         if kind is None:
             continue
         for form in (entry.get("canonical"), *(entry.get("aliases") or [])):
-            words = WORD_RE.findall(str(form or ""))
+            words = WORD.findall(str(form or ""))
             if not words or len(words) > CURATED_MAX_WORDS:
                 continue
             name = tuple(base_forms(word) for word in words)
@@ -148,7 +148,7 @@ def curated_spans(text):
     index = curated_index()
     if not index:
         return []
-    positions = [(m.group(0), m.start(), m.end()) for m in WORD_RE.finditer(text)]
+    positions = [(m.group(0), m.start(), m.end()) for m in WORD.finditer(text)]
     forms = [base_forms(word) for word, _, _ in positions]
 
     found = []

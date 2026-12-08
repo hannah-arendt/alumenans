@@ -17,8 +17,8 @@ from functools import lru_cache
 from typing import Iterable, Iterator
 
 from alumenans.detection.morphology import word_analyzer
-from alumenans.document.transcript import bare
 from alumenans.paths import RESOURCES
+from alumenans.text import bare
 
 # The public names that ship with the program: one more vocabulary.
 SHIPPED_VOCABULARY = RESOURCES / "names-and-organizations.txt"

@@ -43,7 +43,8 @@ CLOSING_LINE = re.compile(
 PLAIN_SPEAKER_LINE = re.compile(
     r"^\s*(?:Спикер|СПИКЕР|Speaker)\s*(\d{1,2})\s*[:.]\s*(.*)$"
 )
-WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁё]+(?:[-'’][0-9A-Za-zА-Яа-яЁё]+)*")
+# What is counted: a word or a number, of letters and digits of any script.
+WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
 FILLER = re.compile(
     r"^(?:[аэоумх](?:-[аэоумх])*|угу|ага|мг+|хм+|эм+|ээ+|мм+|ну|вот)$"
 )

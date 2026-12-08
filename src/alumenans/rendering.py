@@ -14,8 +14,9 @@ from __future__ import annotations
 
 from alumenans.detection.morphology import grammar_of, inflect_word
 from alumenans.document.interview import EntityId, Interview
-from alumenans.document.transcript import Span, Turn, WordId, bare, span_words, word_ranges
+from alumenans.document.transcript import Span, Turn, WordId, span_words, word_ranges
 from alumenans.i18n import t
+from alumenans.text import bare
 
 
 def replacements(interview: Interview) -> dict[Span, str]:

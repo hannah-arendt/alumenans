@@ -68,6 +68,11 @@ language = "ru"
 # Number of people speaking.
 speakers = 2
 
+# The reference is not checked by a person yet. Such a case is left out of
+# the tests and of every command that is not given its name. Delete this
+# line when the reference is checked.
+draft = true
+
 # Optional: the researcher's notes, as a text file.
 # notes = "notes.txt"
 """
@@ -107,6 +112,12 @@ class Case:
     @property
     def language(self) -> str:
         return str(self.manifest.get("language") or "ru")
+
+    @property
+    def draft(self) -> bool:
+        """Whether the reference is still to be checked by a person."""
+
+        return bool(self.manifest.get("draft"))
 
     @property
     def margin(self) -> float:
@@ -180,9 +191,11 @@ def discover(roots: list[Path] | None = None) -> list[Case]:
 
 
 def select(names: list[str]) -> list[Case]:
+    """The cases named; with no name, every case that is not a draft."""
+
     cases = discover()
     if not names:
-        return cases
+        return [case for case in cases if not case.draft]
     chosen = [
         case for case in cases if case.name in names or case.folder.name in names
     ]
@@ -632,7 +645,8 @@ def marked_reference(interview) -> str:
     makes no difference, as it makes none in the reference."""
 
     from alumenans import rendering
-    from alumenans.document.transcript import bare, span_words
+    from alumenans.document.transcript import span_words
+    from alumenans.text import bare
 
     transcript = interview.transcript
     marked = {}
@@ -825,7 +839,7 @@ def command_list(arguments) -> int:
                 stage for stage in STAGES if case.snapshot_path(stage).is_file()
             ) or "none"),
         ]
-        print(f"{case.name}: " + "; ".join(parts))
+        print(f"{case.name}{' (draft)' if case.draft else ''}: " + "; ".join(parts))
     return 0
 
 

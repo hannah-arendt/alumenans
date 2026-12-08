@@ -3,10 +3,9 @@ their form."""
 
 import re
 
-WORD_RE = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
 
-_LB = r"(?<![0-9A-Za-zА-Яа-яЁё_])"
-_RB = r"(?![0-9A-Za-zА-Яа-яЁё_])"
+_LB = r"(?<!\w)"
+_RB = r"(?!\w)"
 
 CONTACT_RES = [
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),

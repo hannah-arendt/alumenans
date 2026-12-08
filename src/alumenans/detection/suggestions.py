@@ -74,7 +74,7 @@ def suggestions(interview: Interview, open: list[Evidence]) -> list[Suggestion]:
             }
             for index, (text, entity, finding) in enumerate(named)
         ],
-        base_forms=base_forms,
+        base_forms,
     )
 
     taken = _numbers_in_use(interview)

@@ -17,9 +17,10 @@ from typing import Iterable, Mapping
 
 from alumenans.document.interview import PROOFREADING, Dismissal
 from alumenans.document.transcript import (
-    Span, Transcript, Turn, Word, WordId, bare, span_words,
+    Span, Transcript, Turn, Word, WordId, span_words,
 )
 from alumenans.lexicon import Lexicon
+from alumenans.text import bare
 
 SPEECH_MODEL = "speech_model"
 LEXICON = "lexicon"

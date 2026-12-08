@@ -2903,7 +2903,7 @@ function renderProofIssues(){
   // Remembering a word makes it known to the study: of use only where the
   // flag says the word is not known.
   const canRemember = issue.reasons.includes("lexicon")
-    && /^[A-Za-zА-Яа-яЁё'-]+$/.test(String(issue.text || "").trim());
+    && /^[\p{L}'-]+$/u.test(String(issue.text || "").trim());
   const reasons = issue.reasons.map(reason => PROOF_REASONS[reason]);
   $("proofIssues").innerHTML = `
     <article class="proof-issue" data-proof-issue-row="${escAttr(issue.id)}">
