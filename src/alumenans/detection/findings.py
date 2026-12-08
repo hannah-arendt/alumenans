@@ -1,13 +1,11 @@
 """Personal data in a transcript: what the program finds, as hints.
 
-Readers look at the text of one turn and say which characters look like a
-name, a place, a contact and so on. `claims` lays what they return over
-the words; the policy, `findings`, turns the claims into findings, at most
-one on any word.
+The detectors of a language look at the text of one turn and say which
+characters look like a name, a place, a contact and so on. `claims` lays
+what they return over the words; the policy, `findings`, turns the claims
+into findings, at most one on any word.
 
-    transcript ──▶ readers ──▶ claims ──┐
-                                        ├──▶ policy ──▶ findings
-                           dictionary ──┘
+    transcript ──▶ detectors ──▶ claims ──▶ policy ──▶ findings
 
 Findings are computed from the transcript and never stored. What the
 person decides about them is in the interview value
@@ -19,15 +17,12 @@ behind the policy.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Iterable
+from typing import Iterable
 
-from alumenans.detection.curated import curated_spans
-from alumenans.detection.filters import can_be_a_name
-from alumenans.detection.models import MODEL_STATE
-from alumenans.detection.patterns import contact_spans
-from alumenans.detection.spans import gliner_spans, natasha_spans
+from alumenans.detection.detectors import Detector
 from alumenans.document.interview import PERSONAL_DATA, Interview
 from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
+from alumenans.languages import Language
 from alumenans.text import bare
 
 REPEAT = "repeat"
@@ -36,11 +31,6 @@ POLICY = "policy"
 # Shorter wordings give false repeats: a two-letter name turns up as an
 # ordinary word.
 SHORTEST_REPEAT = 3
-
-# Text in; character ranges out, each {"start", "stop", "cat", "by"} and,
-# if the reader has one, a "score".
-Reader = Callable[[str], list[dict]]
-
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
@@ -52,65 +42,54 @@ class Evidence:
     # "person", "org", "place", "contact", "age", "birth". A place may say
     # its kind: "place:city".
     category: str
-    # The name of a reader, REPEAT or POLICY.
+    # The name of a detector, REPEAT or POLICY.
     source: str
-    # From 0 to 1: how sure the source is. A reader that cannot say is
-    # taken to be sure, so a higher score alone must not win.
+    # From 0 to 1: how sure the source is. A detector that cannot say is
+    # taken to be sure, so a higher score alone must not win. Below 0, a
+    # detector speaks against: these words are not of this category.
     score: float = 1.0
-    # What this rests on. Empty for a reader.
+    # What this rests on. Empty for a detector.
     because: tuple[Evidence, ...] = ()
 
 
-def available_readers() -> tuple[Reader, ...]:
-    """The readers there are; GLiNER only when its model is loaded."""
-
-    ready = MODEL_STATE.get("gliner") == "ready"
-    return (contact_spans, natasha_spans, curated_spans) + ((gliner_spans,) if ready else ())
-
-
-def detect(transcript: Transcript, readers: Iterable[Reader] | None = None) -> list[Evidence]:
+def detect(transcript: Transcript, language: Language) -> list[Evidence]:
     """Everything in the transcript that looks like personal data, in the
     order of the text. No two findings share a word."""
 
-    if readers is None:
-        readers = available_readers()
-    return findings(claims(transcript, readers), transcript)
+    detectors = [detector for detector in language.detectors if detector.available()]
+    return findings(claims(transcript, detectors), transcript)
 
 
-def claims(transcript: Transcript, readers: Iterable[Reader]) -> list[Evidence]:
-    """What the readers see in each turn, on whole words. A reader that
-    says the same of the same words twice is heard once."""
+def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Evidence]:
+    """What the detectors say of each turn, on whole words. A detector
+    that says the same of the same words twice is heard once."""
 
-    readers = tuple(readers)
+    detectors = tuple(detectors)
     found: dict[tuple, Evidence] = {}
     for turn in transcript.turns:
-        for reader in readers:
-            for item in reader(turn.text):
-                first, count = words_in_range(turn, item["start"], item["stop"])
+        for detector in detectors:
+            for item in detector.read(turn.text):
+                first, count = words_in_range(turn, item.start, item.stop)
                 if not count:
                     continue
                 span = (turn.words[first].id, turn.words[first + count - 1].id)
-                claim = Evidence(span, item["cat"], item["by"], item.get("score", 1.0))
-                said = found.setdefault((span, claim.category, claim.source), claim)
-                if claim.score > said.score:
-                    found[span, claim.category, claim.source] = claim
+                said = found.get((span, item.category, detector.name))
+                if said is None or abs(item.score) > abs(said.score):
+                    found[span, item.category, detector.name] = Evidence(
+                        span, item.category, detector.name, item.score
+                    )
     return list(found.values())
 
 
-def findings(
-    claims: Iterable[Evidence],
-    transcript: Transcript,
-    can_be_a_name: Callable[[str], bool] = can_be_a_name,
-) -> list[Evidence]:
+def findings(claims: Iterable[Evidence], transcript: Transcript) -> list[Evidence]:
     """The policy: at most one finding on any word, in the order of the
     text.
 
     Claims on the same words are one candidate, of the category with the
-    most score behind it. Of two candidates that share a word the longer
-    is kept. A wording found once is a finding wherever it occurs."""
-
-    def wording(span: Span) -> str:
-        return " ".join(word.text for word in span_words(transcript, span))
+    most score behind it, those that speak against it counted in; a
+    category with nothing left behind it is no candidate. Of two candidates
+    that share a word the longer is kept. A wording found once is a finding
+    wherever it occurs."""
 
     def place(span: Span) -> tuple[int, int, int]:
         turn, first = transcript.positions[span[0]]
@@ -118,8 +97,6 @@ def findings(
 
     together: dict[Span, list[Evidence]] = {}
     for claim in claims:
-        if _base(claim.category) in ("person", "place") and not can_be_a_name(wording(claim.span)):
-            continue
         together.setdefault(claim.span, []).append(claim)
 
     candidates = []
@@ -127,14 +104,17 @@ def findings(
         support: dict[str, float] = {}
         for claim in same_words:
             support[_base(claim.category)] = support.get(_base(claim.category), 0.0) + claim.score
-        # On a tie, the category claimed first.
-        category = max(support, key=support.get)
+        # The categories something speaks for. On a tie, the one claimed first.
+        claimed = dict.fromkeys(_base(claim.category) for claim in same_words if claim.score > 0)
+        category = max(claimed, key=support.get, default=None)
+        if category is None or support[category] <= 0:
+            continue
         because = tuple(claim for claim in same_words if _base(claim.category) == category)
         candidates.append(
             Evidence(
                 span,
                 # With its kind, if a claim names one.
-                max((claim.category for claim in because), key=len),
+                max((claim.category for claim in because if claim.score > 0), key=len),
                 POLICY,
                 max(claim.score for claim in because),
                 because,

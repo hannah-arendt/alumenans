@@ -175,14 +175,14 @@ class InstallerContentsTests(unittest.TestCase):
 
 class ResourceTests(unittest.TestCase):
     def test_interface_and_dictionary_live_in_the_package(self):
-        for name in (
-            "app.html",
-            "names-and-organizations.txt",
-            "ALumenans_logo.ico",
-            "ALumenans_logo.png",
+        for path in (
+            RESOURCES / "app.html",
+            RESOURCES / "ALumenans_logo.ico",
+            RESOURCES / "ALumenans_logo.png",
+            PACKAGE_DIR / "languages" / "ru" / "public-names.txt",
         ):
-            with self.subTest(name=name):
-                self.assertTrue((RESOURCES / name).is_file())
+            with self.subTest(path=path.name):
+                self.assertTrue(path.is_file())
 
     def test_there_is_only_one_dictionary(self):
         # Two lists of the same thing raise the question "which one do I

@@ -1,7 +1,16 @@
 """Russian."""
 
+from pathlib import Path
+
+from alumenans import lexicon
+from alumenans.detection.detectors import CONTACTS, Detector, gliner, names_list
 from alumenans.languages import Dictionary, Language
-from alumenans.languages.ru import dictionary
+from alumenans.languages.ru import detectors, dictionary
+
+# People and organizations that are publicly known. The list was made by
+# and for one community of researchers; its real place is not the language
+# (`docs/local/TODO.md`).
+PUBLIC_NAMES = Path(__file__).with_name("public-names.txt")
 
 LANGUAGE = Language(
     code="ru",
@@ -12,4 +21,13 @@ LANGUAGE = Language(
         "хм", "мхм", "мг", "мгм", "угу", "ага",
     }),
     dictionary=Dictionary(dictionary.knows, dictionary.base_forms),
+    vocabularies=(PUBLIC_NAMES,),
+    detectors=(
+        CONTACTS,
+        detectors.RUSSIAN_CONTACTS,
+        Detector("natasha", detectors.natasha),
+        names_list(PUBLIC_NAMES, lambda word: lexicon.base_forms(word, LANGUAGE)),
+        gliner(detectors.GLINER_PROMPTS, detectors.GLINER_THRESHOLD),
+        Detector("part_of_speech", detectors.part_of_speech),
+    ),
 )

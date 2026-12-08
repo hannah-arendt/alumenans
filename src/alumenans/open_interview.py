@@ -210,7 +210,7 @@ class OpenInterview:
             transcript = self._value.transcript
             found = None if fresh else self._found
         if found is None or found[0] is not transcript:
-            findings = detect(transcript)
+            findings = detect(transcript, self._language)
             with self._lock:
                 self._found = (transcript, findings)
         with self._lock:

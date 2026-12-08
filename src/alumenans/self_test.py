@@ -54,23 +54,29 @@ def _check_imports() -> str:
 def _check_resources() -> str:
     from alumenans.paths import RESOURCES
 
-    for name in ("app.html", "i18n.js", "names-and-organizations.txt", "ALumenans_logo.ico"):
+    for name in ("app.html", "i18n.js", "ALumenans_logo.ico"):
         if not (RESOURCES / name).is_file():
             raise AssertionError(f"missing {RESOURCES / name}")
+    # What a language pack ships beside its code.
+    from alumenans import languages
+
+    for path in languages.get("ru").vocabularies:
+        if not path.is_file():
+            raise AssertionError(f"missing {path}")
     return str(RESOURCES)
 
 
 def _check_text_pipeline() -> str:
     from alumenans import languages
-    from alumenans.detection.spans import natasha_spans
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
     from alumenans.proofreading import check
 
-    people = [s for s in natasha_spans(SAMPLE) if s["cat"] == "person"]
+    russian = languages.get("ru")
+    natasha = next(detector for detector in russian.detectors if detector.name == "natasha")
+    people = [found for found in natasha.read(SAMPLE) if found.category == "person"]
     if not people:
         raise AssertionError(f"Natasha found no person in {SAMPLE!r}")
-    russian = languages.get("ru")
     forms = russian.dictionary.base_forms("петровым")
     if "петров" not in forms:
         raise AssertionError(f"the dictionary's base forms of 'петровым' are {sorted(forms)!r}")

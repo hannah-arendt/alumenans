@@ -13,9 +13,6 @@ from alumenans.paths import PACKAGE_DIR, RESOURCES
 # takes files out of this list; the last one deletes it.
 STILL_TO_CLEAN = {
     "api.py",
-    "detection/curated.py",
-    "detection/patterns.py",
-    "detection/spans.py",
     "detection/suggestions.py",
     "evaluation.py",
     "interview_name.py",

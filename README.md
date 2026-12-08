@@ -331,7 +331,7 @@ the anonymization models (GLiNER, Natasha) load in the app.
 
 - patterns for contacts and identification numbers;
 - Natasha NER;
-- the shipped list of public names, `resources/names-and-organizations.txt`;
+- the shipped list of public names, `languages/ru/public-names.txt`;
 - GLiNER, which also names the kind of a place (a city, a country).
 
 It then drops one kind of false positive: a single word that the

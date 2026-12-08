@@ -376,7 +376,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
             for place, index in enumerate(spoken)
         ]
     )
-    found = findings.detect(transcript)
+    found = findings.detect(transcript, case.pack)
 
     def wording(span) -> str:
         return " ".join(word.text for word in span_words(transcript, span))

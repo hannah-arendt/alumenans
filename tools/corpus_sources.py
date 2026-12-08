@@ -27,7 +27,7 @@ import corpus
 
 # What a source returns is kept under this number; raise it when the
 # sources below change, so that old files are not read.
-KEPT_FORMAT = 4
+KEPT_FORMAT = 5
 
 # GLiNER is asked once, at the lowest threshold; the higher ones are cut
 # from what it returned.
@@ -47,32 +47,38 @@ PROMPTS = {
 CATEGORIES = ("person", "org", "place")
 
 
-def _parts() -> dict:
-    """The sources that need no model loaded on demand, in the program's order."""
-
-    from alumenans.detection.curated import curated_spans
-    from alumenans.detection.patterns import contact_spans
-    from alumenans.detection.spans import natasha_spans
-
-    return {"contact": contact_spans, "natasha": natasha_spans, "public list": curated_spans}
+# The corpus is Russian: the sources are the detectors of the Russian pack.
+MODEL = "gliner"
+NAME_TEST = "part_of_speech"
 
 
-PART_NAMES = ("contact", "natasha", "public list")
-ALL = PART_NAMES + ("gliner",)
+def _detectors() -> dict:
+    """The Russian pack's detectors, by name."""
+
+    from alumenans import languages
+
+    return {detector.name: detector for detector in languages.get("ru").detectors}
+
+
+# The detectors that need no model loaded on demand, in the pack's order,
+# and all that make claims. The name test only speaks against: it is the
+# "filter" of the tables below.
+PART_NAMES = tuple(name for name in _detectors() if name not in (MODEL, NAME_TEST))
+ALL = PART_NAMES + (MODEL,)
 
 
 def _today() -> tuple[str, float]:
     """The program's prompts and threshold for GLiNER."""
 
-    from alumenans.detection.spans import GLINER_THRESHOLD
+    from alumenans.languages.ru.detectors import GLINER_THRESHOLD
 
     return ("today", GLINER_THRESHOLD)
 
 
 def _prompts() -> dict:
-    from alumenans.detection.spans import GLINER_LABELS
+    from alumenans.languages.ru.detectors import GLINER_PROMPTS
 
-    return {"today": dict(GLINER_LABELS), **PROMPTS}
+    return {"today": dict(GLINER_PROMPTS), **PROMPTS}
 
 
 # ---------------------------------------------------------------------------
@@ -117,14 +123,14 @@ def read_case(number: int, case: corpus.Case) -> Read:
             return Read(number, transcript, listed, len(list(transcript.words())), stored["kept"], stored["seconds"])
 
     kept, seconds = {}, {}
-    sources = dict(_parts())
-    from alumenans.detection.spans import gliner_spans
+    from alumenans.detection.detectors import gliner
 
+    sources = {name: detector.read for name, detector in _detectors().items() if name != MODEL}
     for name, labels in _prompts().items():
-        sources["gliner/" + name] = lambda turn_text, labels=labels: gliner_spans(turn_text, labels, THRESHOLDS[0])
+        sources[MODEL + "/" + name] = gliner(labels, THRESHOLDS[0]).read
     for name, source in sources.items():
         began = time.perf_counter()
-        kept[name] = {turn_text: source(turn_text) for turn_text in texts}
+        kept[name] = {turn_text: [list(found) for found in source(turn_text)] for turn_text in texts}
         seconds[name] = time.perf_counter() - began
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps({"digest": digest, "kept": kept, "seconds": seconds}, ensure_ascii=False), encoding="utf-8")
@@ -139,7 +145,7 @@ def read_case(number: int, case: corpus.Case) -> Read:
 @dataclass(frozen=True)
 class Setup:
     parts: tuple[str, ...] = ALL
-    # Whether the program's filter is on.
+    # Whether the name test, which speaks against claims, is on.
     filtered: bool = True
     # GLiNER's prompts and threshold; None for the program's.
     gliner: tuple[str, float] | None = None
@@ -171,21 +177,19 @@ def _run(read: Read, setup: Setup) -> list[dict]:
     from alumenans.detection import findings
     from alumenans.document.transcript import span_words, word_ranges
 
-    def kept(name):
-        return lambda text: read.kept[name][text]
+    from alumenans.detection.detectors import Detector, Found
 
-    def gliner(text):
+    def kept(name, stored=None, threshold=0.0):
+        said = read.kept[stored or name]
+        return Detector(name, lambda text: [Found(*item) for item in said[text] if abs(item[3]) >= threshold])
+
+    detectors = [kept(name) for name in PART_NAMES if name in setup.parts]
+    if MODEL in setup.parts:
         prompts, threshold = setup.gliner or _today()
-        return [span for span in read.kept["gliner/" + prompts][text] if span["score"] >= threshold]
-
-    readers = [kept(name) for name in PART_NAMES if name in setup.parts]
-    if "gliner" in setup.parts:
-        readers.append(gliner)
-    claims = findings.claims(read.transcript, readers)
+        detectors.append(kept(MODEL, MODEL + "/" + prompts, threshold))
     if setup.filtered:
-        found = findings.findings(claims, read.transcript)
-    else:
-        found = findings.findings(claims, read.transcript, lambda wording: True)
+        detectors.append(kept(NAME_TEST))
+    found = findings.findings(findings.claims(read.transcript, detectors), read.transcript)
 
     transcript = read.transcript
     listed = []

@@ -63,7 +63,7 @@ class BuildTests(unittest.TestCase):
             "app.py",
             "transcription/worker.py",
             "resources/app.html",
-            "resources/names-and-organizations.txt",
+            "languages/ru/public-names.txt",
         ):
             with self.subTest(wanted=wanted):
                 self.assertIn(wanted, names)

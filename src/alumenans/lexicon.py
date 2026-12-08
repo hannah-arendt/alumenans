@@ -17,12 +17,7 @@ from functools import lru_cache
 from typing import Iterable, Iterator
 
 from alumenans.languages import Language
-from alumenans.paths import RESOURCES
 from alumenans.text import bare, key
-
-# The public names that ship with the program: one more vocabulary.
-SHIPPED_VOCABULARY = RESOURCES / "names-and-organizations.txt"
-
 
 class Lexicon:
     """The dictionary and the fillers of a language and the given
@@ -52,9 +47,11 @@ class Lexicon:
 
 
 def study_lexicon(language: Language, vocabularies: Iterable[str] = ()) -> Lexicon:
-    """The lexicon of a study: the shipped vocabulary and the study's own."""
+    """The lexicon of a study: the vocabularies that ship with the language
+    and the study's own."""
 
-    return Lexicon(language, (SHIPPED_VOCABULARY.read_text(encoding="utf-8"), *vocabularies))
+    shipped = (path.read_text(encoding="utf-8") for path in language.vocabularies)
+    return Lexicon(language, (*shipped, *vocabularies))
 
 
 def vocabulary_words(text: str, language: Language) -> Iterator[str]:

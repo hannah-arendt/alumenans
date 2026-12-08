@@ -12,7 +12,11 @@ from __future__ import annotations
 
 import importlib
 from dataclasses import dataclass
-from typing import Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Callable, Mapping
+
+if TYPE_CHECKING:
+    from alumenans.detection.detectors import Detector
 
 
 class UnknownLanguage(LookupError):
@@ -44,6 +48,12 @@ class Language:
     fillers: frozenset[str] = frozenset()
     # None for a language the program has no dictionary of.
     dictionary: Dictionary | None = None
+    # Lists of words and names that ship with the language and that the
+    # lexicon takes for words beside the dictionary's.
+    vocabularies: tuple[Path, ...] = ()
+    # What finds personal data in a text of the language. Which detectors,
+    # and how many, is the pack's own choice.
+    detectors: tuple[Detector, ...] = ()
 
 
 def get(code: str) -> Language:
