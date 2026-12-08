@@ -21,7 +21,7 @@ from alumenans.paths import (
 from alumenans.transcription.core import existing_directory
 from alumenans.transcription.service import WORKER_MODULE, worker_python
 
-FIRST_RUN_MARK = state_file(".installed", legacy=".установлено")
+FIRST_RUN_MARK = state_file(".installed")
 
 
 NL2 = chr(10) * 2
@@ -188,7 +188,7 @@ def stabilize_wallpaper():
         pass
 
 
-STARTUP_LOG = state_file(".startup.log", legacy=".запуск.log")
+STARTUP_LOG = state_file(".startup.log")
 
 
 def _write_startup_log(lines):

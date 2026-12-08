@@ -169,7 +169,7 @@ class EncryptedFileTests(unittest.TestCase):
 
     def test_a_wrong_key_does_not_open_the_file(self):
         with StudyStore(self.path, self.secret) as store:
-            store.ensure_study()
+            store.ensure_study("ru")
         wrong = StudySecret(self.secret.salt, os.urandom(32))
 
         with self.assertRaises(cipher.WrongPassword):
@@ -202,7 +202,7 @@ class EncryptedFileTests(unittest.TestCase):
         path = self.folder / STUDY_FILE_NAME
         store = StudyStore(path, self.secret)
         try:
-            study_id = store.ensure_study()
+            study_id = store.ensure_study("ru")
             store.save_study(study_id, title=NAME)
             self.assertNotIn(NAME.encode("utf-8"), on_disk(path))
         finally:

@@ -89,7 +89,7 @@ def default_language() -> str:
     An existing installation (the first-run mark is there) keeps Russian,
     which is all it ever showed. A fresh one follows the operating system."""
 
-    if state_file(".installed", legacy=".установлено").exists():
+    if state_file(".installed").exists():
         return DEFAULT
     return system_language()
 

@@ -32,23 +32,10 @@ INSTALL_ROOT = (
 )
 
 
-def state_file(name: str, legacy: str | None = None) -> Path:
-    """A file the program keeps next to itself (first-run mark, last folder, …).
+def state_file(name: str) -> Path:
+    """A file the program keeps next to itself (first-run mark, last folder, …)."""
 
-    Before 0.3.0 these files had Russian names. If only the legacy file
-    exists, it is renamed to `name` so existing installs keep their state;
-    if renaming is impossible (a read-only app bundle), the legacy path is
-    returned and keeps working."""
-
-    path = INSTALL_ROOT / name
-    if legacy:
-        old = INSTALL_ROOT / legacy
-        if old.exists() and not path.exists():
-            try:
-                old.replace(path)
-            except OSError:
-                return old
-    return path
+    return INSTALL_ROOT / name
 
 
 def models_home() -> Path:

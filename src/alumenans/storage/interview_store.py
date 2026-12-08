@@ -34,7 +34,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -87,7 +87,8 @@ CREATE TABLE interview (
     recording TEXT NOT NULL,  -- the recording's file name
     duration  REAL NOT NULL,
     guide     TEXT NOT NULL,
-    notes     TEXT NOT NULL
+    notes     TEXT NOT NULL,
+    language  TEXT NOT NULL   -- the code of the language it is recorded in
 );
 
 -- The decisions. Their words and turns are checked when the interview is
@@ -152,6 +153,9 @@ class Details:
     duration: float = 0.0
     guide: str = ""
     notes: str = ""
+    # The code of the language of the study it was made in. An interview
+    # file travels alone, so it says its language itself.
+    language: str = ""
 
 
 class InterviewStore:
@@ -202,12 +206,13 @@ class InterviewStore:
             connection.execute("DELETE FROM turns")
             connection.execute("DELETE FROM document")
             connection.execute(
-                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?)",
                 (
                     details.recording,
                     details.duration,
                     details.guide,
                     details.notes,
+                    details.language,
                 ),
             )
             connection.execute(
@@ -288,7 +293,7 @@ class InterviewStore:
 
     def details(self) -> Details | None:
         row = self.connect().execute(
-            "SELECT recording, duration, guide, notes FROM interview"
+            "SELECT recording, duration, guide, notes, language FROM interview"
         ).fetchone()
         return None if row is None else Details(*row)
 
@@ -416,9 +421,10 @@ def interview_path_for(media_path: str | Path, folder: str | Path) -> Path:
     return Path(folder).expanduser() / f"{interview_stem(media_path)}{INTERVIEW_SUFFIX}"
 
 
-def summaries(folder: str | Path, secret: StudySecret) -> tuple[list[dict], list[dict]]:
-    """The interviews in a study folder, and the interview files that can't
-    be read, each with its `name` and the `error`.
+def summaries(folder: str | Path, secret: StudySecret, language: str) -> tuple[list[dict], list[dict]]:
+    """The interviews in the folder of a study in this language, and the
+    interview files that can't be read, each with its `name` and the
+    `error`. An interview in another language is one of those.
 
     An unreadable file is reported and not left out: it may be someone's
     whole interview."""
@@ -431,6 +437,8 @@ def summaries(folder: str | Path, secret: StudySecret) -> tuple[list[dict], list
             continue
         try:
             summary = summarize(item, secret)
+            if summary is not None and summary["language"] != language:
+                raise InterviewFileError(t("project.other_language"))
         except (cipher.CipherError, InterviewFileError) as error:
             unreadable.append({"name": item.name, "error": str(error)})
             continue
@@ -449,7 +457,7 @@ def summarize(path: str | Path, secret: StudySecret) -> dict | None:
     with closing(cipher.connect(path, secret, read_only=True)) as connection:
         if _schema_version(connection) != str(SCHEMA_VERSION):
             raise InterviewFileError(t("project.other_version"))
-        details = connection.execute("SELECT recording, duration FROM interview").fetchone()
+        details = connection.execute("SELECT recording, duration, language FROM interview").fetchone()
         if details is None:
             return None
         turns, edited, key_entries = connection.execute(
@@ -463,6 +471,7 @@ def summarize(path: str | Path, secret: StudySecret) -> dict | None:
             "path": str(path),
             "recording": details[0],
             "duration": details[1],
+            "language": details[2],
             "turns": turns,
             "edited": edited,
             "key_entries": key_entries,

@@ -9,7 +9,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from alumenans import i18n, rendering
+from alumenans import i18n, languages, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.i18n import t
 from alumenans.document.editing import EditError
@@ -31,6 +31,7 @@ from alumenans.storage.exchange import (
 )
 from alumenans.storage.interview_store import (
     Details,
+    InterviewFileError,
     InterviewStore,
     interview_path_for,
     interview_stem,
@@ -43,7 +44,7 @@ from alumenans.transcription.core import (
     validate_speaker_count,
 )
 
-RESEARCHER_FILE = state_file(".researcher", legacy=".исследователь")
+RESEARCHER_FILE = state_file(".researcher")
 
 
 MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
@@ -179,6 +180,8 @@ class AppApi:
         self._interview_lock = threading.RLock()
         self._study = None
         self._study_id = ""
+        # The language of the open study's recordings.
+        self._language = None
         self._study_folder = None
         # The key of the open study, in memory only. None means locked.
         self._study_secret = None
@@ -223,6 +226,8 @@ class AppApi:
             else:
                 interview = store.load()
                 details = store.details()
+                if details is not None and details.language != self._language.code:
+                    raise InterviewFileError(t("project.other_language"))
         except BaseException:
             store.close()
             raise
@@ -256,6 +261,7 @@ class AppApi:
                 duration=float(result.get("duration") or 0.0),
                 guide=str(guide or ""),
                 notes=str(notes or ""),
+                language=self._language.code,
             )
             try:
                 state = self._open_interview(path, (result, details))
@@ -510,9 +516,10 @@ class AppApi:
 
     # -- study -----------------------------------------------------------
 
-    def _study_store(self, *, create=True):
+    def _study_store(self, *, create=True, language=None):
         """The study file lives in the folder the person chose, and opens
-        only once the study is unlocked."""
+        only once the study is unlocked. `language` is the code of the
+        language of a study that is being created."""
 
         folder = self._study_folder
         if folder is None or self._study_secret is None:
@@ -524,8 +531,16 @@ class AppApi:
         if not create and not target.is_file():
             return None
         self._study = StudyStore(target, self._study_secret)
-        self._study.connect()
-        self._study_id = self._study.ensure_study()
+        try:
+            self._study_id = self._study.ensure_study(language)
+            code = self._study.load_study()["language"]
+            try:
+                self._language = languages.get(code)
+            except languages.UnknownLanguage:
+                raise StudyError(t("study.unknown_language", code=code)) from None
+        except BaseException:
+            self._close_study()
+            raise
         return self._study
 
     def _close_study(self):
@@ -536,6 +551,7 @@ class AppApi:
                 pass
         self._study = None
         self._study_id = ""
+        self._language = None
 
     def _study_interviews(self, found):
         """The list of the series' interviews: first the work, then the recordings.
@@ -580,7 +596,9 @@ class AppApi:
             item["number"] = item["number"] or parsed.number
             item["respondent"] = item["respondent"] or parsed.respondent
 
-        found_interviews, unreadable = summaries(self._study_folder, self._study_secret)
+        found_interviews, unreadable = summaries(
+            self._study_folder, self._study_secret, self._language.code
+        )
         self._unreadable_projects = [
             t("api.unreadable_interview", name=item["name"], error=item["error"])
             for item in unreadable
@@ -674,8 +692,10 @@ class AppApi:
             self._study_secret = secret
             return self._study_payload()
 
-    def study_create(self, password=""):
-        """Starts a new study in the chosen folder, protected by a new password."""
+    def study_create(self, password="", language="ru"):
+        """Starts a new study in the chosen folder, protected by a new
+        password. `language` is the code of the language its interviews are
+        recorded in; the window does not ask for it yet."""
 
         with self._study_lock:
             if self._study_folder is None:
@@ -689,6 +709,12 @@ class AppApi:
                     "error": t("study.password_too_short", n=cipher.MIN_PASSWORD_LENGTH),
                 }
             self._study_secret = StudySecret.create(password)
+            try:
+                languages.get(language)
+                self._study_store(language=language)
+            except Exception as error:
+                self._study_secret = None
+                return _failed(error)
             reply = self._study_payload()
             if not reply.get("ok"):
                 self._close_study()
@@ -921,7 +947,7 @@ class AppApi:
                 return _failed(error)
             return {"ok": True, "path": str(store.path)}
 
-    LAST_FOLDER = state_file(".last-folder", legacy=".последняя-папка")
+    LAST_FOLDER = state_file(".last-folder")
 
     def _remember_folder(self, folder):
         """The study folder is chosen once, not on every launch."""

@@ -30,7 +30,7 @@ from sqlcipher3 import dbapi2 as sqlite3
 
 
 STUDY_FILE_NAME = ".study.alumenans"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # The kind of a study document that is a vocabulary.
 VOCABULARY_KIND = "vocabulary"
 
@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS meta (
 
 CREATE TABLE IF NOT EXISTS study (
     id         TEXT PRIMARY KEY,
+    -- The code of the language the interviews are recorded in. Set when
+    -- the study is created and never changed.
+    language   TEXT NOT NULL,
     title      TEXT NOT NULL DEFAULT '',
     guide      TEXT NOT NULL DEFAULT '',
     programme  TEXT NOT NULL DEFAULT '',
@@ -125,15 +128,23 @@ class StudyStore:
             raise StudyError(
                 t("study.open_failed", error=error)
             ) from error
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode = WAL")
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.executescript(SCHEMA)
-        connection.execute(
-            "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
-            (str(SCHEMA_VERSION),),
-        )
-        connection.commit()
+        try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA journal_mode = WAL")
+            connection.execute("PRAGMA foreign_keys = ON")
+            if not connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
+                connection.executescript(SCHEMA)
+                connection.execute(
+                    "INSERT INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
+                )
+                connection.commit()
+            elif _schema_version(connection) != str(SCHEMA_VERSION):
+                # A file made by another version of the program is refused:
+                # there is no conversion between versions.
+                raise StudyError(t("study.other_version"))
+        except BaseException:
+            connection.close()
+            raise
         self._connection = connection
         return connection
 
@@ -154,22 +165,25 @@ class StudyStore:
 
     # -- the study itself --------------------------------------------------
 
-    def ensure_study(self, title: str = "") -> str:
+    def ensure_study(self, language: str | None = None) -> str:
+        """The id of the file's study. A new file gets its study here, in
+        the language given; the language of an existing study stays."""
+
         connection = self.connect()
         row = connection.execute(
             "SELECT id FROM study ORDER BY created_at LIMIT 1"
         ).fetchone()
         if row is not None:
-            if title:
-                self.save_study(str(row["id"]), title=title)
             return str(row["id"])
+        if not language:
+            raise ValueError("a new study needs a language")
         identifier = uuid.uuid4().hex
         now = time.time()
         with connection:
             connection.execute(
-                "INSERT INTO study (id, title, created_at, updated_at) "
+                "INSERT INTO study (id, language, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?)",
-                (identifier, str(title or ""), now, now),
+                (identifier, language, now, now),
             )
         return identifier
 
@@ -362,9 +376,18 @@ class StudyStore:
         identifier = str(row["id"])
         return {
             "id": identifier,
+            "language": str(row["language"]),
             "title": str(row["title"]),
             "guide": str(row["guide"]),
             "programme": str(row["programme"]),
             "notes": str(row["notes"]),
             "updated_at": float(row["updated_at"]),
         }
+
+
+def _schema_version(connection: sqlite3.Connection) -> str | None:
+    try:
+        row = connection.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
+    except sqlite3.Error:
+        return None
+    return None if row is None else str(row[0])

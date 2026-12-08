@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from alumenans import i18n
+from alumenans.storage import cipher
 from alumenans.lexicon import Lexicon
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import STUDY_FILE_NAME, StudyError, StudyStore
@@ -15,6 +16,33 @@ def setUpModule():
     i18n.set_language("en", persist=False)
 
 
+class StudyTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / STUDY_FILE_NAME
+        self.secret = StudySecret(os.urandom(16), os.urandom(32))
+
+    def test_a_study_keeps_the_language_it_was_created_in(self):
+        with StudyStore(self.path, self.secret) as store:
+            with self.assertRaises(ValueError):
+                store.ensure_study()
+            study = store.ensure_study("ru")
+        with StudyStore(self.path, self.secret) as store:
+            self.assertEqual(store.ensure_study("en"), study)
+            self.assertEqual(store.load_study()["language"], "ru")
+
+    def test_a_file_of_another_version_is_refused(self):
+        old = cipher.connect(self.path, self.secret)
+        old.executescript(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+            "INSERT INTO meta VALUES ('schema', '2');"
+        )
+        old.close()
+        with self.assertRaisesRegex(StudyError, "another version"):
+            StudyStore(self.path, self.secret).connect()
+
+
 class VocabularyTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -22,7 +50,7 @@ class VocabularyTests(unittest.TestCase):
         self.folder = Path(temporary.name)
         self.store = StudyStore(self.folder / STUDY_FILE_NAME, StudySecret(os.urandom(16), os.urandom(32)))
         self.addCleanup(self.store.close)
-        self.study = self.store.ensure_study()
+        self.study = self.store.ensure_study("ru")
 
     def file(self, name, text):
         path = self.folder / name

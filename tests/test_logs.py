@@ -58,6 +58,7 @@ class ApplicationErrorTests(unittest.TestCase):
             api = AppApi(transcriber=None)
             api._study_folder = Path(folder)
             api._study_secret = StudySecret(os.urandom(16), os.urandom(32))
+            api._study_store(language="ru")
             api.selected_media = media
             api.transcriber = MagicMock()
             api.transcriber.status.return_value = {"result": {"turns": []}}
@@ -67,6 +68,7 @@ class ApplicationErrorTests(unittest.TestCase):
             ):
                 with self.assertLogs("alumenans.api", "ERROR") as logged:
                     reply = api.interview_create()
+            api._close_study()
         self.assertEqual(reply, {"ok": False, "error": "boom"})
         self.assertIn("Traceback", logged.output[0])
 

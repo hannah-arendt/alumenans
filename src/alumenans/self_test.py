@@ -183,7 +183,7 @@ def _check_encrypted_storage() -> str:
         secret = StudySecret.create("self-test password")
         store = StudyStore(path, secret)
         try:
-            study_id = store.ensure_study()
+            study_id = store.ensure_study("ru")
             store.save_study(study_id, title=SAMPLE)
             # Read while still open: the newest pages are in the WAL then.
             for item in (path, path.with_name(path.name + "-wal")):

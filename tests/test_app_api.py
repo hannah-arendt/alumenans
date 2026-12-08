@@ -21,7 +21,7 @@ from alumenans.launch import (
 )
 from alumenans.dependencies import required_modules
 from alumenans.paths import PACKAGE_DIR
-from alumenans import i18n
+from alumenans import i18n, languages
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import study_path_for
 
@@ -85,10 +85,15 @@ class AppApiTests(unittest.TestCase):
         # An open, unlocked study: nothing about a recording works without one.
         self.api._study_folder = Path(self.temporary.name)
         self.api._study_secret = StudySecret(os.urandom(16), os.urandom(32))
+        self.api._study_store(language="ru")
         self.api.selected_media = self.media
 
     def tearDown(self):
+        self.api._close_study()
         self.temporary.cleanup()
+
+    def interview_files(self):
+        return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
 
     def test_transcription_needs_an_unlocked_study(self):
         self.api._study_secret = None
@@ -159,12 +164,12 @@ class AppApiTests(unittest.TestCase):
         reply = self.api.interview_create()
 
         self.assertFalse(reply["ok"])
-        self.assertEqual(list(Path(self.temporary.name).iterdir()), [self.media])
+        self.assertEqual(self.interview_files(), [])
 
     def test_a_recording_without_saved_work_has_nothing_to_load(self):
         self.assertEqual(self.api.interview_load(), {"ok": True, "state": None})
         self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
-        self.assertEqual(list(Path(self.temporary.name).iterdir()), [self.media])
+        self.assertEqual(self.interview_files(), [])
 
     def test_the_work_opens_without_its_recording(self):
         self.addCleanup(self.api._close_interview)
@@ -178,6 +183,18 @@ class AppApiTests(unittest.TestCase):
         self.assertFalse(opened["audio"])
         self.assertEqual(self.texts(opened["state"]), ["Как вас зовут?"])
         self.assertIsNone(self.api.selected_media)
+
+    def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
+        self.transcriber.result = transcription((1, "Как вас зовут?"))
+        path = self.api.interview_create()["path"]
+        self.api._close_interview()
+        with patch.object(self.api, "_language", languages.Language("en", {})):
+            opened = self.api.interview_open(path)
+            listed = self.api._study_payload()
+        self.assertFalse(opened["ok"])
+        self.assertIn("другом языке", opened["error"])
+        self.assertEqual(len(listed["problems"]), 1)
+        self.assertIsNone(self.api._interview)
 
     def test_only_a_fully_anonymized_interview_is_exported(self):
         self.addCleanup(self.api._close_interview)

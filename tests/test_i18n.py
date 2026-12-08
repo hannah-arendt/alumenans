@@ -193,7 +193,7 @@ class ChoiceTests(LanguageState):
         self.addCleanup(patcher.stop)
         state = patch(
             "alumenans.i18n.state_file",
-            side_effect=lambda name, legacy=None: folder / name,
+            side_effect=lambda name: folder / name,
         )
         state.start()
         self.addCleanup(state.stop)

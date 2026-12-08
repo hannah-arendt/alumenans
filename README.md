@@ -308,8 +308,7 @@ Python in two ways:
 - `INSTALL_ROOT`: the folder that contains the package. That is `{app}`
   when installed, `src/` in a checkout, or `ALUMENANS_HOME` if set. Mutable
   state lives here.
-- `state_file()`: returns the path of a state file. On first read it
-  renames the file from its old Russian name, used before 0.3.0.
+- `state_file()`: returns the path of a state file.
 - `child_environment()`: child processes start as modules (`-m alumenans`,
   `-m alumenans.transcription.worker`), and this puts `INSTALL_ROOT` on
   their `PYTHONPATH`. Never run a file inside the package directly, because

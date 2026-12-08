@@ -63,7 +63,7 @@ def machine_transcript():
     )
 
 
-DETAILS = Details("recording.mp3", 31.5, "Guide.", "Notes.")
+DETAILS = Details("recording.mp3", 31.5, "Guide.", "Notes.", "ru")
 
 
 class InterviewStoreTests(unittest.TestCase):
@@ -193,7 +193,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.assertEqual(self.reopened().details(), DETAILS)
         self.store.save_context("Another guide.", "")
         self.assertEqual(
-            self.reopened().details(), Details("recording.mp3", 31.5, "Another guide.", "")
+            self.reopened().details(), Details("recording.mp3", 31.5, "Another guide.", "", "ru")
         )
 
     def test_a_fresh_transcription_keeps_the_key(self):
@@ -248,6 +248,7 @@ class InterviewStoreTests(unittest.TestCase):
                 "path": str(self.path),
                 "recording": "recording.mp3",
                 "duration": 31.5,
+                "language": "ru",
                 "turns": 4,
                 "edited": 1,
                 "key_entries": 3,
@@ -273,9 +274,9 @@ class FolderTests(unittest.TestCase):
         self.home = Path(self.temporary.name)
         self.secret = StudySecret(b"s" * 16, b"k" * 32)
 
-    def save(self, recording, secret):
+    def save(self, recording, secret, language="ru"):
         store = InterviewStore(interview_path_for(self.home / recording, self.home), secret)
-        store.create(machine_transcript(), Details(recording, 31.5))
+        store.create(machine_transcript(), Details(recording, 31.5, language=language))
         store.close()
 
     def test_the_file_is_named_after_the_recording_and_lives_in_the_study(self):
@@ -293,7 +294,7 @@ class FolderTests(unittest.TestCase):
     def test_the_listing_finds_interviews_and_skips_the_study_file(self):
         (self.home / STUDY_FILE_NAME).write_bytes(b"study")
         self.save("interview-1.mp3", self.secret)
-        found, unreadable = summaries(self.home, self.secret)
+        found, unreadable = summaries(self.home, self.secret, "ru")
         self.assertEqual([item["recording"] for item in found], ["interview-1.mp3"])
         self.assertEqual(unreadable, [])
         # Reading the list leaves no "-wal" or "-shm" files behind.
@@ -305,13 +306,14 @@ class FolderTests(unittest.TestCase):
     def test_files_that_cannot_be_read_are_reported_and_not_dropped(self):
         self.save("mine.mp3", self.secret)
         self.save("theirs.mp3", StudySecret(b"t" * 16, b"k" * 32))
+        self.save("english.mp3", self.secret, language="en")
         plain = interview_path_for(self.home / "old.mp3", self.home)
         sqlite3.connect(plain).execute("CREATE TABLE t (x)").connection.close()
-        found, unreadable = summaries(self.home, self.secret)
+        found, unreadable = summaries(self.home, self.secret, "ru")
         self.assertEqual([item["recording"] for item in found], ["mine.mp3"])
         self.assertEqual(
             sorted(item["name"] for item in unreadable),
-            [plain.name, "theirs.interview.alumenans"],
+            sorted([plain.name, "theirs.interview.alumenans", "english.interview.alumenans"]),
         )
         self.assertTrue(all(item["error"] for item in unreadable))
 
