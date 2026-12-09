@@ -117,7 +117,11 @@ def prepare_launch(progress=lambda text: None):
 
     # The models that no language is in. A language's own are fetched when
     # a study in it is first opened (`AppApi`).
-    models.bring_over(models.SHARED)
+    try:
+        models.bring_over(models.SHARED)
+    except OSError as error:
+        # `models.prepare` tries again below and says what went wrong.
+        note(f"could not move the models an earlier version kept: {error}")
     absent = [model.name for model in models.missing(models.SHARED)]
     note("shared models: " + ("MISSING " + ", ".join(absent) if absent else "all present"))
     if absent:

@@ -1185,10 +1185,11 @@ class AppApi:
         anonymized, refusal = self._anonymized()
         if refusal is not None:
             return refusal
-        return self.save_text(
-            file_names.anonymized_text(self._recording()),
-            rendering.transcript_text(anonymized, True, self._language),
-        )
+        try:
+            name = file_names.anonymized_text(self._recording())
+        except Exception as error:
+            return _failed(error)
+        return self.save_text(name, rendering.transcript_text(anonymized, True, self._language))
 
     def save_key_archive(self, password):
         """The anonymisation key exists only under a password.
@@ -1209,13 +1210,13 @@ class AppApi:
         content = rendering.key_text(interview)
         entries = len(rendering.key(interview))
 
-        inner_name = file_names.key(self._recording())
-        archive_name = inner_name.removesuffix(".txt") + ".zip"
-
         try:
             import webview
 
             from alumenans.storage.secret_zip import make_secret_zip
+
+            inner_name = file_names.key(self._recording())
+            archive_name = inner_name.removesuffix(".txt") + ".zip"
 
             selected = self.window.create_file_dialog(
                 webview.FileDialog.SAVE,

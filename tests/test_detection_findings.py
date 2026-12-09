@@ -1,10 +1,12 @@
 """Personal data found in a transcript, turn by turn; what is still open
 after the person's decisions; and what the program suggests for it."""
 
+import os
 import unittest
 from unittest.mock import patch
 
 from alumenans import languages
+from alumenans.detection import detectors
 from alumenans.detection.detectors import CONTACTS, Detector, Found
 from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
 from alumenans.detection.suggestions import Suggestion, suggestions
@@ -147,6 +149,25 @@ class DetectTests(unittest.TestCase):
         )
         # What only speaks against makes no finding.
         self.assertEqual(found_by(text, against), [])
+
+    def test_a_detector_that_fails_to_load_is_left_out_and_the_others_still_load(self):
+        def broken():
+            raise OSError("the model file is damaged")
+
+        loaded = []
+        failing = Detector("failing", lambda text: [Found(0, 5, "person")], load=broken)
+        working = Detector("working", lambda text: [Found(15, 20, "place")], load=lambda: loaded.append(True))
+        self.addCleanup(detectors._unloadable.discard, failing)
+        loading = detectors.Loading()
+        with patch.dict(os.environ):
+            loading.run(languages.Language("xx", {}, detectors=(failing, working)))
+        self.assertEqual((loading.stage, loading.error, loaded), ("failed", "the model file is damaged", [True]))
+        self.assertFalse(failing.available)
+        transcript = transcript_of("Мы переехали в Тверь.")
+        self.assertEqual(
+            [finding.span for finding in detect(transcript, languages.Language("xx", {}, detectors=(failing, working)))],
+            [(4, 4)],
+        )
 
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):

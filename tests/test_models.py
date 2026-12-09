@@ -1,10 +1,12 @@
 """The model records: what makes a model complete, where it lies, and how
 it gets there. Nothing here downloads anything."""
 
+import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from alumenans import languages, models
@@ -75,6 +77,31 @@ class ModelTests(unittest.TestCase):
         with patch("huggingface_hub.snapshot_download"):
             with self.assertRaises(RuntimeError):
                 models.download(Model("absent", {"someone/absent": ("file",)}))
+
+    def test_a_download_cut_short_is_not_taken_for_the_file(self):
+        class Response(io.BytesIO):
+            headers = {"Content-Length": "10"}
+
+        model = Model("voices", addresses={"voices.onnx": "https://x"})
+        with patch("alumenans.models.urllib.request.urlopen", return_value=Response(b"12345")):
+            with self.assertRaises(RuntimeError):
+                models.download(model)
+        self.assertEqual(list(model.folder.iterdir()), [])
+
+    def test_the_download_reaches_the_network_after_the_detectors_went_offline(self):
+        started = {}
+
+        def popen(command, env, **options):
+            started.update(env)
+            return SimpleNamespace(stdout=iter(()), wait=lambda: 0)
+
+        with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}), patch(
+            "alumenans.models.bring_over"
+        ), patch("alumenans.models.subprocess.Popen", side_effect=popen):
+            models.prepare()
+        self.assertTrue(started)
+        self.assertNotIn("HF_HUB_OFFLINE", started)
+        self.assertNotIn("TRANSFORMERS_OFFLINE", started)
 
     def test_nothing_is_started_when_the_models_are_there(self):
         with patch("alumenans.models.missing", return_value=[]), patch(

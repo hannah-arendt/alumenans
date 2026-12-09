@@ -1,6 +1,7 @@
 """What finds personal data in Russian text, beyond the shared pieces."""
 
 import re
+import threading
 from functools import lru_cache
 
 from alumenans.detection.detectors import Found, patterns
@@ -46,11 +47,20 @@ RUSSIAN_CONTACTS = patterns(
     ],
 )
 
-@lru_cache(maxsize=1)
+_natasha_lock = threading.Lock()
+
+
 def natasha_models():
     """Natasha's sentence splitter and recognizer, loaded on first use.
-    Their files ship inside the package."""
+    Their files ship inside the package. One load at a time: two at once
+    would hold them in memory twice."""
 
+    with _natasha_lock:
+        return _load_natasha()
+
+
+@lru_cache(maxsize=1)
+def _load_natasha():
     from natasha import NewsEmbedding, NewsNERTagger, Segmenter
 
     return Segmenter(), NewsNERTagger(NewsEmbedding())

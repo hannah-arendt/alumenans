@@ -1672,7 +1672,8 @@ async function pollStatus(){
     // The models have arrived: the text can be searched now.
     const settled = SETUP.stage === "done" || SETUP.stage === "failed";
     if (was !== SETUP.stage && settled && !$("anonymizerView").hidden) void searchPersonalData();
-    if (SETUP.stage !== "done" && SETUP.stage !== "failed") setTimeout(pollStatus, 800);
+    /* Not once another study was opened: its loading is asked for anew. */
+    if (SETUP.requested && !settled) setTimeout(pollStatus, 800);
   } catch (e) { $("deep").style.display = "none"; }
 }
 
@@ -3509,14 +3510,20 @@ async function openStudyFolder(folder = ""){
       if (!password) return;
       /* The first time a language is used its models are downloaded, and
          that takes a while: the window says what is being fetched. */
+      let answered = false;
       const watching = setInterval(async () => {
         const state = await appCall("models_state").catch(() => null);
-        if (state && state.message) $("studyMeta").textContent = state.message;
+        if (!answered && state && state.message) $("studyMeta").textContent = state.message;
       }, 800);
       const reply = await (mode === "new"
         ? appCall("study_create", password, $("studyLanguage").value)
         : appCall("study_unlock", password)
-      ).finally(() => clearInterval(watching));
+      ).finally(() => {
+        /* What was being fetched is not left on screen, whatever the answer. */
+        answered = true;
+        clearInterval(watching);
+        renderStudy();
+      });
       if (reply.ok){
         found = reply;
       } else if (reply.wrong_password){

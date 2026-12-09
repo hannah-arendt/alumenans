@@ -48,7 +48,12 @@ class Detector:
 
     @property
     def available(self) -> bool:
-        return all(model.ready() for model in self.models)
+        return self not in _unloadable and all(model.ready() for model in self.models)
+
+
+# The detectors that failed to load in this process. A search leaves them
+# out, as it leaves out one whose models are not there; `Loading` says why.
+_unloadable: set[Detector] = set()
 
 
 def patterns(name: str, regexes: Iterable[str], category: str = "contact") -> Detector:
@@ -156,7 +161,7 @@ def names_list(
                 # quotation mark tells one from the other.
                 first = words[start]
                 before = text[max(0, first.start() - 1) : first.start()]
-                if not first.group()[:1].isupper() and before not in "«\"„“":
+                if not first.group()[:1].isupper() and (not before or before not in "«\"„“"):
                     continue
                 found.append(Found(first.start(), words[start + length - 1].end(), category))
                 taken.update(here)
@@ -178,10 +183,19 @@ GLINER = Model(
 )
 
 
-@lru_cache(maxsize=1)
-def gliner_model():
-    """GLiNER, loaded on first use from the program's own folder."""
+_gliner_lock = threading.Lock()
 
+
+def gliner_model():
+    """GLiNER, loaded on first use from the program's own folder. One load
+    at a time: two at once would hold the model in memory twice."""
+
+    with _gliner_lock:
+        return _load_gliner()
+
+
+@lru_cache(maxsize=1)
+def _load_gliner():
     from gliner import GLiNER
 
     repository = next(iter(GLINER.repositories))
@@ -230,11 +244,12 @@ class Loading:
     def run(self, language) -> None:
         for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
             os.environ[name] = "1"
-        try:
-            for detector in language.detectors:
-                if detector.load and detector.available:
+        # One that fails is left out of the search, and the others still load.
+        for detector in language.detectors:
+            if detector.load and detector.available:
+                try:
                     detector.load()
-            self.stage = "done"
-        except Exception as error:
-            self.error = str(error)[:300] or type(error).__name__
-            self.stage = "failed"
+                except Exception as error:
+                    _unloadable.add(detector)
+                    self.error = str(error)[:300] or type(error).__name__
+        self.stage = "failed" if self.error else "done"
