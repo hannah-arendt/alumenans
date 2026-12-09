@@ -29,7 +29,7 @@ import sys
 from alumenans.paths import RESOURCES, state_file
 
 LANGUAGES = ("ru", "en")
-DEFAULT = "ru"
+DEFAULT = "en"
 ENV_VAR = "ALUMENANS_UI_LANGUAGE"
 
 _current: str | None = None
@@ -83,17 +83,6 @@ def system_language() -> str:
     return DEFAULT
 
 
-def default_language() -> str:
-    """Language for a person who has not chosen one yet.
-
-    An existing installation (the first-run mark is there) keeps Russian,
-    which is all it ever showed. A fresh one follows the operating system."""
-
-    if state_file(".installed", legacy=".установлено").exists():
-        return DEFAULT
-    return system_language()
-
-
 def get_language() -> str:
     global _current
     if _current:
@@ -104,7 +93,7 @@ def get_language() -> str:
             chosen = normalize(language_file().read_text(encoding="utf-8"))
         except OSError:
             chosen = None
-    _current = chosen or default_language()
+    _current = chosen or system_language()
     return _current
 
 

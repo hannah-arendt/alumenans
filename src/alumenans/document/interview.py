@@ -30,11 +30,11 @@ from alumenans.document.transcript import (
     Span,
     Transcript,
     TurnId,
-    letters,
     same_wording,
     span_words,
 )
 from alumenans.document.transcript import validate as validate_transcript
+from alumenans.text import letters
 
 EntityId = int
 

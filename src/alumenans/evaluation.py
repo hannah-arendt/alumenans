@@ -25,30 +25,38 @@ import bisect
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import permutations
 from pathlib import Path
 from typing import Iterable, Sequence
 
 import numpy as np
 
+from alumenans.languages import Language
+from alumenans.lexicon import filler
+from alumenans.text import key
 
-REFERENCE_LINE = re.compile(
-    r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"(?:Спикер|СПИКЕР|Speaker)\s*(\d{1,2})\s*[:.]\s*(.*)$"
-)
-CLOSING_LINE = re.compile(
-    r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"(?:конец|КОНЕЦ|end)?\s*$"
-)
-PLAIN_SPEAKER_LINE = re.compile(
-    r"^\s*(?:Спикер|СПИКЕР|Speaker)\s*(\d{1,2})\s*[:.]\s*(.*)$"
-)
-WORD = re.compile(r"[0-9A-Za-zА-Яа-яЁё]+(?:[-'’][0-9A-Za-zА-Яа-яЁё]+)*")
-FILLER = re.compile(
-    r"^(?:[аэоумх](?:-[аэоумх])*|угу|ага|мг+|хм+|эм+|ээ+|мм+|ну|вот)$"
-)
-# A word made of these letters alone is a filler sound.
-FILLER_LETTERS = frozenset("аэоумх")
+
+TIMECODE = r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
+# The last line of a reference: where the recording ends.
+CLOSING_LINE = re.compile(TIMECODE + "$")
+
+
+@lru_cache(maxsize=None)
+def _speaker_line(language: Language, timecoded: bool) -> re.Pattern:
+    """A line that begins a turn: "Speaker 2: text", after a timecode or
+    without one. The speaker is called what the language calls it, so that
+    a line of the text that happens to begin with a word and a number is
+    not taken for a turn."""
+
+    speaker = re.escape(language.default_pseudonyms["speaker"])
+    return re.compile(
+        (TIMECODE if timecoded else r"^\s*") + rf"(?i:{speaker})\s*(\d{{1,2}})\s*[:.]\s*(.*)$"
+    )
+
+
+# What is counted: a word or a number, of letters and digits of any script.
+WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
 # The lower edges of the bands of the speech model's confidence.
 CONFIDENCE_BANDS = (0.0, 0.42, 0.62, 0.72, 0.85, 0.95)
 
@@ -182,8 +190,8 @@ def parse_timecode(hours: str | None, minutes: str, seconds: str) -> float:
     )
 
 
-def parse_reference(text: str) -> Reference:
-    """Reads a reference of the form ``[01:23] Спикер 2: текст``.
+def parse_reference(text: str, language: Language) -> Reference:
+    """Reads a reference of the form ``[01:23] Speaker 2: text``.
 
     Lines without a timecode are appended to the previous turn: that makes
     annotating by hand easier, without fear of a stray line break. The last
@@ -195,7 +203,7 @@ def parse_reference(text: str) -> Reference:
         line = raw_line.strip()
         if not line:
             continue
-        match = REFERENCE_LINE.match(line)
+        match = _speaker_line(language, True).match(line)
         if match:
             if closing is not None:
                 raise ValueError(
@@ -213,11 +221,11 @@ def parse_reference(text: str) -> Reference:
         if ending and turns:
             closing = parse_timecode(ending.group(1), ending.group(2), ending.group(3))
             continue
-        plain = PLAIN_SPEAKER_LINE.match(line)
+        plain = _speaker_line(language, False).match(line)
         if plain:
             raise ValueError(
                 "The reference has a turn without a timecode: "
-                f"«{line[:60]}». Expected format: [01:23] Спикер 2: текст."
+                f"«{line[:60]}». Expected format: [01:23] Speaker 2: text."
             )
         if turns:
             turns[-1] = ReferenceTurn(
@@ -239,7 +247,7 @@ def parse_reference(text: str) -> Reference:
     return Reference(tuple(turns), closing)
 
 
-def load_hypothesis(path: str | Path) -> dict:
+def load_hypothesis(path: str | Path, language: Language) -> dict:
     """Reads the program's transcript: result.json or finished text.
 
     Text without timestamps is only good for comparing voices: there is
@@ -253,7 +261,7 @@ def load_hypothesis(path: str | Path) -> dict:
             raise ValueError("Expected a transcription result file with a turns field.")
         return payload
 
-    blocks, _ = parse_speaker_reference(text)
+    blocks, _ = parse_speaker_reference(text, language)
     return {
         "timed": False,
         "turns": [
@@ -268,29 +276,18 @@ def load_hypothesis(path: str | Path) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def fold_filler(word: str) -> str:
-    """One spelling for a filler sound, however long it was drawn out:
-    «ээ», «э-э» and «э-э-э» are the same word. Other words come back as
-    they are."""
-
-    joined = word.replace("-", "")
-    drawn_out = set(joined) <= FILLER_LETTERS or len(set(joined)) == 1
-    if joined and drawn_out and not joined.isdigit():
-        return re.sub(r"(.)\1+", r"\1", joined)
-    return word
-
-
-def normalize_words(text: str, *, keep_fillers: bool = True) -> list[str]:
-    """Words in comparable form: no case, no ё, no punctuation, fillers in
-    one spelling."""
+def normalize_words(text: str, language: Language, *, keep_fillers: bool = True) -> list[str]:
+    """Words in comparable form: in key form, without punctuation, fillers
+    in one spelling."""
 
     words = []
     for match in WORD.finditer(str(text or "")):
-        word = match.group(0).lower().replace("ё", "е")
-        word = word.replace("’", "'")
-        if not keep_fillers and FILLER.fullmatch(word.replace("-", "")):
-            continue
-        words.append(fold_filler(word))
+        word = key(match.group(0), language).replace("’", "'")
+        sound = filler(word, language)
+        if sound is None:
+            words.append(word)
+        elif keep_fillers:
+            words.append(sound)
     return words
 
 
@@ -365,6 +362,7 @@ def align_words(
 def word_error_rate(
     reference: Reference | Iterable[ReferenceTurn] | str,
     hypothesis: Iterable[dict] | str,
+    language: Language,
     *,
     keep_fillers: bool = True,
 ) -> ErrorCounts:
@@ -381,8 +379,8 @@ def word_error_rate(
             str(turn.get("text") or "") for turn in hypothesis
         )
     return align_words(
-        normalize_words(reference_text, keep_fillers=keep_fillers),
-        normalize_words(hypothesis_text, keep_fillers=keep_fillers),
+        normalize_words(reference_text, language, keep_fillers=keep_fillers),
+        normalize_words(hypothesis_text, language, keep_fillers=keep_fillers),
     )
 
 
@@ -391,7 +389,7 @@ def word_error_rate(
 # ---------------------------------------------------------------------------
 
 
-def wrong_words(reference: str, words: Sequence[str]) -> list[bool | None]:
+def wrong_words(reference: str, words: Sequence[str], language: Language) -> list[bool | None]:
     """For each word of a transcript, whether it is wrong: the reference
     has another word in its place, or none. None for a word with nothing
     to compare, such as a lone dash.
@@ -402,11 +400,11 @@ def wrong_words(reference: str, words: Sequence[str]) -> list[bool | None]:
     tokens: list[str] = []
     owner: list[int] = []
     for index, word in enumerate(words):
-        for token in normalize_words(word):
+        for token in normalize_words(word, language):
             tokens.append(token)
             owner.append(index)
     wrong: list[bool | None] = [None] * len(words)
-    for kind, _, place in alignment(normalize_words(reference), tokens):
+    for kind, _, place in alignment(normalize_words(reference, language), tokens):
         if place is not None:
             wrong[owner[place]] = bool(wrong[owner[place]]) or kind != "="
     return wrong
@@ -626,8 +624,8 @@ def speaker_error_rate(
 # ---------------------------------------------------------------------------
 
 
-def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
-    """Reads a reference of the form ``Спикер 2: текст`` without timecodes.
+def parse_speaker_reference(text: str, language: Language) -> tuple[list[SpeakerBlock], list[str]]:
+    """Reads a reference of the form ``Speaker 2: text`` without timecodes.
 
     A paragraph without a label is appended to the previous labelled speaker,
     the same way the program itself does it on output. Such paragraphs are
@@ -641,7 +639,7 @@ def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
             continue
         if re.match(r"^\s*\[[^\]]*\]\s*$", piece):
             continue
-        match = PLAIN_SPEAKER_LINE.match(piece.split("\n", 1)[0])
+        match = _speaker_line(language, False).match(piece.split("\n", 1)[0])
         if match:
             rest = piece.split("\n", 1)
             body = match.group(2).strip()
@@ -666,13 +664,14 @@ def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
 
 def _tagged_words(
     pieces: Iterable[tuple[int, str]],
+    language: Language,
     *,
     keep_fillers: bool,
 ) -> tuple[list[str], list[int]]:
     words: list[str] = []
     owners: list[int] = []
     for speaker, text in pieces:
-        for word in normalize_words(text, keep_fillers=keep_fillers):
+        for word in normalize_words(text, language, keep_fillers=keep_fillers):
             words.append(word)
             owners.append(speaker)
     return words, owners
@@ -681,6 +680,7 @@ def _tagged_words(
 def speaker_word_error_rate(
     reference: Sequence[SpeakerBlock],
     hypothesis: Iterable[dict],
+    language: Language,
     *,
     keep_fillers: bool = True,
     unlabelled: Sequence[str] = (),
@@ -696,6 +696,7 @@ def speaker_word_error_rate(
 
     reference_words, reference_owners = _tagged_words(
         ((block.speaker, block.text) for block in reference),
+        language,
         keep_fillers=keep_fillers,
     )
     hypothesis_words, hypothesis_owners = _tagged_words(
@@ -703,6 +704,7 @@ def speaker_word_error_rate(
             (int(turn.get("speaker") or 1), str(turn.get("text") or ""))
             for turn in hypothesis
         ),
+        language,
         keep_fillers=keep_fillers,
     )
     if not reference_words or not hypothesis_words:
@@ -812,6 +814,7 @@ def anonymization_scores(
 def evaluate(
     reference: Reference,
     result: dict,
+    language: Language,
     *,
     keep_fillers: bool = True,
 ) -> dict:
@@ -827,7 +830,7 @@ def evaluate(
     inside = [
         turn for turn in turns if float(turn.get("start") or 0.0) < window_end
     ]
-    recognition = word_error_rate(reference, inside, keep_fillers=keep_fillers)
+    recognition = word_error_rate(reference, inside, language, keep_fillers=keep_fillers)
     speakers = speaker_error_rate(reference, turns, until=window_end)
     return {
         "window_seconds": round(window_end, 2),
@@ -841,6 +844,7 @@ def evaluate(
 def evaluate_speakers(
     blocks: Sequence[SpeakerBlock],
     result: dict,
+    language: Language,
     *,
     keep_fillers: bool = True,
     unlabelled: Sequence[str] = (),
@@ -856,6 +860,7 @@ def evaluate_speakers(
     score = speaker_word_error_rate(
         blocks,
         turns,
+        language,
         keep_fillers=keep_fillers,
         unlabelled=unlabelled,
     )
@@ -896,9 +901,9 @@ def format_speaker_report(report: dict) -> str:
     return "\n".join(lines)
 
 
-def looks_timecoded(text: str) -> bool:
+def looks_timecoded(text: str, language: Language) -> bool:
     return any(
-        REFERENCE_LINE.match(line.strip())
+        _speaker_line(language, True).match(line.strip())
         for line in str(text or "").splitlines()
     )
 

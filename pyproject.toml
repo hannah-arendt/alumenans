@@ -65,7 +65,7 @@ alumenans-worker = "alumenans.transcription.worker:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-alumenans = ["resources/*"]
+alumenans = ["resources/*", "languages/*/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

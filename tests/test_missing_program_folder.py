@@ -80,7 +80,7 @@ class MessageTests(unittest.TestCase):
             manager = TranscriptionManager(missing_worker)
             manager._generation = 1
             manager._state = manager._idle_state()
-            manager._run(1, [], 2)
+            manager._run(1, [], "ru", 2)
         state = manager.status()
         self.assertEqual(state["status"], "error")
         self.assertIn("Загрузки", state["error"])

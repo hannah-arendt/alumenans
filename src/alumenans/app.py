@@ -23,10 +23,8 @@ from pathlib import Path
 
 from alumenans import i18n
 from alumenans.api import AppApi
-from alumenans.detection.models import prepare_anonymizer_models_cli
 from alumenans.i18n import t
 from alumenans.launch import (
-    ANONYMIZER_SETUP_ARG,
     ICON,
     NL2,
     SETUP_WINDOW_ARG,
@@ -119,8 +117,6 @@ def main():
         from alumenans.self_test import run as run_self_test
 
         return run_self_test()
-    if len(sys.argv) > 1 and sys.argv[1] == ANONYMIZER_SETUP_ARG:
-        return prepare_anonymizer_models_cli()
     if len(sys.argv) > 3 and sys.argv[1] == SETUP_WINDOW_ARG:
         setup_window(Path(sys.argv[2]), Path(sys.argv[3]))
         return 0

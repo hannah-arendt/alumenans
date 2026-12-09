@@ -147,13 +147,14 @@ class ScreenCatalogTests(unittest.TestCase):
     def test_pseudonyms_stay_in_the_recording_language(self):
         # What goes into the transcript is language data, not interface text.
         from alumenans import rendering
-        from alumenans.detection.suggestions import LABELS
+        from alumenans import languages
         from alumenans.document.interview import Interview
 
         self.addCleanup(i18n.set_language, i18n.get_language(), persist=False)
         i18n.set_language("en", persist=False)
-        self.assertEqual(LABELS["person"], "Персона")
-        self.assertEqual(rendering.speaker_label(Interview(), 2), "Спикер 2")
+        russian = languages.get("ru")
+        self.assertEqual(russian.default_pseudonyms["person"], "Персона")
+        self.assertEqual(rendering.speaker_label(Interview(), 2, russian), "Спикер 2")
 
 
 class TranslationTests(LanguageState):
@@ -167,14 +168,14 @@ class TranslationTests(LanguageState):
         i18n.set_language("en", persist=False)
         self.assertEqual(i18n.t("project.unresolved", count=3), "Unresolved anonymization findings left: 3.")
 
-    def test_a_missing_translation_falls_back_to_russian_then_the_key(self):
-        i18n.set_language("en", persist=False)
-        with patch.dict(python_en.MESSAGES, clear=True):
-            i18n._catalogs.pop("en", None)
+    def test_a_missing_translation_falls_back_to_english_then_the_key(self):
+        i18n.set_language("ru", persist=False)
+        with patch.dict(python_ru.MESSAGES, clear=True):
+            i18n._catalogs.pop("ru", None)
             try:
-                self.assertEqual(i18n.t("key.wrong_password"), "Пароль не подходит.")
+                self.assertEqual(i18n.t("key.wrong_password"), "Wrong password.")
             finally:
-                i18n._catalogs.pop("en", None)
+                i18n._catalogs.pop("ru", None)
         self.assertEqual(i18n.t("no.such.key"), "no.such.key")
 
     def test_unknown_language_is_refused(self):
@@ -187,16 +188,9 @@ class ChoiceTests(LanguageState):
         super().setUp()
         folder = Path(tempfile.mkdtemp())
         self.file = folder / ".ui-language"
-        self.installed = folder / ".installed"
         patcher = patch("alumenans.i18n.language_file", return_value=self.file)
         patcher.start()
         self.addCleanup(patcher.stop)
-        state = patch(
-            "alumenans.i18n.state_file",
-            side_effect=lambda name, legacy=None: folder / name,
-        )
-        state.start()
-        self.addCleanup(state.stop)
         i18n._current = None
         os.environ.pop(i18n.ENV_VAR, None)
 
@@ -212,14 +206,9 @@ class ChoiceTests(LanguageState):
         os.environ[i18n.ENV_VAR] = "en"
         self.assertEqual(i18n.get_language(), "en")
 
-    def test_an_existing_installation_stays_russian(self):
-        self.installed.write_text("done", encoding="utf-8")
-        with patch("alumenans.i18n.system_language", return_value="en"):
+    def test_the_interface_follows_the_system_until_the_person_chooses(self):
+        with patch("alumenans.i18n.system_language", return_value="ru"):
             self.assertEqual(i18n.get_language(), "ru")
-
-    def test_a_new_installation_follows_the_system(self):
-        with patch("alumenans.i18n.system_language", return_value="en"):
-            self.assertEqual(i18n.get_language(), "en")
 
     def test_the_system_language_is_reduced_to_a_supported_one(self):
         with patch.dict(os.environ, {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "ru_RU.UTF-8"}), \

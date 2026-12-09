@@ -10,8 +10,8 @@ has broken on people's machines before:
 * every bundled package really imports (a missing DLL or a wrong-arch
   `.so` only shows up on import, not in `find_spec`);
 * the shipped resources are where the app looks for them;
-* the text pipeline that runs without downloads (Natasha NER, pymorphy3,
-  proofreading) works on a Russian sample;
+* every language pack does its work without downloads (for Russian:
+  Natasha, pymorphy3) on a text of its language;
 * the local HTTP server serves the screen;
 * a child process (`-m alumenans.transcription.worker`) starts with the
   same interpreter and sees the same packages;
@@ -37,7 +37,8 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
-SAMPLE = "Вчера я говорил с Иваном Петровым из Москвы о работе фонда."
+# What must not be readable in an encrypted file.
+SAMPLE = "the title of the self-test study"
 
 
 def _check_imports() -> str:
@@ -54,36 +55,42 @@ def _check_imports() -> str:
 def _check_resources() -> str:
     from alumenans.paths import RESOURCES
 
-    for name in ("app.html", "i18n.js", "names-and-organizations.txt", "ALumenans_logo.ico"):
+    for name in ("app.html", "i18n.js", "ALumenans_logo.ico"):
         if not (RESOURCES / name).is_file():
             raise AssertionError(f"missing {RESOURCES / name}")
     return str(RESOURCES)
 
 
-def _check_text_pipeline() -> str:
-    from alumenans.detection.morphology import morph_tools
-    from alumenans.detection.spans import natasha_spans
+def _check_languages() -> str:
+    """Every language pack does its work on a text of its own language:
+    the detectors that need no download, the dictionary and the forms."""
+
+    from alumenans import languages
+    from alumenans.detection.findings import claims
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
     from alumenans.proofreading import check
 
-    people = [s for s in natasha_spans(SAMPLE) if s["cat"] == "person"]
-    if not people:
-        raise AssertionError(f"Natasha found no person in {SAMPLE!r}")
-    _, pymorphy = morph_tools()
-    lemma = pymorphy.parse("Петровым")[0].normal_form
-    if lemma != "петров":
-        raise AssertionError(f"pymorphy3 lemma of 'Петровым' is {lemma!r}")
-    heard = from_machine_turns(
-        [{"speaker": 1, "words": [
-            {"text": text, "start": place, "end": place + 1.0, "confidence": 0.99}
-            for place, text in enumerate("Это мжно исправить.".split())
-        ]}]
-    )
-    flagged = [flag.span for flag in check(heard, study_lexicon())]
-    if flagged != [(2, 2)]:
-        raise AssertionError(f"proofreading flagged {flagged!r}, not the misspelt word")
-    return f"{len(people)} person span(s), lemma {lemma!r}"
+    for code in languages.codes():
+        language = languages.get(code)
+        for path in language.vocabularies:
+            if not path.is_file():
+                raise AssertionError(f"missing {path}")
+        # The pack's own words: its default pseudonyms, brackets aside.
+        words = " ".join(language.default_pseudonyms.values()).replace("[", "").replace("]", "").split()
+        heard = from_machine_turns(
+            [{"speaker": 1, "words": [
+                {"text": text, "start": place, "end": place + 1.0, "confidence": 0.99}
+                for place, text in enumerate(words)
+            ]}]
+        )
+        claims(heard, [detector for detector in language.detectors if not detector.models])
+        flagged = check(heard, study_lexicon(language))
+        if flagged:
+            raise AssertionError(f"{code}: proofreading flagged the pack's own words: {flagged!r}")
+        if language.in_form_of:
+            language.in_form_of(words[0], " ".join(words), 0, len(words[0]))
+    return ", ".join(languages.codes())
 
 
 def _check_http() -> str:
@@ -129,8 +136,10 @@ def _check_worker_process() -> str:
     from alumenans.transcription.core import existing_directory
     from alumenans.transcription.service import WORKER_MODULE, worker_python
 
+    from alumenans import languages
+
     answer = subprocess.run(
-        [str(worker_python()), "-m", WORKER_MODULE, "check"],
+        [str(worker_python()), "-m", WORKER_MODULE, "--language", languages.codes()[0], "check"],
         cwd=existing_directory(INSTALL_ROOT),
         env=child_environment(),
         capture_output=True,
@@ -174,6 +183,7 @@ def _check_encrypted_storage() -> str:
     from contextlib import closing
     from pathlib import Path
 
+    from alumenans import languages
     from alumenans.storage import cipher
     from alumenans.storage.cipher import StudySecret
     from alumenans.storage.study_store import STUDY_FILE_NAME, StudyStore
@@ -183,7 +193,7 @@ def _check_encrypted_storage() -> str:
         secret = StudySecret.create("self-test password")
         store = StudyStore(path, secret)
         try:
-            study_id = store.ensure_study()
+            study_id = store.ensure_study(languages.codes()[0])
             store.save_study(study_id, title=SAMPLE)
             # Read while still open: the newest pages are in the WAL then.
             for item in (path, path.with_name(path.name + "-wal")):
@@ -214,7 +224,7 @@ def _check_encrypted_storage() -> str:
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bundled packages import", _check_imports),
     ("resources present", _check_resources),
-    ("text pipeline (no downloads)", _check_text_pipeline),
+    ("language packs (no downloads)", _check_languages),
     ("local HTTP server", _check_http),
     ("worker child process", _check_worker_process),
     ("bundled ffmpeg", _check_ffmpeg),

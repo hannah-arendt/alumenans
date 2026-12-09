@@ -6,26 +6,28 @@ are replaced by that pseudonym, in the grammatical form of the words it
 stands for; without, the text is the person's own.
 
 The text itself follows the language of the recording, not of the
-interface: «Спикер 2». What is said to the researcher around it, such as
-the warning in the key file, is in the interface language.
+interface: a speaker is called what that language calls one. What is said
+to the researcher around it, such as the warning in the key file, is in the
+interface language.
 """
 
 from __future__ import annotations
 
-from alumenans.detection.morphology import grammar_of, inflect_word
 from alumenans.document.interview import EntityId, Interview
-from alumenans.document.transcript import Span, Turn, WordId, bare, span_words, word_ranges
+from alumenans.document.transcript import Span, Turn, WordId, span_words, word_ranges
 from alumenans.i18n import t
+from alumenans.languages import Language
+from alumenans.text import bare
 
 
-def replacements(interview: Interview) -> dict[Span, str]:
+def replacements(interview: Interview, language: Language) -> dict[Span, str]:
     """For each mention that is masked, what stands in place of its words.
 
-    The pseudonym is put into the case and number of the words it
-    replaces, which are read from the sentence: "called Maria" and "Maria
-    called" need different forms. A pseudonym in brackets is a fixed text
-    and stays as it is. Punctuation at the outer edges of the words is
-    kept around the replacement."""
+    The pseudonym is put into the form of the words it replaces, if the
+    language says how: "called Maria" and "Maria called" may need
+    different forms. A pseudonym in brackets is a fixed text and stays as
+    it is. Punctuation at the outer edges of the words is kept around the
+    replacement."""
 
     transcript = interview.transcript
     masked: dict[int, list[tuple[int, int, Span, str]]] = {}
@@ -40,11 +42,9 @@ def replacements(interview: Interview) -> dict[Span, str]:
     for turn_index, mentions in masked.items():
         turn = transcript.turns[turn_index]
         ranges = word_ranges(turn)
-        places = [{"start": ranges[first][0], "stop": ranges[last][1]} for first, last, _, _ in mentions]
-        grammar_of(turn.text, places)
-        for (first, last, span, pseudonym), place in zip(mentions, places):
-            if "gram" in place and not pseudonym.startswith("["):
-                pseudonym = inflect_word(pseudonym, place["gram"])
+        for first, last, span, pseudonym in mentions:
+            if language.in_form_of and not pseudonym.startswith("["):
+                pseudonym = language.in_form_of(pseudonym, turn.text, ranges[first][0], ranges[last][1])
             opening, _ = _edges(turn.words[first].text)
             _, closing = _edges(turn.words[last].text)
             shown[span] = opening + pseudonym + closing
@@ -76,21 +76,21 @@ def turn_text(turn: Turn, shown: dict[Span, str]) -> str:
     return " ".join(parts)
 
 
-def speaker_label(interview: Interview, speaker: int) -> str:
+def speaker_label(interview: Interview, speaker: int, language: Language) -> str:
     """What stands in front of a speaker's turns: the pseudonym of the
     entity that the speaker's name is, or the name itself if that entity is
     left visible. A speaker nobody named is numbered."""
 
     named = interview.speakers.get(speaker)
     if named is None:
-        return f"Спикер {speaker}"
+        return f"{language.default_pseudonyms['speaker']} {speaker}"
     return interview.entities[named.entity].pseudonym or named.name
 
 
-def turns_for_export(interview: Interview) -> list[dict]:
+def turns_for_export(interview: Interview, language: Language) -> list[dict]:
     """The anonymized turns as the export for the team holds them."""
 
-    shown = replacements(interview)
+    shown = replacements(interview, language)
     return [
         {
             "id": turn.id,
@@ -113,12 +113,12 @@ def format_timecode(seconds: float) -> str:
     return f"{minutes:02d}:{rest:02d}"
 
 
-def transcript_text(interview: Interview, anonymized: bool) -> str:
+def transcript_text(interview: Interview, anonymized: bool, language: Language) -> str:
     """The transcript as a text file: a paragraph for each run of turns by
     one speaker, starting with the speaker's name, and the time in
     brackets on a line of its own where a topic begins."""
 
-    shown = replacements(interview) if anonymized else {}
+    shown = replacements(interview, language) if anonymized else {}
     blocks: list[str] = []
     speaker = None
     for turn in interview.transcript.turns:
@@ -129,7 +129,7 @@ def transcript_text(interview: Interview, anonymized: bool) -> str:
         if turn.speaker == speaker:
             blocks[-1] += " " + text
         else:
-            blocks.append(f"{speaker_label(interview, turn.speaker)}: {text}")
+            blocks.append(f"{speaker_label(interview, turn.speaker, language)}: {text}")
             speaker = turn.speaker
     return "\n\n".join(blocks)
 

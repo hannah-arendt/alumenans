@@ -47,6 +47,8 @@ def run_worker(count):
             sys.executable,
             "-m",
             "alumenans.transcription.worker",
+            "--language",
+            "ru",
             "transcribe",
             "нет-такого-файла.m4a",
             "--output",

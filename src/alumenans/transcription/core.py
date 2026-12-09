@@ -13,8 +13,8 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from alumenans.document.transcript import letters
 from alumenans.i18n import t
+from alumenans.text import letters
 
 
 SUPPORTED_MEDIA_EXTENSIONS = frozenset(
@@ -132,10 +132,12 @@ class TranscriptResult:
     source_name: str
     duration: float
     turns: tuple[TranscriptTurn, ...]
+    # What a speaker is called in the text, in the recording's language.
+    speaker_label: str
 
     @property
     def text(self) -> str:
-        return render_transcript(self.turns)
+        return render_transcript(self.turns, self.speaker_label)
 
     def to_dict(self) -> dict:
         return {
@@ -650,7 +652,7 @@ def clean_recognized_text(text: str) -> str:
     return _SPACE_BEFORE_PUNCTUATION.sub(r"\1", cleaned)
 
 
-def render_transcript(turns: Sequence[TranscriptTurn]) -> str:
+def render_transcript(turns: Sequence[TranscriptTurn], speaker_label: str) -> str:
     blocks: list[str] = []
     speaker: int | None = None
     paragraphs: list[str] = []
@@ -659,7 +661,7 @@ def render_transcript(turns: Sequence[TranscriptTurn]) -> str:
         nonlocal speaker, paragraphs
         if speaker is None or not paragraphs:
             return
-        block = f"Спикер {speaker}: {paragraphs[0]}"
+        block = f"{speaker_label} {speaker}: {paragraphs[0]}"
         if len(paragraphs) > 1:
             block += "\n\n" + "\n\n".join(paragraphs[1:])
         blocks.append(block)

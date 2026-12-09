@@ -17,9 +17,10 @@ from typing import Iterable, Mapping
 
 from alumenans.document.interview import PROOFREADING, Dismissal
 from alumenans.document.transcript import (
-    Span, Transcript, Turn, Word, WordId, bare, span_words,
+    Span, Transcript, Turn, Word, WordId, span_words,
 )
 from alumenans.lexicon import Lexicon
+from alumenans.text import bare
 
 SPEECH_MODEL = "speech_model"
 LEXICON = "lexicon"
@@ -65,8 +66,12 @@ def speech_model(turn: Turn, lexicon: Lexicon) -> list[Evidence]:
 
 
 def not_in_lexicon(turn: Turn, lexicon: Lexicon) -> list[Evidence]:
-    """This is not a known word. Looks at every word, a person's too."""
+    """This is not a known word. Looks at every word, a person's too. Says
+    nothing in a language the program has no dictionary of: every word
+    would be unknown."""
 
+    if lexicon.language.dictionary is None:
+        return []
     return [
         Evidence((word.id, word.id), LEXICON, 1.0)
         for word in turn.words

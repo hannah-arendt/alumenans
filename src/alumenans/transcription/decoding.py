@@ -1,6 +1,7 @@
 """From the speech model's table to words.
 
-For a chunk of audio the speech model gives a table: for every frame (40 ms)
+For a chunk of audio the speech model gives a table: for every frame (40 ms
+for GigaAM; the model says)
 the log-probability of each piece of its vocabulary, a piece being a letter,
 a few letters or a mark, and one of them the blank that stands for "nothing
 new here". The text is read off the table by taking the most probable piece
@@ -20,10 +21,9 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-from alumenans.document.transcript import bare
 from alumenans.transcription.core import TimedWord, clean_recognized_text
+from alumenans.text import bare
 
-FRAME_SECONDS = 0.04
 # A word's other wordings are kept down to this probability, relative to
 # the wording written. Proofreading offers one only well above this, so
 # its own threshold can change without transcribing again.
@@ -40,6 +40,7 @@ def recognized_words(
     vocabulary: Mapping[int, str],
     blank: int,
     *,
+    frame_seconds: float,
     chunk_start: float,
     chunk_end: float,
 ) -> list[TimedWord]:
@@ -58,7 +59,7 @@ def recognized_words(
     alike = _alike(vocabulary)
 
     def time(frame: int) -> float:
-        return min(chunk_end, chunk_start + frame * FRAME_SECONDS)
+        return min(chunk_end, chunk_start + frame * frame_seconds)
 
     words: list[TimedWord] = []
     for group, stop in _word_groups(pieces):
@@ -78,7 +79,7 @@ def recognized_words(
         words.append(
             TimedWord(
                 start,
-                max(start + FRAME_SECONDS, end),
+                max(start + frame_seconds, end),
                 text,
                 _confidence(table, best, frames, pieces, group, alike),
                 _alternatives(table[first:after], vocabulary, blank, text),

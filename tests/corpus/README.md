@@ -38,9 +38,11 @@ make corpus A="accept my-interview"      # records the current output as the sta
 make corpus A="draft my-interview"       # writes a first reference.txt to correct
 ```
 
-The speech models are taken from this checkout if it has them, otherwise from
-an installed copy of the app. `--models DIR` or `ALUMENANS_MODELS` names
-another folder.
+The models are taken from this checkout's models folder (`src/models/`).
+`python -m alumenans.models ru` puts the models of a language there: it moves
+what an earlier version of the program downloaded and downloads the rest.
+`--models DIR` or `ALUMENANS_MODELS` names another models folder, such as an
+installed copy's.
 
 ## The reference
 
@@ -53,6 +55,12 @@ line per turn, with the personal data the program found already marked.
 [00:12.0] Спикер 1: Вы знакомы с {{person:Нютой Федермессер}}?
 [00:16.5]
 ```
+
+A new case is a draft: `case.toml` says `draft = true`. A draft is left
+out of the tests, and a command that is given no case name skips it (`run`,
+`accept`, `sources` and the others), so its numbers are never taken for
+measurements. Name the case to work on it. Delete the line when the
+reference is checked.
 
 Correct it while listening to the recording:
 

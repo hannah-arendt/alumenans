@@ -28,11 +28,10 @@ pseudonym anyway, and that same human sees all the forms at once.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
-WORD = re.compile(r"[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё'-]*")
+from alumenans.text import WORD
 
 # Kinds of findings where a name can be given in part. Ages and dates
 # don't come in parts.
@@ -55,16 +54,13 @@ class Group:
 
 def group_mentions(
     mentions: Sequence[dict],
-    *,
-    base_forms: Callable[[str], frozenset[str]] | None = None,
+    base_forms: Callable[[str], frozenset[str]],
 ) -> list[Group]:
     """Gathers mentions into entities.
 
     Input: findings, ``{"id", "cat", "text"}``. Output: entities, in order
-    of first appearance in the text. Without `base_forms` a word is a form
-    of itself only."""
-
-    forms = base_forms or (lambda word: frozenset({word.lower().replace("ё", "е")}))
+    of first appearance in the text. `base_forms` says what the base form
+    of a word may be."""
 
     entities: list[Group] = []
     for finding in mentions:
@@ -72,7 +68,7 @@ def group_mentions(
         text = str(finding.get("text") or "").strip()
         if not text:
             continue
-        reading = tuple(forms(word) for word in WORD.findall(text))
+        reading = tuple(base_forms(word) for word in WORD.findall(text))
         entity = next(
             (
                 entity

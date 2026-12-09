@@ -11,17 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
-from alumenans.detection.models import MODEL_STATE
 from alumenans.launch import (
     is_incomplete_build,
     missing_packages,
-    prepare,
     prepare_launch,
-    transcriber_models_ready,
 )
 from alumenans.dependencies import required_modules
 from alumenans.paths import PACKAGE_DIR
-from alumenans import i18n
+from alumenans import i18n, languages
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import study_path_for
 
@@ -70,7 +67,7 @@ class FakeTranscriber:
     def reset(self):
         return {"ok": True}
 
-    def start(self, path, speaker_count):
+    def start(self, path, language, speaker_count):
         self.started = (path, speaker_count)
         return {"ok": True}
 
@@ -85,10 +82,15 @@ class AppApiTests(unittest.TestCase):
         # An open, unlocked study: nothing about a recording works without one.
         self.api._study_folder = Path(self.temporary.name)
         self.api._study_secret = StudySecret(os.urandom(16), os.urandom(32))
+        self.api._study_store(language="ru")
         self.api.selected_media = self.media
 
     def tearDown(self):
+        self.api._close_study()
         self.temporary.cleanup()
+
+    def interview_files(self):
+        return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
 
     def test_transcription_needs_an_unlocked_study(self):
         self.api._study_secret = None
@@ -159,12 +161,12 @@ class AppApiTests(unittest.TestCase):
         reply = self.api.interview_create()
 
         self.assertFalse(reply["ok"])
-        self.assertEqual(list(Path(self.temporary.name).iterdir()), [self.media])
+        self.assertEqual(self.interview_files(), [])
 
     def test_a_recording_without_saved_work_has_nothing_to_load(self):
         self.assertEqual(self.api.interview_load(), {"ok": True, "state": None})
         self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
-        self.assertEqual(list(Path(self.temporary.name).iterdir()), [self.media])
+        self.assertEqual(self.interview_files(), [])
 
     def test_the_work_opens_without_its_recording(self):
         self.addCleanup(self.api._close_interview)
@@ -179,14 +181,26 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.texts(opened["state"]), ["Как вас зовут?"])
         self.assertIsNone(self.api.selected_media)
 
+    def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
+        self.transcriber.result = transcription((1, "Как вас зовут?"))
+        path = self.api.interview_create()["path"]
+        self.api._close_interview()
+        with patch.object(self.api, "_language", languages.Language("en", {})):
+            opened = self.api.interview_open(path)
+            listed = self.api._study_payload()
+        self.assertFalse(opened["ok"])
+        self.assertIn("другом языке", opened["error"])
+        self.assertEqual(len(listed["problems"]), 1)
+        self.assertIsNone(self.api._interview)
+
     def test_only_a_fully_anonymized_interview_is_exported(self):
         self.addCleanup(self.api._close_interview)
-        MODEL_STATE["gliner"] = "off"
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         self.api.interview_create("", "Notes.")
         # The name was found and nothing is decided about it.
         self.assertIn("1", self.api.export_interview()["error"])
-        self.assertIn("1", self.api.save_anonymized_text("anonymized.txt")["error"])
+        self.assertIn("1", self.api.save_anonymized_text()["error"])
 
         view = self.api.interview_anonymization()["anonymization"]
         [suggestion] = view["suggestions"]
@@ -257,6 +271,10 @@ class AppApiTests(unittest.TestCase):
             "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
             "reasons": ["lexicon", "speech_model"], "suggestion": None,
         }])
+        self.assertEqual(
+            self.api.known_words(["Морем", "мгазин"]),
+            {"ok": True, "known": {"Морем": True, "мгазин": False}},
+        )
         # The guide and notes the check used are the ones that are saved.
         self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
 
@@ -318,23 +336,6 @@ class AppApiTests(unittest.TestCase):
         self.assertFalse(response["ok"])
         self.assertIsNone(self.transcriber.started)
 
-    @patch("alumenans.api._schedule_new_words_email")
-    def test_new_words_are_saved_before_email_draft_opens(self, schedule):
-        response = self.api.open_new_words_email(
-            ["донатят", "Донатят", "краудфандинг"]
-        )
-
-        destination = self.media.parent / "Новые слова.txt"
-        self.assertTrue(response["ok"])
-        self.assertEqual(
-            destination.read_text(encoding="utf-8"),
-            "донатят\nкраудфандинг\n",
-        )
-        schedule.assert_called_once_with(
-            destination,
-            ["донатят", "краудфандинг"],
-        )
-
 
 class BundledDependencyTests(unittest.TestCase):
     """Packages ship inside the build; the program only checks them.
@@ -366,21 +367,21 @@ class BundledDependencyTests(unittest.TestCase):
         self.assertIn("WebKit", required_modules("darwin"))
         self.assertNotIn("WebKit", required_modules("win32"))
 
-    @patch("alumenans.launch.prepare_transcriber_models", return_value=None)
-    @patch("alumenans.launch.subprocess.run")
-    @patch("alumenans.launch.missing_packages", return_value=["gliner"])
-    def test_prepare_never_installs_anything(self, _missing, run, models):
-        answer = prepare(prepare_anonymizer=True)
-        self.assertTrue(is_incomplete_build(answer), answer)
-        self.assertIn("gliner", answer)
-        run.assert_not_called()
-        models.assert_not_called()
-
-    @patch("alumenans.launch.prepare", side_effect=AssertionError("prepare is not needed"))
+    @patch("alumenans.launch.models.prepare", side_effect=AssertionError("no download is needed"))
     @patch("alumenans.launch.missing_packages", return_value=["torch"])
     def test_an_incomplete_build_stops_the_launch_at_once(self, _missing, _prepare):
         answer = prepare_launch()
         self.assertTrue(is_incomplete_build(answer), answer)
+
+    @patch("alumenans.launch.stabilize_wallpaper")
+    @patch("alumenans.launch._write_startup_log")
+    @patch("alumenans.launch.missing_packages", return_value=[])
+    def test_the_launch_stops_with_what_went_wrong_with_the_shared_models(self, _missing, _log, _wallpaper):
+        # Moving an earlier version's files and downloading are both `prepare`'s.
+        with patch("alumenans.launch.models.prepare", return_value="The file is in use.") as prepare:
+            self.assertEqual(prepare_launch(), "The file is in use.")
+            prepare.return_value = None
+            self.assertIsNone(prepare_launch())
 
     def test_no_pip_is_left_in_the_program(self):
         source_text = "".join(
@@ -389,27 +390,6 @@ class BundledDependencyTests(unittest.TestCase):
         )
         self.assertNotIn('"-m", "pip"', source_text)
         self.assertNotIn("ALUMENANS_PACKAGES", source_text)
-
-    def test_model_check_requires_voxceleb_embedding_not_old_chinese_model(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            for relative in (
-                "asr/v3_e2e_ctc.int8.onnx",
-                "vad/silero_vad.onnx",
-                "embedding/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
-            ):
-                path = root / relative
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.touch()
-            with patch("alumenans.launch.TRANSCRIBER_MODELS", root):
-                self.assertFalse(transcriber_models_ready())
-                (
-                    root
-                    / "embedding"
-                    / "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
-                ).touch()
-                self.assertTrue(transcriber_models_ready())
-
 
 # A fast key derivation: the real one takes a noticeable fraction of a second.
 @patch("alumenans.storage.cipher.KDF_ITERATIONS", 10)
@@ -428,6 +408,8 @@ class StudyLockTests(unittest.TestCase):
         )
         remembering.start()
         self.addCleanup(remembering.stop)
+        # Opening a study fetches the models of its language; never here.
+        self.prepare = self.enterContext(patch("alumenans.models.prepare", return_value=None))
 
     def tearDown(self):
         self.api._close_interview()
@@ -454,9 +436,20 @@ class StudyLockTests(unittest.TestCase):
         self.assertFalse(self.api.choose_media(str(self.media))["ok"])
         self.assertEqual(list(self.folder.iterdir()), [self.media])
 
+    def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
+        self.api.study_open(str(self.folder))
+        with patch.object(self.api, "_study_interviews", side_effect=AssertionError("read too early")):
+            self.prepare.return_value = "No internet."
+            # Not opened, and locked again: nothing is half-unlocked.
+            self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "error": "No internet."})
+        self.assertFalse(self.api.choose_media(str(self.media))["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "ru")
+        self.prepare.return_value = None
+        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
+
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
-        created = self.api.study_create("правильный пароль")
+        created = self.api.study_create("правильный пароль", "ru")
         self.assertTrue(created["ok"], created)
         self.assertTrue(study_path_for(self.folder).is_file())
         self.assertTrue(self.api.choose_media(str(self.media))["ok"])
@@ -476,16 +469,27 @@ class StudyLockTests(unittest.TestCase):
         finally:
             reopened._close_study()
 
+    def test_a_new_study_is_in_the_language_it_was_created_with(self):
+        self.assertEqual(self.api.study_open(str(self.folder))["languages"], ["en", "ru"])
+        self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
+        self.assertFalse(study_path_for(self.folder).exists())
+        self.assertTrue(self.api.study_create("правильный пароль", "en")["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+        # And stays in it: the language is read from the study file.
+        self.api.study_open(str(self.folder))
+        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+
     def test_short_password_and_second_create_are_refused(self):
         self.api.study_open(str(self.folder))
-        self.assertFalse(self.api.study_create("кратко")["ok"])
+        self.assertFalse(self.api.study_create("кратко", "ru")["ok"])
         self.assertFalse(study_path_for(self.folder).exists())
-        self.assertTrue(self.api.study_create("достаточно длинный")["ok"])
-        self.assertFalse(self.api.study_create("достаточно длинный")["ok"])
+        self.assertTrue(self.api.study_create("достаточно длинный", "ru")["ok"])
+        self.assertFalse(self.api.study_create("достаточно длинный", "ru")["ok"])
 
     def test_choosing_another_folder_locks_again(self):
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
         self.api.choose_media(str(self.media))
         other = Path(self.temporary.name, "other")
         other.mkdir()
@@ -500,7 +504,7 @@ class StudyLockTests(unittest.TestCase):
         self.assertEqual(self.api.last_study_folder()["folder"], "")
 
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
 
         offered = self.api.last_study_folder()
         self.assertEqual(offered["folder"], str(self.folder))
@@ -511,7 +515,7 @@ class StudyLockTests(unittest.TestCase):
 
     def test_work_file_outside_the_study_is_refused(self):
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
         stray = Path(self.temporary.name, "elsewhere.interview.alumenans")
         stray.write_bytes(b"x" * 32)
 

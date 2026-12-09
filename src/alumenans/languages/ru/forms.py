@@ -1,35 +1,21 @@
-"""Dictionary forms, grammar and inflection (Natasha morphology + pymorphy3)."""
+"""A pseudonym in the form of the words it replaces: the grammar of a
+sentence from Natasha, the forms of a word from pymorphy3."""
 
 import re
 import threading
 from functools import lru_cache
 
+from alumenans.languages.ru.dictionary import analyzer
+
 
 # Separate locks: a long load of one model must not hold up the work of
 # the other one or of the whole program.
 _morph = None
-
-
-_pymorphy = None
-
-
 _morph_lock = threading.Lock()
-_pymorphy_lock = threading.Lock()
 
 
 UD_CASE = {"Nom": "nomn", "Gen": "gent", "Dat": "datv",
            "Acc": "accs", "Ins": "ablt", "Loc": "loct"}
-
-
-def word_analyzer():
-    """The dictionary of the language (pymorphy3): whether a word is known,
-    its base form, its other forms."""
-    global _pymorphy
-    with _pymorphy_lock:
-        if _pymorphy is None:
-            import pymorphy3
-            _pymorphy = pymorphy3.MorphAnalyzer()
-    return _pymorphy
 
 
 def morph_tools():
@@ -44,7 +30,7 @@ def morph_tools():
         if _morph is None:
             from natasha import Segmenter, NewsEmbedding, NewsMorphTagger
             _morph = (Segmenter(), NewsMorphTagger(NewsEmbedding()))
-    return _morph, word_analyzer()
+    return _morph, analyzer()
 
 
 @lru_cache(maxsize=4096)
@@ -74,39 +60,26 @@ def _tagged(text):
     )
 
 
-def grammar_of(text, spans):
-    """For each finding, determine its case, number and gender in context."""
+def in_form_of(pseudonym: str, text: str, start: int, stop: int) -> str:
+    """The pseudonym in the case and number of the words at these
+    characters of the text. A number at its end is left alone."""
 
-    tokens = _tagged(text)
-    for span in spans:
-        # Take the last content word of the finding: in «Мария Петровна»
-        # ("Maria Petrovna") the whole group carries the case, but the tail
-        # sets the form.
-        inside = [token for token in tokens if token[0] >= span["start"] and token[1] <= span["stop"]]
-        chosen = None
-        for token in inside:
-            if token[2] in ("PROPN", "NOUN", "ADJ"):
-                chosen = token
-        if chosen is None and inside:
-            chosen = inside[-1]
-        if chosen is not None:
-            span["gram"] = dict(chosen[3])
-    return spans
+    # The last content word sets the form: in a full name the whole group
+    # carries the case, and the tail shows it.
+    inside = [token for token in _tagged(text) if token[0] >= start and token[1] <= stop]
+    chosen = next((token for token in reversed(inside) if token[2] in ("PROPN", "NOUN", "ADJ")), None)
+    if chosen is None:
+        if not inside:
+            return pseudonym
+        chosen = inside[-1]
+    grammar = chosen[3]
 
-
-def inflect_word(phrase, gram):
-    """Put the substitute into the required form. The number in brackets is left alone."""
-    _, pymorphy = morph_tools()
-    tail = re.search(r"\s+(\d+)$", phrase)
-    stem = phrase[:tail.start()] if tail else phrase
-    words = stem.split()
+    tail = re.search(r"\s+(\d+)$", pseudonym)
+    words = (pseudonym[: tail.start()] if tail else pseudonym).split()
     if not words:
-        return phrase
-
-    target = {gram.get("case", "nomn")}
-    if gram.get("number") == "plur":
-        target.add("plur")
-
+        return pseudonym
+    target = {grammar["case"]} | ({"plur"} if grammar["number"] == "plur" else set())
+    _, pymorphy = morph_tools()
     out = []
     for word in words:
         parsed = pymorphy.parse(word)

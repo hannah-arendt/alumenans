@@ -71,7 +71,6 @@ const I18N = {
     "error.check_transcript": "Не удалось проверить расшифровку.",
     "error.empty_reply": "пустой ответ",
     "error.export": "Не удалось выгрузить.",
-    "error.open_email": "Не удалось открыть письмо.",
     "error.open_file": "Не удалось открыть файл.",
     "error.open_folder": "Не удалось открыть папку.",
     "error.open_recording": "Не удалось открыть запись.",
@@ -109,6 +108,7 @@ const I18N = {
     "media.choose": "Выбрать файл",
     "media.study_first": "Сначала откройте папку исследования: работа над записью сохраняется только там, зашифрованной.",
     "study.password_create": "Создать",
+    "study.language": "Язык записей",
     "study.password_note_new": "Все файлы исследования будут зашифрованы этим паролем. Пароль нигде не хранится: если его забыть, расшифровки не открыть никому. Запишите его отдельно и передайте коллегам, которые работают с этой папкой.",
     "study.password_note_unlock": "Файлы этого исследования зашифрованы. Введите пароль исследования.",
     "study.password_open": "Открыть",
@@ -130,7 +130,6 @@ const I18N = {
     "proof.checked_of": "{n} из {total} проверено",
     "proof.checking_text": "Проверяю текст",
     "proof.checking_transcript": "Проверяю расшифровку.",
-    "proof.email_failed": "Не удалось подготовить письмо: {error}",
     "proof.enter_replacement": "Введите вариант замены.",
     "proof.enter_spelling": "Сначала введите правильное написание.",
     "proof.in_dictionary": "есть в словаре русского языка",
@@ -227,10 +226,7 @@ const I18N = {
     "transcribe.stop": "Остановить",
     "transcribe.stopping": "Останавливаю транскрибацию.",
     "transcribe.wait_or_stop": "Сначала дождитесь окончания транскрибации или остановите её.",
-    "words.not_now": "Не сейчас",
-    "words.prompt": "Вы попросили запомнить новые слова — они уже добавлены в словарь этого исследования у вас на устройстве. Хотите отправить их в общий словарь программы, чтобы в следующий раз, в новом исследовании, она их заранее знала?",
     "words.remove": "Убрать из словаря",
-    "words.send": "Отправить в общий словарь",
     "words.study_dictionary": "Словарь исследования"
   },
   en: {
@@ -289,7 +285,6 @@ const I18N = {
     "error.check_transcript": "Could not check the transcript.",
     "error.empty_reply": "empty reply",
     "error.export": "Could not export.",
-    "error.open_email": "Could not open the email.",
     "error.open_file": "Could not open the file.",
     "error.open_folder": "Could not open the folder.",
     "error.open_recording": "Could not open the recording.",
@@ -327,6 +322,7 @@ const I18N = {
     "media.choose": "Choose file",
     "media.study_first": "Open the study folder first: the work on a recording is saved only there, encrypted.",
     "study.password_create": "Create",
+    "study.language": "Language of the recordings",
     "study.password_note_new": "Every file of the study will be encrypted with this password. The password is not stored anywhere: if it is forgotten, nobody can open the transcripts. Write it down separately and give it to the colleagues who work with this folder.",
     "study.password_note_unlock": "The files of this study are encrypted. Enter the study password.",
     "study.password_open": "Open",
@@ -348,7 +344,6 @@ const I18N = {
     "proof.checked_of": "{n} of {total} checked",
     "proof.checking_text": "Checking the text",
     "proof.checking_transcript": "Checking the transcript.",
-    "proof.email_failed": "Could not prepare the email: {error}",
     "proof.enter_replacement": "Type a replacement.",
     "proof.enter_spelling": "Type the correct spelling first.",
     "proof.in_dictionary": "in the Russian dictionary",
@@ -445,17 +440,14 @@ const I18N = {
     "transcribe.stop": "Stop",
     "transcribe.stopping": "Stopping transcription.",
     "transcribe.wait_or_stop": "Wait for the transcription to finish or stop it first.",
-    "words.not_now": "Not now",
-    "words.prompt": "You asked to remember new words — they have already been added to this study's dictionary on your device. Would you like to send them to the program's shared dictionary, so that next time, in a new study, it knows them in advance?",
     "words.remove": "Remove from the dictionary",
-    "words.send": "Send to the shared dictionary",
     "words.study_dictionary": "Study dictionary"
   }
 };
 
 let UI_LANG = (() => {
   const asked = new URLSearchParams(location.search).get("lang");
-  return Object.prototype.hasOwnProperty.call(I18N, asked) ? asked : "ru";
+  return Object.prototype.hasOwnProperty.call(I18N, asked) ? asked : "en";
 })();
 
 function UI_LOCALE(){
@@ -464,7 +456,7 @@ function UI_LOCALE(){
 
 function tr(key, params){
   let text = I18N[UI_LANG][key];
-  if (text === undefined) text = I18N.ru[key];
+  if (text === undefined) text = I18N.en[key];
   if (text === undefined) return key;
   if (params){
     text = text.replace(/\{(\w+)\}/g, (whole, name) =>

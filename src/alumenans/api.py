@@ -6,19 +6,19 @@ import os
 import re
 import threading
 import time
-import urllib.parse
 from pathlib import Path
 
-from alumenans import i18n, rendering
+from alumenans import file_names, i18n, languages, models, rendering
 from alumenans.current_audio import audio_parts, set_current_audio
 from alumenans.i18n import t
+from alumenans.detection.detectors import Loading
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.open_interview import OpenFindings, OpenInterview, StaleRevision
 from alumenans.paths import state_file
-from alumenans.lexicon import study_lexicon
+from alumenans.lexicon import in_dictionary, study_lexicon
 from alumenans.proofreading import check, shown
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
@@ -31,6 +31,8 @@ from alumenans.storage.exchange import (
 )
 from alumenans.storage.interview_store import (
     Details,
+    INTERVIEW_SUFFIX,
+    InterviewFileError,
     InterviewStore,
     interview_path_for,
     interview_stem,
@@ -43,108 +45,10 @@ from alumenans.transcription.core import (
     validate_speaker_count,
 )
 
-RESEARCHER_FILE = state_file(".researcher", legacy=".исследователь")
+RESEARCHER_FILE = state_file(".researcher")
 
 
 MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
-
-
-def _open_new_words_email_window(path, words):
-    recipient = "nelepelniza@gmail.com"
-    subject = "Новые слова для словаря ALumenans"
-    body = (
-        "Здравствуйте!\n\n"
-        "Прошу добавить эти словоформы в словарь ALumenans:\n\n"
-        + "\n".join(words)
-    )
-
-    if os.name == "nt":
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            class MapiRecipDescW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("ulRecipClass", wintypes.ULONG),
-                    ("lpszName", wintypes.LPWSTR),
-                    ("lpszAddress", wintypes.LPWSTR),
-                    ("ulEIDSize", wintypes.ULONG),
-                    ("lpEntryID", wintypes.LPVOID),
-                ]
-
-            class MapiFileDescW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("flFlags", wintypes.ULONG),
-                    ("nPosition", wintypes.ULONG),
-                    ("lpszPathName", wintypes.LPWSTR),
-                    ("lpszFileName", wintypes.LPWSTR),
-                    ("lpFileType", wintypes.LPVOID),
-                ]
-
-            class MapiMessageW(ctypes.Structure):
-                _fields_ = [
-                    ("ulReserved", wintypes.ULONG),
-                    ("lpszSubject", wintypes.LPWSTR),
-                    ("lpszNoteText", wintypes.LPWSTR),
-                    ("lpszMessageType", wintypes.LPWSTR),
-                    ("lpszDateReceived", wintypes.LPWSTR),
-                    ("lpszConversationID", wintypes.LPWSTR),
-                    ("flFlags", wintypes.ULONG),
-                    ("lpOriginator", wintypes.LPVOID),
-                    ("nRecipCount", wintypes.ULONG),
-                    ("lpRecips", ctypes.POINTER(MapiRecipDescW)),
-                    ("nFileCount", wintypes.ULONG),
-                    ("lpFiles", ctypes.POINTER(MapiFileDescW)),
-                ]
-
-            recipient_data = MapiRecipDescW(
-                0, 1, recipient, f"SMTP:{recipient}", 0, None
-            )
-            file_data = MapiFileDescW(
-                0, 0, 0xFFFFFFFF, str(path), path.name, None
-            )
-            message = MapiMessageW(
-                0,
-                subject,
-                body,
-                None,
-                None,
-                None,
-                0,
-                None,
-                1,
-                ctypes.pointer(recipient_data),
-                1,
-                ctypes.pointer(file_data),
-            )
-            result = ctypes.windll.mapi32.MAPISendMailW(
-                0,
-                0,
-                ctypes.byref(message),
-                0x00000008 | 0x00000001,
-                0,
-            )
-            if result in {0, 1}:
-                return
-        except Exception:
-            pass
-
-        query = urllib.parse.urlencode(
-            {"subject": subject, "body": body},
-            quote_via=urllib.parse.quote,
-        )
-        os.startfile(f"mailto:{recipient}?{query}")
-
-
-def _schedule_new_words_email(path, words):
-    threading.Thread(
-        target=_open_new_words_email_window,
-        args=(path, words),
-        daemon=True,
-        name="new-words-email",
-    ).start()
 
 
 log = logging.getLogger(__name__)
@@ -179,6 +83,12 @@ class AppApi:
         self._interview_lock = threading.RLock()
         self._study = None
         self._study_id = ""
+        # The language of the open study's recordings.
+        self._language = None
+        # The detectors of the study's language, loaded ahead of the search.
+        self._loading = Loading()
+        # What the download of a language's models last said.
+        self._download_message = ""
         self._study_folder = None
         # The key of the open study, in memory only. None means locked.
         self._study_secret = None
@@ -223,6 +133,8 @@ class AppApi:
             else:
                 interview = store.load()
                 details = store.details()
+                if details is not None and details.language != self._language.code:
+                    raise InterviewFileError(t("project.other_language"))
         except BaseException:
             store.close()
             raise
@@ -230,7 +142,7 @@ class AppApi:
             store.close()
             return None
         self._interview_store = store
-        self._interview = OpenInterview(store, interview)
+        self._interview = OpenInterview(store, interview, self._language)
         return {
             "recording": details.recording,
             "duration": details.duration,
@@ -256,6 +168,7 @@ class AppApi:
                 duration=float(result.get("duration") or 0.0),
                 guide=str(guide or ""),
                 notes=str(notes or ""),
+                language=self._language.code,
             )
             try:
                 state = self._open_interview(path, (result, details))
@@ -397,13 +310,27 @@ class AppApi:
             with self._study_lock:
                 store = self._study_store(create=False)
                 vocabularies = store.vocabularies(self._study_id) if store else ()
-            found = check(value.transcript, study_lexicon(vocabularies), value.dismissals)
+            found = check(value.transcript, study_lexicon(self._language, vocabularies), value.dismissals)
         except Exception as error:
             return _failed(error)
         return {
             "ok": True,
             "revision": value.revision,
             "flags": [shown(flag, value.transcript) for flag in found],
+        }
+
+    def known_words(self, words):
+        """For each of the words, whether the dictionary of the study's
+        language has it. Replacing throughout the text asks: it has to tell
+        a name from an ordinary word that is spelled the same."""
+
+        with self._study_lock:
+            language = self._language
+        if language is None:
+            return {"ok": False, "error": t("api.choose_study_first")}
+        return {
+            "ok": True,
+            "known": {str(word): in_dictionary(str(word), language) for word in list(words or [])[:400]},
         }
 
     def interview_dismiss(self, revision, spans, kind):
@@ -510,9 +437,10 @@ class AppApi:
 
     # -- study -----------------------------------------------------------
 
-    def _study_store(self, *, create=True):
+    def _study_store(self, *, create=True, language=None):
         """The study file lives in the folder the person chose, and opens
-        only once the study is unlocked."""
+        only once the study is unlocked. `language` is the code of the
+        language of a study that is being created."""
 
         folder = self._study_folder
         if folder is None or self._study_secret is None:
@@ -524,8 +452,16 @@ class AppApi:
         if not create and not target.is_file():
             return None
         self._study = StudyStore(target, self._study_secret)
-        self._study.connect()
-        self._study_id = self._study.ensure_study()
+        try:
+            self._study_id = self._study.ensure_study(language)
+            code = self._study.load_study()["language"]
+            try:
+                self._language = languages.get(code)
+            except languages.UnknownLanguage:
+                raise StudyError(t("study.unknown_language", code=code)) from None
+        except BaseException:
+            self._close_study()
+            raise
         return self._study
 
     def _close_study(self):
@@ -536,6 +472,9 @@ class AppApi:
                 pass
         self._study = None
         self._study_id = ""
+        self._language = None
+        self._loading = Loading()
+        self._download_message = ""
 
     def _study_interviews(self, found):
         """The list of the series' interviews: first the work, then the recordings.
@@ -580,7 +519,9 @@ class AppApi:
             item["number"] = item["number"] or parsed.number
             item["respondent"] = item["respondent"] or parsed.respondent
 
-        found_interviews, unreadable = summaries(self._study_folder, self._study_secret)
+        found_interviews, unreadable = summaries(
+            self._study_folder, self._study_secret, self._language.code
+        )
         self._unreadable_projects = [
             t("api.unreadable_interview", name=item["name"], error=item["error"])
             for item in unreadable
@@ -649,6 +590,8 @@ class AppApi:
             "folder": str(chosen),
             "exists": study_path_for(chosen).is_file(),
             "locked": True,
+            # What a new study may be recorded in.
+            "languages": languages.codes(),
         }
 
     def study_unlock(self, password=""):
@@ -672,10 +615,12 @@ class AppApi:
             except Exception as error:
                 return _failed(error)
             self._study_secret = secret
-            return self._study_payload()
+            return self._opened_study()
 
-    def study_create(self, password=""):
-        """Starts a new study in the chosen folder, protected by a new password."""
+    def study_create(self, password, language):
+        """Starts a new study in the chosen folder, protected by a new
+        password. `language` is the code of the language its interviews are
+        recorded in; it is not changed afterwards."""
 
         with self._study_lock:
             if self._study_folder is None:
@@ -689,11 +634,58 @@ class AppApi:
                     "error": t("study.password_too_short", n=cipher.MIN_PASSWORD_LENGTH),
                 }
             self._study_secret = StudySecret.create(password)
-            reply = self._study_payload()
-            if not reply.get("ok"):
-                self._close_study()
+            try:
+                languages.get(language)
+                self._study_store(language=language)
+            except Exception as error:
                 self._study_secret = None
-            return reply
+                return _failed(error)
+            return self._opened_study()
+
+    def _opened_study(self):
+        """What the window shows of the study that was just unlocked, once
+        the models of its language are there.
+
+        The language is read from the study file, and its models are
+        downloaded here if they are missing: the only time after the launch
+        that the program reaches the network. No interview file is read
+        before that is over."""
+
+        try:
+            self._study_store(create=False)
+
+            def said(message):
+                self._download_message = message
+
+            error = models.prepare(self._language, said)
+            reply = {"ok": False, "error": error} if error else self._study_payload()
+        except Exception as failure:
+            reply = _failed(failure)
+        self._download_message = ""
+        if not reply.get("ok"):
+            self._close_study()
+            self._study_secret = None
+        return reply
+
+    def models_state(self):
+        """Where the models stand: what a download in progress last said,
+        and how far the loading of the detectors is."""
+
+        return {
+            "ok": True,
+            "message": self._download_message,
+            "setup": self._loading.stage,
+            "error": self._loading.error,
+        }
+
+    def load_detectors(self):
+        """Starts loading the detectors of the study's language, in the
+        background. The window asks for it when proofreading begins, not
+        before: transcription needs the memory."""
+
+        if self._language is not None:
+            self._loading.start(self._language)
+        return self.models_state()
 
     def _study_payload(self):
         """Everything the window shows about the unlocked study."""
@@ -819,7 +811,7 @@ class AppApi:
             inbox=data["inbox"],
         )
         for word in data["words"]:
-            store.add_word(self._study_id, word, source="исследование")
+            store.add_word(self._study_id, word, source="study")
         for document in data["documents"]:
             if document["text"]:
                 store.save_document(
@@ -883,7 +875,7 @@ class AppApi:
                     "duration": details.duration,
                     "anonymized_at": time.time(),
                 },
-                turns=rendering.turns_for_export(anonymized),
+                turns=rendering.turns_for_export(anonymized, self._language),
                 notes=details.notes,
                 coder=self.researcher_name(),
             )
@@ -921,7 +913,7 @@ class AppApi:
                 return _failed(error)
             return {"ok": True, "path": str(store.path)}
 
-    LAST_FOLDER = state_file(".last-folder", legacy=".последняя-папка")
+    LAST_FOLDER = state_file(".last-folder")
 
     def _remember_folder(self, folder):
         """The study folder is chosen once, not on every launch."""
@@ -1103,7 +1095,7 @@ class AppApi:
             requested_speakers = validate_speaker_count(speaker_count)
         except TranscriptionError as error:
             return {"ok": False, "error": str(error)}
-        return self.transcriber.start(file_parts, requested_speakers)
+        return self.transcriber.start(file_parts, self._language.code, requested_speakers)
 
     def get_transcription_status(self):
         return self.transcriber.status()
@@ -1148,7 +1140,7 @@ class AppApi:
             "_",
             Path(str(suggested_name)).name,
         )
-        safe_name = safe_name.strip(" .") or "расшифровка.txt"
+        safe_name = safe_name.strip(" .") or "transcript.txt"
         if not safe_name.lower().endswith(".txt"):
             safe_name += ".txt"
         return safe_name
@@ -1179,16 +1171,26 @@ class AppApi:
         except Exception as error:
             return _failed(error)
 
-    def save_anonymized_text(self, suggested_name):
+    def _recording(self):
+        """The name of the open interview's recording, or of its file if
+        the recording's name is not known."""
+
+        store = self._interview_store
+        return store.details().recording or store.path.name.removesuffix(INTERVIEW_SUFFIX)
+
+    def save_anonymized_text(self):
         """Saves the anonymized transcript as a text file. Refused while a
         finding is undecided."""
 
         anonymized, refusal = self._anonymized()
         if refusal is not None:
             return refusal
-        return self.save_text(suggested_name, rendering.transcript_text(anonymized, anonymized=True))
+        return self.save_text(
+            file_names.anonymized_text(self._recording()),
+            rendering.transcript_text(anonymized, True, self._language),
+        )
 
-    def save_key_archive(self, suggested_name, password):
+    def save_key_archive(self, password):
         """The anonymisation key exists only under a password.
 
         The archive is an ordinary zip: 7-Zip, WinRAR or the program itself
@@ -1207,11 +1209,8 @@ class AppApi:
         content = rendering.key_text(interview)
         entries = len(rendering.key(interview))
 
-        safe_name = re.sub(
-            r'[<>:"/\\|?*\x00-\x1f]', "_", Path(str(suggested_name)).name
-        ).strip(" .") or "КЛЮЧ"
-        inner_name = safe_name if safe_name.lower().endswith(".txt") else safe_name + ".txt"
-        archive_name = re.sub(r"\.txt$", "", inner_name, flags=re.IGNORECASE) + ".zip"
+        inner_name = file_names.key(self._recording())
+        archive_name = inner_name.removesuffix(".txt") + ".zip"
 
         try:
             import webview
@@ -1240,31 +1239,3 @@ class AppApi:
         except Exception as error:
             return _failed(error)
 
-    def open_new_words_email(self, words):
-        if self.selected_media is None:
-            return {
-                "ok": False,
-                "error": t("api.no_audio"),
-            }
-        cleaned = []
-        seen = set()
-        for value in words if isinstance(words, list) else []:
-            word = re.sub(r"\s+", " ", str(value)).strip()
-            key = word.casefold()
-            if not word or key in seen:
-                continue
-            seen.add(key)
-            cleaned.append(word[:160])
-        if not cleaned:
-            return {"ok": False, "error": t("api.no_new_words")}
-
-        destination = Path(self.selected_media).parent / "Новые слова.txt"
-        try:
-            destination.write_text(
-                "\n".join(sorted(cleaned, key=str.casefold)) + "\n",
-                encoding="utf-8",
-            )
-            _schedule_new_words_email(destination, cleaned)
-            return {"ok": True, "path": str(destination)}
-        except Exception as error:
-            return _failed(error)

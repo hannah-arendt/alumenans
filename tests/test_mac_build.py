@@ -63,7 +63,7 @@ class BuildTests(unittest.TestCase):
             "app.py",
             "transcription/worker.py",
             "resources/app.html",
-            "resources/names-and-organizations.txt",
+            "languages/ru/public-names.txt",
         ):
             with self.subTest(wanted=wanted):
                 self.assertIn(wanted, names)
@@ -437,29 +437,17 @@ class PlatformTests(unittest.TestCase):
     """What in the program itself depends on the operating system."""
 
     def test_windows_only_code_switches_itself_off(self):
-        source_text = "".join(
-            (PACKAGE_DIR / name).read_text(encoding="utf-8")
-            for name in ("launch.py", "api.py")
-        )
-        for guard in (
-            'if sys.platform != "win32":',
-            'if os.name == "nt":',
-        ):
-            with self.subTest(guard=guard):
-                self.assertIn(guard, source_text)
+        source_text = (PACKAGE_DIR / "launch.py").read_text(encoding="utf-8")
+        self.assertIn('if sys.platform != "win32":', source_text)
 
     def test_models_move_out_of_a_read_only_bundle(self):
         # A regular user can't write to /Applications, and the models weigh
-        # half a gigabyte and are downloaded on first launch.
+        # gigabytes and are downloaded.
         paths = (PACKAGE_DIR / "paths.py").read_text(encoding="utf-8")
         self.assertIn("def models_home()", paths)
         self.assertIn('"Library" / "Application Support" / "ALumenans"', paths)
-        # The window and the worker get the folder from one place, rather
-        # than each having its own.
-        for name in ("launch.py", "transcription/worker.py"):
-            with self.subTest(file=name):
-                source_text = (PACKAGE_DIR / name).read_text(encoding="utf-8")
-                self.assertIn("models_home()", source_text)
+        # Every model's folder comes from that one place.
+        self.assertIn("models_home() / self.name", (PACKAGE_DIR / "models.py").read_text(encoding="utf-8"))
 
     def test_the_window_asks_for_pyobjc_on_mac_only(self):
         from alumenans.dependencies import required_modules

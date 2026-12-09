@@ -29,6 +29,9 @@ class WorkflowContractTests(unittest.TestCase):
             "if (proofreading || anonymizer) ensureAnonymizerReady();",
             HTML,
         )
+        # Through the application, which knows the study's language.
+        self.assertIn('await appCall("load_detectors");', HTML)
+        self.assertIn('await appCall("models_state");', HTML)
 
     def test_main_window_reports_that_python_bridge_is_ready(self):
         self.assertIn(
@@ -40,17 +43,12 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("Транскрибировать другое аудио", UI)
         # The raw transcript isn't saved anywhere but the encrypted interview file.
         self.assertNotIn('id="btnSaveTranscript"', HTML)
-        self.assertIn(
-            "${base}-расшифровка-вычитана-неаномизирована.txt",
-            HTML,
-        )
         self.assertNotIn("<h1>Вычитка</h1>", HTML)
         self.assertNotIn(">После транскрибации<", HTML)
 
     def test_proofreading_has_guide_suggestions_and_new_word_flow(self):
         self.assertIn('id="interviewGuide"', HTML)
         self.assertIn('data-proof-action="remember"', HTML)
-        self.assertIn('appCall("open_new_words_email"', HTML)
         self.assertNotIn("proofFixCount", HTML)
         self.assertNotIn("textDirty", HTML)
 
@@ -143,7 +141,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("function collectSimilarForms(fragment)", HTML)
         # Two safeguards against replacing an unrelated word: letter case and the dictionary.
         self.assertIn("const sameCase = !named || startsCapital(piece);", HTML)
-        self.assertIn('localFetch("/known-words"', HTML)
+        self.assertIn("window.pywebview.api.known_words(", HTML)
         self.assertIn("есть в словаре русского языка", UI)
 
     def test_two_hyphens_become_a_dash_while_typing(self):
@@ -189,7 +187,10 @@ class WorkflowContractTests(unittest.TestCase):
         # asked once per session to open it.
         self.assertIn('id="studyPassword"', HTML)
         self.assertIn("function askStudyPassword(mode, errorText)", HTML)
-        self.assertIn('appCall(mode === "new" ? "study_create" : "study_unlock", password)', HTML)
+        self.assertIn('appCall("study_unlock", password)', HTML)
+        # A new study is asked for the language of its recordings.
+        self.assertIn('appCall("study_create", password, $("studyLanguage").value)', HTML)
+        self.assertIn('chosen.languages.map(code => new Option(named(code), code))', HTML)
         # A wrong password is asked again, with the reason shown.
         self.assertIn("} else if (reply.wrong_password){", HTML)
         # No recording before the study is open: its work is saved only there.
@@ -262,10 +263,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('data-pause-turn="1"', HTML)
         self.assertIn(".proof-turn-sound{", HTML)
 
-    def test_the_anonymised_file_is_named_afresh(self):
-        # The name must keep neither the part number nor any trace of «неанонимизирована» ("not anonymised").
-        self.assertIn("function anonymisedName()", HTML)
-        self.assertIn('appCall("save_anonymized_text", anonymisedName() + ".txt")', HTML)
+    def test_the_application_names_the_anonymised_file(self):
+        self.assertNotIn("function anonymisedName()", HTML)
+        self.assertIn('appCall("save_anonymized_text")', HTML)
         self.assertNotIn("btnSaveText", HTML)
         self.assertIn("Сохранить анонимизированный текст", UI)
 
@@ -331,15 +331,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_set_topic", revision, turn.id, title)', HTML)
         self.assertIn('appCall("interview_remove_topic", revision, turn.id)', HTML)
 
-    def test_new_words_go_to_the_study_dictionary_first(self):
-        # A word gets into the program's shared dictionary in a new version, and only
-        # if it will be useful in more than one field. In the study dictionary it
-        # works right away.
-        # The person has already said "remember" — a second button isn't needed.
+    def test_a_remembered_word_goes_to_the_study_dictionary(self):
         self.assertNotIn('id="btnWordsToStudy"', HTML)
         self.assertIn('appCall("study_add_word", word)', HTML)
-        self.assertIn("они уже добавлены в словарь", UI)
-        self.assertIn("Отправить в общий словарь", UI)
         self.assertIn('id="proofStudyWords"', HTML)
         self.assertIn("\"study_remove_word\", button.parentElement.dataset.word", HTML)
         # The word is no longer unfamiliar — the remarks are recomputed.
@@ -401,10 +395,9 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('id="keyPassword"', HTML)
         self.assertIn("function askPassword()", HTML)
         # The application writes the key; the page does not hold its text.
-        self.assertIn('appCall("save_key_archive", name, password)', HTML)
+        self.assertIn('appCall("save_key_archive", password)', HTML)
         # The key is no longer put into the project as plain text.
         self.assertNotIn("project_save_key", HTML)
-        self.assertNotIn('save("КЛЮЧ-" + baseName()', HTML)
         # An empty password is a silent refusal, not an unprotected file.
         self.assertIn("if (!password) return;", HTML)
         # The person is told what to open the archive with and that the password isn't stored.

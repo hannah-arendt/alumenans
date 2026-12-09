@@ -12,7 +12,8 @@ left in a transcript can put the respondent in danger.
 ## Why ALumenans
 
 - **Private.** Recordings and transcripts never leave the laptop. The only
-  network use is a one-time download of the models on first launch. The
+  network use is the one-time download of the models: at the first launch,
+  and when a study in a language is opened for the first time. The
   project database and the pseudonymization key (the mapping from each
   pseudonym back to the real name or detail it replaced) are encrypted on
   disk.
@@ -139,19 +140,23 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 | `make run` | Launch the app. The first launch downloads the models. |
 | `make self-test` | Check that the install works, with no window and no models. CI runs this on the built apps. |
 | `make startup-check` | Diagnose a slow or failing launch. |
-| `python -m alumenans.transcription.worker transcribe rec.m4a --output result.json --speakers 2` | Transcribe without the UI. |
+| `python -m alumenans.transcription.worker --language ru transcribe rec.m4a --output result.json --speakers 2` | Transcribe without the UI. |
+| `python -m alumenans.models ru` | Get the models of a language without the window. |
 | `python tools/evaluate.py --reference .golden/<ref> --result result.json` | Score a transcript against a reference: word error rate (WER), speaker labels, anonymization. |
 
-**Models.** The first launch downloads:
+**Models.** The program downloads:
 
 - GigaAM v3 (`gigaam-v3-e2e-ctc`) for speech recognition;
 - a 3D-Speaker ERes2Net embedding model for diarization;
 - GLiNER (`urchade/gliner_multi-v2.1`) for named entities.
 
-They go to `models/` next to the package when that folder is writable,
-otherwise to a per-user folder (`paths.models_home()`).
+Each goes to a folder of its own under `models/` next to the package when
+that folder is writable, otherwise under a per-user folder
+(`paths.models_home()`). The models that no language is in are downloaded at
+the first launch; a language's own when a study in it is first opened, or
+with `python -m alumenans.models ru`.
 
-**State.** The app keeps a few small files in `INSTALL_ROOT`: `.installed`,
+**State.** The app keeps a few small files in `INSTALL_ROOT`:
 `.startup.log`, `.last-folder` and `.researcher`. In a checkout that folder
 is `src/`. Set `ALUMENANS_HOME` to use another one. When a launch fails, the
 stack goes to `startup_stack.txt` in the same folder, because the app runs
@@ -263,7 +268,7 @@ in installed builds, add a check there.
 │        ▼                              ▼                                          │
 │     AppApi (stateful)           Handler on ThreadingHTTPServer (stateless)       │
 │     media, jobs, projects,      /analyze /inflect /known-words                   │
-│     study, export               /warmup /health, audio ranges                    │
+│     study, export               /health, audio ranges                            │
 │        │                              │                                          │
 │        │                              └─▶ anonymization: GLiNER, Natasha,        │
 │        │                                  pymorphy3, dictionary, heuristics      │
@@ -296,7 +301,7 @@ Python in two ways:
 **Launch sequence:**
 
 1. A separate setup-window process shows progress while `prepare_launch()`
-   downloads models.
+   downloads the models that no language is in.
 2. The setup window closes when the UI calls `mark_interface_ready`.
 3. If a module from `dependencies.REQUIRED_MODULES` is missing, launch
    stops with an "incomplete build" message. Nothing gets installed at
@@ -308,8 +313,7 @@ Python in two ways:
 - `INSTALL_ROOT`: the folder that contains the package. That is `{app}`
   when installed, `src/` in a checkout, or `ALUMENANS_HOME` if set. Mutable
   state lives here.
-- `state_file()`: returns the path of a state file. On first read it
-  renames the file from its old Russian name, used before 0.3.0.
+- `state_file()`: returns the path of a state file.
 - `child_environment()`: child processes start as modules (`-m alumenans`,
   `-m alumenans.transcription.worker`), and this puts `INSTALL_ROOT` on
   their `PYTHONPATH`. Never run a file inside the package directly, because
@@ -332,7 +336,7 @@ the anonymization models (GLiNER, Natasha) load in the app.
 
 - patterns for contacts and identification numbers;
 - Natasha NER;
-- the shipped list of public names, `resources/names-and-organizations.txt`;
+- the shipped list of public names, `languages/ru/public-names.txt`;
 - GLiNER, which also names the kind of a place (a city, a country).
 
 It then drops one kind of false positive: a single word that the

@@ -9,8 +9,10 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
+from alumenans import languages
 from alumenans.paths import PACKAGE_DIR
 
 REPO = PACKAGE_DIR.parents[1]
@@ -85,6 +87,13 @@ class DiscoveryTests(TemporaryCorpus):
         self.assertEqual([case.folder.name for case in cases], ["one"])
         self.assertEqual(cases[0].speakers, 3)
         self.assertEqual(cases[0].audio, self.root / "one" / "a.m4a")
+
+    def test_a_draft_is_chosen_only_by_name(self):
+        make_case(self.root, "checked")
+        make_case(self.root, "unchecked", draft=True)
+        with patch.object(corpus, "corpus_roots", return_value=[self.root]):
+            self.assertEqual([case.folder.name for case in corpus.select([])], ["checked"])
+            self.assertEqual([case.folder.name for case in corpus.select(["unchecked"])], ["unchecked"])
 
     def test_named_notes_that_are_missing_are_an_error(self):
         case = make_case(self.root, notes="notes.txt")
@@ -205,7 +214,7 @@ class ReferenceTests(TemporaryCorpus):
             self.assertEqual(clean[mark["start"]:mark["stop"]], mark["text"])
 
     def test_the_reference_is_read_without_its_marks(self):
-        reference, marks = corpus.parse_marked_reference(REFERENCE)
+        reference, marks = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))
         self.assertEqual(len(reference.turns), 2)
         self.assertEqual(reference.end, 14.0)
         self.assertEqual(
@@ -222,7 +231,7 @@ class ReferenceTests(TemporaryCorpus):
         self.assertEqual(
             draft.splitlines()[1], "[00:04.0] Спикер 2: Меня зовут Мария."
         )
-        reference, marks = corpus.parse_marked_reference(draft)
+        reference, marks = corpus.parse_marked_reference(draft, case.pack)
         self.assertEqual([turn.text for turn in reference.turns], [t["text"] for t in TURNS])
         self.assertEqual(reference.end, 14.1)
         case.reference_path.write_text(draft, encoding="utf-8")
@@ -313,7 +322,7 @@ class ReferenceTests(TemporaryCorpus):
 
 
 class CorpusTests(unittest.TestCase):
-    """Every case in tests/corpus, stage by stage.
+    """Every case in tests/corpus whose reference is checked, stage by stage.
 
     A failing snapshot is not necessarily a bug: it says the output changed.
     Look at the diff, and if the change is intended, accept it with
@@ -321,7 +330,7 @@ class CorpusTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.cases = corpus.discover()
+        cls.cases = corpus.select([])
 
     def setUp(self):
         if not self.cases:

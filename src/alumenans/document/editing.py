@@ -37,9 +37,9 @@ from alumenans.document.transcript import (
     WordId,
     divide_time,
     in_start_order,
-    letters,
     span_words,
 )
+from alumenans.text import letters
 
 # Silence between two words that is long enough to hold a word typed in
 # between them, in seconds.

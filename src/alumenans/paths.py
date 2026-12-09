@@ -32,42 +32,31 @@ INSTALL_ROOT = (
 )
 
 
-def state_file(name: str, legacy: str | None = None) -> Path:
-    """A file the program keeps next to itself (first-run mark, last folder, …).
+def state_file(name: str) -> Path:
+    """A file the program keeps next to itself (first-run mark, last folder, …)."""
 
-    Before 0.3.0 these files had Russian names. If only the legacy file
-    exists, it is renamed to `name` so existing installs keep their state;
-    if renaming is impossible (a read-only app bundle), the legacy path is
-    returned and keeps working."""
-
-    path = INSTALL_ROOT / name
-    if legacy:
-        old = INSTALL_ROOT / legacy
-        if old.exists() and not path.exists():
-            try:
-                old.replace(path)
-            except OSError:
-                return old
-    return path
+    return INSTALL_ROOT / name
 
 
 def models_home() -> Path:
-    """Where the transcription models live: next to the program, if it is writable.
+    """Where the models live, each in a folder of its own
+    (`alumenans.models`): next to the program, if it is writable.
 
     On the Mac the program usually ends up in /Applications, which an
-    ordinary user cannot write to, while the models are half a gigabyte and
-    are downloaded on first launch. In that case they move to the
-    Application Support folder in the home directory. On Windows everything
-    stays as it was."""
+    ordinary user cannot write to, while the models are large and are
+    downloaded. In that case they go to the Application Support folder in
+    the home directory. ALUMENANS_MODELS names another folder."""
 
-    beside = INSTALL_ROOT / "models" / "transcriber"
+    if os.environ.get("ALUMENANS_MODELS", "").strip():
+        return Path(os.environ["ALUMENANS_MODELS"]).expanduser().resolve()
+    beside = INSTALL_ROOT / "models"
     if beside.is_dir() or os.access(INSTALL_ROOT, os.W_OK):
         return beside
     if sys.platform == "darwin":
         home = Path.home() / "Library" / "Application Support" / "ALumenans"
     else:
         home = Path.home() / ".alumenans"
-    return home / "models" / "transcriber"
+    return home / "models"
 
 
 def child_environment(base: dict | None = None) -> dict:

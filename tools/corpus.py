@@ -68,6 +68,11 @@ language = "ru"
 # Number of people speaking.
 speakers = 2
 
+# The reference is not checked by a person yet. Such a case is left out of
+# the tests and of every command that is not given its name. Delete this
+# line when the reference is checked.
+draft = true
+
 # Optional: the researcher's notes, as a text file.
 # notes = "notes.txt"
 """
@@ -107,6 +112,20 @@ class Case:
     @property
     def language(self) -> str:
         return str(self.manifest.get("language") or "ru")
+
+    @property
+    def pack(self):
+        """What the program knows about the language of the recording."""
+
+        from alumenans import languages
+
+        return languages.get(self.language)
+
+    @property
+    def draft(self) -> bool:
+        """Whether the reference is still to be checked by a person."""
+
+        return bool(self.manifest.get("draft"))
 
     @property
     def margin(self) -> float:
@@ -180,9 +199,11 @@ def discover(roots: list[Path] | None = None) -> list[Case]:
 
 
 def select(names: list[str]) -> list[Case]:
+    """The cases named; with no name, every case that is not a draft."""
+
     cases = discover()
     if not names:
-        return cases
+        return [case for case in cases if not case.draft]
     chosen = [
         case for case in cases if case.name in names or case.folder.name in names
     ]
@@ -224,24 +245,6 @@ def cache_status(case: Case) -> str:
     return "ok"
 
 
-def find_models() -> Path | None:
-    """The speech models are large; reuse the ones an installed copy of the
-    app has already downloaded when this checkout has none of its own."""
-
-    from alumenans.transcription.worker import DEFAULT_MODELS
-
-    candidates = [
-        os.environ.get("ALUMENANS_MODELS"),
-        DEFAULT_MODELS,
-        Path.home() / "Library" / "Application Support" / "ALumenans" / "models" / "transcriber",
-        Path.home() / ".alumenans" / "models" / "transcriber",
-    ]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_dir():
-            return Path(candidate)
-    return None
-
-
 def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -> bool:
     """Runs the transcription worker on the recording. Returns False when
     the cached transcript was still good and nothing was done."""
@@ -254,12 +257,10 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
     audio = case.audio
     if not audio or not audio.is_file():
         raise CorpusError(f"{case.name}: the recording «{case.manifest.get('audio')}» is not in the case folder.")
-    models = models or find_models()
     case.transcript_path.parent.mkdir(parents=True, exist_ok=True)
-    command = [sys.executable, "-m", "alumenans.transcription.worker"]
-    if models:
-        command += ["--models", str(models)]
-    command += [
+    command = [
+        sys.executable, "-m", "alumenans.transcription.worker",
+        "--language", case.language,
         "transcribe", str(audio),
         "--output", str(case.transcript_path),
         "--speakers", str(case.speakers),
@@ -267,13 +268,14 @@ def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -
     # The worker's stdout is its progress protocol; it is of no use here. A
     # pipe, not the null device: the worker reconfigures its stdout, and
     # that fails on /dev/null.
-    finished = subprocess.run(
-        command, env=child_environment(), stdout=subprocess.PIPE, check=False
-    )
+    environment = child_environment()
+    if models:
+        environment["ALUMENANS_MODELS"] = str(models)
+    finished = subprocess.run(command, env=environment, stdout=subprocess.PIPE, check=False)
     if finished.returncode != 0 or not case.transcript_path.is_file():
         raise CorpusError(
             f"{case.name}: transcription failed (exit code {finished.returncode}). "
-            "If the models are missing, run the app once or pass --models."
+            f"If the models are missing, run python -m alumenans.models {case.language} or pass --models."
         )
     meta = {
         "audio_sha256": file_digest(audio),
@@ -318,18 +320,22 @@ def _reset_shared_state(case: Case) -> None:
     AUDIO_STATE["paths"] = [case.audio] if case.audio else []
 
 
-def _detection_models() -> dict:
-    from alumenans.detection.models import MODEL_STATE, warmup
+def _detection_models(language) -> None:
+    """The detectors of the language, loaded; refused unless every one of
+    them can run here."""
 
-    if MODEL_STATE.get("setup") != "done":
-        warmup()
-    state = {key: MODEL_STATE.get(key) for key in ("natasha", "gliner")}
-    not_ready = [name for name, value in state.items() if value != "ready"]
+    from alumenans.detection.detectors import Loading
+
+    not_ready = [detector.name for detector in language.detectors if not detector.available]
     if not_ready:
         raise StageUnavailable(
-            "Anonymization models are not installed here: " + ", ".join(not_ready)
+            f"The models of these detectors are not here (python -m alumenans.models {language.code}): "
+            + ", ".join(not_ready)
         )
-    return state
+    loading = Loading()
+    loading.run(language)
+    if loading.error:
+        raise StageUnavailable("The detectors did not load: " + loading.error)
 
 
 def detect(case: Case, turns: list[dict]) -> dict:
@@ -341,7 +347,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
     from alumenans.document.interview import Interview
     from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
 
-    models = _detection_models()
+    _detection_models(case.pack)
     _reset_shared_state(case)
     # Only the text matters here: each turn is one entry, which the
     # transcript cuts into words.
@@ -355,7 +361,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
             for place, index in enumerate(spoken)
         ]
     )
-    found = findings.detect(transcript)
+    found = findings.detect(transcript, case.pack)
 
     def wording(span) -> str:
         return " ".join(word.text for word in span_words(transcript, span))
@@ -376,7 +382,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
             }
         )
     return {
-        "models": models,
         "findings": listed,
         "suggestions": [
             {
@@ -384,7 +389,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
                 "pseudonym": suggestion.pseudonym,
                 "texts": [wording(span) for span in suggestion.spans],
             }
-            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found)
+            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found, case.pack)
         ],
     }
 
@@ -416,7 +421,7 @@ def checked(case: Case, transcript: dict):
 
     _reset_shared_state(case)
     made = from_machine_turns(transcript["turns"])
-    return made, [shown(flag, made) for flag in check(made, study_lexicon())]
+    return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack))]
 
 
 def stage_proofreading(case: Case, transcript: dict) -> dict:
@@ -432,7 +437,7 @@ def stage_flag_quality(case: Case, transcript: dict) -> dict:
     if not case.reference_path.is_file():
         raise StageUnavailable(f"{case.name}: no reference.txt yet.")
     reference, _ = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8")
+        case.reference_path.read_text(encoding="utf-8"), case.pack
     )
     made, flags = checked(case, transcript)
     # The same window as the word error rate: the turns that begin before
@@ -441,7 +446,7 @@ def stage_flag_quality(case: Case, transcript: dict) -> dict:
         word for turn in made.turns if turn.start < reference.end for word in turn.words
     ]
     wrong = wrong_words(
-        " ".join(turn.text for turn in reference.turns), [word.text for word in words]
+        " ".join(turn.text for turn in reference.turns), [word.text for word in words], case.pack
     )
     place = {word.id: index for index, word in enumerate(words)}
     spans = [flag["span"] for flag in flags if flag["span"][0] in place]
@@ -577,7 +582,7 @@ def strip_markup(text: str) -> tuple[str, list[dict]]:
     return "".join(clean), marks
 
 
-def parse_marked_reference(text: str):
+def parse_marked_reference(text: str, language):
     """Reads reference.txt: a timecoded transcript corrected by a person,
     with the personal data marked in place.
 
@@ -586,7 +591,7 @@ def parse_marked_reference(text: str):
 
     from alumenans.evaluation import Reference, ReferenceTurn, parse_reference
 
-    marked = parse_reference(text)
+    marked = parse_reference(text, language)
     turns = []
     marks = []
     for turn in marked.turns:
@@ -611,6 +616,7 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
             found = detect(case, turns)["findings"]
         except StageUnavailable:
             found = []
+    speaker = case.pack.default_pseudonyms["speaker"]
     lines = []
     for index, turn in enumerate(turns):
         # As the transcript holds it: words with single spaces between.
@@ -620,19 +626,20 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
             low, high = finding["start"], finding["stop"]
             category = finding["cat"].split(":")[0]
             text = f"{text[:low]}{{{{{category}:{text[low:high]}}}}}{text[high:]}"
-        lines.append(f"[{_precise_clock(turn.get('start') or 0)}] Спикер {turn.get('speaker') or 1}: {text}")
+        lines.append(f"[{_precise_clock(turn.get('start') or 0)}] {speaker} {turn.get('speaker') or 1}: {text}")
     end = max((float(turn.get("end") or 0) for turn in turns), default=0.0)
     lines.append(f"[{_precise_clock(end + 0.1)}]")
     return "\n".join(lines) + "\n"
 
 
-def marked_reference(interview) -> str:
+def marked_reference(interview, language) -> str:
     """An interview as reference.txt: the text as the person left it, each
     mention marked with its entity's category. Whether the entity is masked
     makes no difference, as it makes none in the reference."""
 
     from alumenans import rendering
-    from alumenans.document.transcript import bare, span_words
+    from alumenans.document.transcript import span_words
+    from alumenans.text import bare
 
     transcript = interview.transcript
     marked = {}
@@ -645,8 +652,9 @@ def marked_reference(interview) -> str:
         marked[mention.span] = (
             f"{text[:start]}{{{{{category}:{core}}}}}{text[start + len(core):]}"
         )
+    speaker = language.default_pseudonyms["speaker"]
     lines = [
-        f"[{_precise_clock(turn.start)}] Спикер {turn.speaker}: {rendering.turn_text(turn, marked)}"
+        f"[{_precise_clock(turn.start)}] {speaker} {turn.speaker}: {rendering.turn_text(turn, marked)}"
         for turn in transcript.turns
     ]
     end = max((turn.end for turn in transcript.turns), default=0.0)
@@ -683,7 +691,7 @@ def study_reference(case: Case, study: Path, password: str) -> str:
         raise CorpusError(f"{case.name}: {error}") from error
     if interview is None:
         raise CorpusError(f"{case.name}: {path} holds no transcript yet.")
-    return marked_reference(interview)
+    return marked_reference(interview, case.pack)
 
 
 def _precise_clock(seconds: float) -> str:
@@ -707,9 +715,9 @@ def metrics(case: Case) -> dict:
     if not case.reference_path.is_file():
         raise StageUnavailable(f"{case.name}: no reference.txt yet.")
     reference, marks = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8")
+        case.reference_path.read_text(encoding="utf-8"), case.pack
     )
-    report = evaluate(reference, load_transcript(case))
+    report = evaluate(reference, load_transcript(case), case.pack)
     result = {
         "wer": report["recognition"]["wer"],
         "speaker_error_rate": report["speakers"]["speaker_error_rate"],
@@ -825,7 +833,7 @@ def command_list(arguments) -> int:
                 stage for stage in STAGES if case.snapshot_path(stage).is_file()
             ) or "none"),
         ]
-        print(f"{case.name}: " + "; ".join(parts))
+        print(f"{case.name}{' (draft)' if case.draft else ''}: " + "; ".join(parts))
     return 0
 
 
@@ -1005,7 +1013,7 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe_ = commands.add_parser("transcribe", help="run speech recognition and cache the result")
     transcribe_.add_argument("cases", nargs="*")
     transcribe_.add_argument("--force", action="store_true", help="even if the cache is up to date")
-    transcribe_.add_argument("--models", type=Path, help="folder with the speech models")
+    transcribe_.add_argument("--models", type=Path, help="the models folder to use in place of this checkout's")
     transcribe_.set_defaults(run=command_transcribe)
 
     draft = commands.add_parser(

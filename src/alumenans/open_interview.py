@@ -28,7 +28,7 @@ from alumenans.document.editing import (
 )
 from alumenans import rendering
 from alumenans.detection.findings import Evidence, detect, open_findings
-from alumenans.detection.suggestions import LABELS, next_pseudonym, suggestions
+from alumenans.detection.suggestions import next_pseudonym, suggestions
 from alumenans.document.interview import PERSON, PERSONAL_DATA, EntityId, Interview
 from alumenans.document.transcript import (
     Span,
@@ -36,9 +36,10 @@ from alumenans.document.transcript import (
     Turn,
     TurnId,
     changed_turns,
-    letters,
 )
+from alumenans.languages import PSEUDONYM_KEYS, Language
 from alumenans.storage.interview_store import InterviewStore
+from alumenans.text import letters
 
 
 class StaleRevision(Exception):
@@ -70,8 +71,9 @@ class OpenInterview:
     has moved on. They raise EditError for a change that does not fit the
     interview. In both cases nothing changes."""
 
-    def __init__(self, store: InterviewStore, interview: Interview) -> None:
+    def __init__(self, store: InterviewStore, interview: Interview, language: Language) -> None:
         self._store = store
+        self._language = language
         self._value = interview
         # Earlier and later values, each with the tab its step is seen in;
         # None for a change of the text, which both tabs show.
@@ -208,7 +210,7 @@ class OpenInterview:
             transcript = self._value.transcript
             found = None if fresh else self._found
         if found is None or found[0] is not transcript:
-            findings = detect(transcript)
+            findings = detect(transcript, self._language)
             with self._lock:
                 self._found = (transcript, findings)
         with self._lock:
@@ -240,7 +242,7 @@ class OpenInterview:
         return self._act(
             revision,
             lambda interview: actions.mark(
-                interview, span, category, next_pseudonym(interview, category)
+                interview, span, category, next_pseudonym(interview, category, self._language)
             ),
             tab=ANONYMIZATION,
         )
@@ -289,7 +291,7 @@ class OpenInterview:
         return self._act(
             revision,
             lambda interview: actions.name_speaker(
-                interview, speaker, name, next_pseudonym(interview, PERSON)
+                interview, speaker, name, next_pseudonym(interview, PERSON, self._language)
             ),
             tab=ANONYMIZATION,
         )
@@ -358,7 +360,7 @@ class OpenInterview:
         interview = self._value
         if self._found is None or self._found[0] is not interview.transcript:
             return None
-        return _view(interview, self._found[1])
+        return _view(interview, self._found[1], self._language)
 
     def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
@@ -376,7 +378,7 @@ class OpenInterview:
             "changed": [_for_page(transcript.turn(turn_id)) for turn_id in changed],
             "topics": sorted(interview.topics.items()),
             "labels": sorted(
-                (speaker, rendering.speaker_label(interview, speaker))
+                (speaker, rendering.speaker_label(interview, speaker, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
             "anonymization": self._anonymization_view(),
@@ -385,12 +387,12 @@ class OpenInterview:
         }
 
 
-def _view(interview: Interview, findings: list[Evidence]) -> dict:
+def _view(interview: Interview, findings: list[Evidence], language: Language) -> dict:
     """The decisions about personal data and what is still to decide, for
     the page. Spans are (first word, last word)."""
 
     transcript = interview.transcript
-    shown = rendering.replacements(interview)
+    shown = rendering.replacements(interview, language)
     wordings = rendering.wordings_by_entity(interview)
     mentioned: dict[EntityId, int] = {}
     for mention in interview.mentions:
@@ -414,7 +416,7 @@ def _view(interview: Interview, findings: list[Evidence]) -> dict:
                 "category": suggestion.category,
                 "pseudonym": suggestion.pseudonym,
             }
-            for suggestion in suggestions(interview, still_open)
+            for suggestion in suggestions(interview, still_open, language)
         ],
         "entities": [
             {
@@ -431,7 +433,11 @@ def _view(interview: Interview, findings: list[Evidence]) -> dict:
             for speaker, named in sorted(interview.speakers.items())
         ],
         # What a new entity of each category would be called.
-        "pseudonyms": {category: next_pseudonym(interview, category) for category in LABELS},
+        "pseudonyms": {
+            category: next_pseudonym(interview, category, language)
+            for category in PSEUDONYM_KEYS
+            if category != "speaker"
+        },
     }
 
 

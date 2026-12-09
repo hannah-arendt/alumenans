@@ -23,6 +23,7 @@ from pathlib import Path
 # taken from src/, even if `pip install -e .` hasn't been run yet.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from alumenans import languages  # noqa: E402
 from alumenans.evaluation import (  # noqa: E402
     anonymization_scores,
     evaluate,
@@ -42,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--reference",
         type=Path,
         required=True,
-        help="reference: [01:23] Спикер 2: текст (timecode, speaker label, text)",
+        help="reference: [01:23] Speaker 2: text (timecode, speaker label, text)",
     )
     parser.add_argument(
         "--result",
@@ -61,6 +62,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="JSON with fields gold and found: lists of [start, end] pairs",
     )
     parser.add_argument(
+        "--language",
+        default="ru",
+        help="the code of the language of the recording (default: ru)",
+    )
+    parser.add_argument(
         "--json",
         type=Path,
         help="where to write the machine-readable report",
@@ -71,9 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
+        language = languages.get(arguments.language)
         text = arguments.reference.read_text(encoding="utf-8")
-        result = load_hypothesis(arguments.result)
-        timecoded = looks_timecoded(text)
+        result = load_hypothesis(arguments.result, language)
+        timecoded = looks_timecoded(text, language)
         if timecoded and result.get("timed") is False:
             raise ValueError(
                 "A timecoded reference needs result.json from the transcription worker: "
@@ -81,15 +88,17 @@ def main(argv: list[str] | None = None) -> int:
             )
         if timecoded:
             report = evaluate(
-                parse_reference(text),
+                parse_reference(text, language),
                 result,
+                language,
                 keep_fillers=not arguments.drop_fillers,
             )
         else:
-            blocks, unlabelled = parse_speaker_reference(text)
+            blocks, unlabelled = parse_speaker_reference(text, language)
             report = evaluate_speakers(
                 blocks,
                 result,
+                language,
                 keep_fillers=not arguments.drop_fillers,
                 unlabelled=unlabelled,
             )

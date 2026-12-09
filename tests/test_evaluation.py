@@ -8,6 +8,7 @@ the argument about whether things got better just moves one level up.
 
 import unittest
 
+from alumenans import languages
 
 from alumenans.evaluation import (
     ReferenceTurn,
@@ -40,54 +41,61 @@ TIMECODED = """[00:00] Спикер 1: Угу.
 [00:30]"""
 
 
+RU = languages.get("ru")
+
+
 class ReferenceParsingTests(unittest.TestCase):
     def test_timecodes_and_wrapped_lines(self):
-        reference = parse_reference(TIMECODED)
+        reference = parse_reference(TIMECODED, RU)
         self.assertEqual(len(reference), 3)
         self.assertEqual(reference.end, 30.0)
         self.assertEqual([turn.start for turn in reference], [0.0, 3.0, 20.0])
         self.assertIn("понять опыт людей", reference[1].text)
 
     def test_hours_are_understood(self):
-        reference = parse_reference("[01:02:03] Спикер 1: Да.\n[01:02:10]")
+        reference = parse_reference("[01:02:03] Спикер 1: Да.\n[01:02:10]", RU)
         self.assertAlmostEqual(reference[0].start, 3723.0)
 
     def test_closing_timecode_is_required(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:00] Спикер 1: Да.")
+            parse_reference("[00:00] Спикер 1: Да.", RU)
 
     def test_closing_timecode_must_follow_the_last_turn(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:30] Спикер 1: Да.\n[00:10]")
+            parse_reference("[00:30] Спикер 1: Да.\n[00:10]", RU)
 
     def test_turn_without_a_timecode_is_reported(self):
         with self.assertRaises(ValueError) as raised:
-            parse_reference("[00:00] Спикер 1: Да.\nСпикер 2: Нет.\n[00:30]")
+            parse_reference("[00:00] Спикер 1: Да.\nСпикер 2: Нет.\n[00:30]", RU)
         self.assertIn("without a timecode", str(raised.exception))
+
+    def test_a_line_that_begins_with_another_word_and_a_number_is_not_a_turn(self):
+        reference = parse_reference("[00:00] Спикер 1: Мы были\nв 5. Потом ушли.\nГлава 2: начало.\n[00:30]", RU)
+        self.assertEqual([turn.text for turn in reference], ["Мы были в 5. Потом ушли. Глава 2: начало."])
 
     def test_speaker_reference_without_timecodes(self):
         blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите о себе.\n\nПродолжение мысли."
+            "Спикер 1: Угу.\n\nСпикер 2: Расскажите о себе.\n\nПродолжение мысли.", RU
         )
         self.assertEqual([block.speaker for block in blocks], [1, 2])
         self.assertIn("Продолжение мысли", blocks[1].text)
         self.assertEqual(len(unlabelled), 1)
 
     def test_reference_kind_is_detected(self):
-        self.assertTrue(looks_timecoded(TIMECODED))
-        self.assertFalse(looks_timecoded("Спикер 1: Угу.\n\nСпикер 2: Да."))
+        self.assertTrue(looks_timecoded(TIMECODED, RU))
+        self.assertFalse(looks_timecoded("Спикер 1: Угу.\n\nСпикер 2: Да.", RU))
 
 
 class WordErrorTests(unittest.TestCase):
     def test_case_yo_and_punctuation_are_ignored(self):
         self.assertEqual(
-            normalize_words("Ещё, «Мария»! Всё."),
+            normalize_words("Ещё, «Мария»! Всё.", RU),
             ["еще", "мария", "все"],
         )
 
     def test_fillers_can_be_dropped(self):
         self.assertEqual(
-            normalize_words("Э-э, угу, работа.", keep_fillers=False),
+            normalize_words("Э-э, угу, работа.", RU, keep_fillers=False),
             ["работа"],
         )
 
@@ -103,14 +111,14 @@ class WordErrorTests(unittest.TestCase):
         self.assertAlmostEqual(counts.rate, 0.75)
 
     def test_identical_text_has_no_errors(self):
-        counts = word_error_rate("Мне сорок лет.", "мне сорок лет")
+        counts = word_error_rate("Мне сорок лет.", "мне сорок лет", RU)
         self.assertEqual(counts.errors, 0)
         self.assertAlmostEqual(counts.rate, 0.0)
 
     def test_a_filler_is_the_same_word_however_it_is_drawn_out(self):
-        self.assertEqual(normalize_words("Ээ, э-э-э, э. Ммм, и-и-и!"), ["э", "э", "э", "м", "и"])
-        self.assertEqual(normalize_words("Мама, сумма, 11."), ["мама", "сумма", "11"])
-        self.assertEqual(word_error_rate("Э-э, да.", "Ээ, да.").errors, 0)
+        self.assertEqual(normalize_words("Ээ, э-э-э, э. Ммм, и-и-и!", RU), ["э", "э", "э", "м", "и"])
+        self.assertEqual(normalize_words("Мама, сумма, 11.", RU), ["мама", "сумма", "11"])
+        self.assertEqual(word_error_rate("Э-э, да.", "Ээ, да.", RU).errors, 0)
 
     def test_the_alignment_says_what_happened_to_each_word(self):
         self.assertEqual(
@@ -126,12 +134,13 @@ class FlagQualityTests(unittest.TestCase):
         wrong = wrong_words(
             "Я живу в Казани, ээ, давно.",
             ["Я", "живу", "тут", "в", "Рязани,", "—", "э-э,", "давно."],
+            RU,
         )
         self.assertEqual(wrong, [False, False, True, False, True, None, False, False])
 
     def test_a_word_written_as_several_is_wrong_if_any_part_is(self):
-        self.assertEqual(wrong_words("в 10 30", ["в", "10:30"]), [False, False])
-        self.assertEqual(wrong_words("в 10 40", ["в", "10:30"]), [False, True])
+        self.assertEqual(wrong_words("в 10 30", ["в", "10:30"], RU), [False, False])
+        self.assertEqual(wrong_words("в 10 40", ["в", "10:30"], RU), [False, True])
 
     def test_flags_are_counted_against_the_wrong_words(self):
         wrong = [False, True, True, None, False, True]
@@ -178,7 +187,7 @@ class SpeakerMappingTests(unittest.TestCase):
 
 class SpeakerTimeTests(unittest.TestCase):
     def setUp(self):
-        self.reference = parse_reference(TIMECODED)
+        self.reference = parse_reference(TIMECODED, RU)
 
     def test_perfect_attribution_with_swapped_numbers(self):
         hypothesis = [
@@ -217,7 +226,7 @@ class SpeakerWordTests(unittest.TestCase):
             {"speaker": 2, "text": "Угу. Расскажите немного о себе, пожалуйста."},
             {"speaker": 1, "text": "Я художница."},
         ]
-        score = speaker_word_error_rate(blocks, hypothesis)
+        score = speaker_word_error_rate(blocks, hypothesis, RU)
         # «Угу» ("uh-huh") went to the wrong voice: one word out of eight.
         self.assertEqual(score.misattributed, 1)
         self.assertEqual(score.scored, 8)
@@ -230,7 +239,7 @@ class SpeakerWordTests(unittest.TestCase):
             {"speaker": 2, "text": "Расскажите о себе."},
             {"speaker": 1, "text": "Много позднего текста, которого в эталоне нет."},
         ]
-        score = speaker_word_error_rate(blocks, hypothesis)
+        score = speaker_word_error_rate(blocks, hypothesis, RU)
         self.assertEqual(score.misattributed, 0)
         self.assertAlmostEqual(score.coverage, 1.0)
 
@@ -241,7 +250,7 @@ class KnownWordTests(unittest.TestCase):
     def setUp(self):
         from alumenans.lexicon import in_dictionary
 
-        self.known = in_dictionary
+        self.known = lambda word: in_dictionary(word, RU)
 
     def test_ordinary_words_are_recognised(self):
         for word in ("морем", "хоспис", "работа"):
@@ -282,7 +291,7 @@ class AnonymizationTests(unittest.TestCase):
 
 class ReportTests(unittest.TestCase):
     def test_timecoded_report_mentions_both_numbers(self):
-        reference = parse_reference(TIMECODED)
+        reference = parse_reference(TIMECODED, RU)
         report = evaluate(
             reference,
             {
@@ -292,6 +301,7 @@ class ReportTests(unittest.TestCase):
                     {"start": 20.0, "end": 30.0, "speaker": 1, "text": "Потому что."},
                 ]
             },
+            RU,
         )
         text = format_report(report)
         self.assertIn("WER", text)
@@ -300,11 +310,12 @@ class ReportTests(unittest.TestCase):
 
     def test_speaker_report_lists_unlabelled_blocks(self):
         blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите.\n\nЗабытая метка."
+            "Спикер 1: Угу.\n\nСпикер 2: Расскажите.\n\nЗабытая метка.", RU
         )
         report = evaluate_speakers(
             blocks,
             {"turns": [{"speaker": 1, "text": "Угу. Расскажите. Забытая метка."}]},
+            RU,
             unlabelled=unlabelled,
         )
         text = format_speaker_report(report)
