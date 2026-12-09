@@ -431,7 +431,7 @@ class StudyLockTests(unittest.TestCase):
         with patch.object(self.api, "_study_interviews", side_effect=AssertionError("read too early")):
             self.prepare.return_value = "No internet."
             # Not opened, and locked again: nothing is half-unlocked.
-            self.assertEqual(self.api.study_create("правильный пароль"), {"ok": False, "error": "No internet."})
+            self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "error": "No internet."})
         self.assertFalse(self.api.choose_media(str(self.media))["ok"])
         self.assertEqual(self.prepare.call_args.args[0].code, "ru")
         self.prepare.return_value = None
@@ -439,7 +439,7 @@ class StudyLockTests(unittest.TestCase):
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
-        created = self.api.study_create("правильный пароль")
+        created = self.api.study_create("правильный пароль", "ru")
         self.assertTrue(created["ok"], created)
         self.assertTrue(study_path_for(self.folder).is_file())
         self.assertTrue(self.api.choose_media(str(self.media))["ok"])
@@ -459,16 +459,27 @@ class StudyLockTests(unittest.TestCase):
         finally:
             reopened._close_study()
 
+    def test_a_new_study_is_in_the_language_it_was_created_with(self):
+        self.assertEqual(self.api.study_open(str(self.folder))["languages"], ["en", "ru"])
+        self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
+        self.assertFalse(study_path_for(self.folder).exists())
+        self.assertTrue(self.api.study_create("правильный пароль", "en")["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+        # And stays in it: the language is read from the study file.
+        self.api.study_open(str(self.folder))
+        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
+        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+
     def test_short_password_and_second_create_are_refused(self):
         self.api.study_open(str(self.folder))
-        self.assertFalse(self.api.study_create("кратко")["ok"])
+        self.assertFalse(self.api.study_create("кратко", "ru")["ok"])
         self.assertFalse(study_path_for(self.folder).exists())
-        self.assertTrue(self.api.study_create("достаточно длинный")["ok"])
-        self.assertFalse(self.api.study_create("достаточно длинный")["ok"])
+        self.assertTrue(self.api.study_create("достаточно длинный", "ru")["ok"])
+        self.assertFalse(self.api.study_create("достаточно длинный", "ru")["ok"])
 
     def test_choosing_another_folder_locks_again(self):
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
         self.api.choose_media(str(self.media))
         other = Path(self.temporary.name, "other")
         other.mkdir()
@@ -483,7 +494,7 @@ class StudyLockTests(unittest.TestCase):
         self.assertEqual(self.api.last_study_folder()["folder"], "")
 
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
 
         offered = self.api.last_study_folder()
         self.assertEqual(offered["folder"], str(self.folder))
@@ -494,7 +505,7 @@ class StudyLockTests(unittest.TestCase):
 
     def test_work_file_outside_the_study_is_refused(self):
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль")
+        self.api.study_create("правильный пароль", "ru")
         stray = Path(self.temporary.name, "elsewhere.interview.alumenans")
         stray.write_bytes(b"x" * 32)
 

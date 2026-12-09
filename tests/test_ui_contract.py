@@ -187,7 +187,10 @@ class WorkflowContractTests(unittest.TestCase):
         # asked once per session to open it.
         self.assertIn('id="studyPassword"', HTML)
         self.assertIn("function askStudyPassword(mode, errorText)", HTML)
-        self.assertIn('appCall(mode === "new" ? "study_create" : "study_unlock", password)', HTML)
+        self.assertIn('appCall("study_unlock", password)', HTML)
+        # A new study is asked for the language of its recordings.
+        self.assertIn('appCall("study_create", password, $("studyLanguage").value)', HTML)
+        self.assertIn('chosen.languages.map(code => new Option(named(code), code))', HTML)
         # A wrong password is asked again, with the reason shown.
         self.assertIn("} else if (reply.wrong_password){", HTML)
         # No recording before the study is open: its work is saved only there.

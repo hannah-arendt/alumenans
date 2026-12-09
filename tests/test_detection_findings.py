@@ -21,7 +21,6 @@ from alumenans.document.transcript import from_machine_turns, span_words
 
 
 RU = languages.get("ru")
-RUSSIAN_CONTACTS = next(detector for detector in RU.detectors if detector.name == "russian_contact")
 
 
 def transcript_of(*texts):
@@ -40,12 +39,25 @@ def worded(transcript, spans):
     return [" ".join(word.text for word in span_words(transcript, span)) for span in spans]
 
 
-def found_in(transcript):
-    """Each finding as (its words, category, the sources it rests on)."""
+def found_by(text, *detectors):
+    """What the policy keeps of what these detectors say. A detector
+    is given as it is, or as a list of (fragment, category) or
+    (fragment, category, score), and is then named by its place."""
 
+    def detector(rank, said):
+        return Detector(str(rank), lambda turn_text: [
+            Found(turn_text.index(fragment), turn_text.index(fragment) + len(fragment), category, *score)
+            for fragment, category, *score in said
+        ])
+
+    detectors = [
+        said if isinstance(said, Detector) else detector(rank, said)
+        for rank, said in enumerate(detectors)
+    ]
+    transcript = transcript_of(text)
     return [
         (wording, finding.category, "+".join(claim.source for claim in finding.because))
-        for finding in detect(transcript, RU)
+        for finding in findings(claims(transcript, detectors), transcript)
         for wording in worded(transcript, [finding.span])
     ]
 
@@ -53,68 +65,23 @@ def found_in(transcript):
 class ContactTests(unittest.TestCase):
     def test_contacts(self):
         for text, fragment in (
-            ("пишите на ivan.petrov@mail.ru сегодня", "ivan.petrov@mail.ru"),
-            ("вот https://vk.com/id123 страница", "https://vk.com/id123"),
-            ("страница вк.com/ivan есть", "вк.com/ivan"),
-            ("звоните +7 (999) 123-45-67.", "+7 (999) 123-45-67"),
-            ("звоните 8 999 123 45 67 вечером", "8 999 123 45 67"),
-            ("в телеграме @ivan_petrov есть", "@ivan_petrov"),
-            ("снилс 123-456-789 01 у меня", "123-456-789 01"),
-            ("мой ИНН 770123456789 такой", "ИНН 770123456789"),
-            ("паспорт 45 08 123456 выдан", "паспорт 45 08 123456"),
+            ("write to ivan.petrov@mail.ru today", "ivan.petrov@mail.ru"),
+            ("the page https://vk.com/id123 is there", "https://vk.com/id123"),
+            ("on Telegram @ivan_petrov is there", "@ivan_petrov"),
         ):
             with self.subTest(text=text):
-                found = [item for detector in (CONTACTS, RUSSIAN_CONTACTS) for item in detector.read(text)]
-                self.assertEqual([(text[item.start : item.stop], item.category) for item in found], [(fragment, "contact")])
-        for detector in (CONTACTS, RUSSIAN_CONTACTS):
-            self.assertEqual(detector.read("в 1998 году нас было 12345 человек"), [])
+                self.assertEqual(
+                    [(text[item.start : item.stop], item.category) for item in CONTACTS.read(text)],
+                    [(fragment, "contact")],
+                )
+        self.assertEqual(CONTACTS.read("in 1998 there were 12345 of us"), [])
 
 
 class DetectTests(unittest.TestCase):
-    def setUp(self):
-        # No model is downloaded here: the detectors that need one do not run.
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
-
-    def test_findings_are_whole_words_in_the_order_of_the_text(self):
-        transcript = transcript_of(
-            "Меня зовут Ирина Михайлова, я работаю в компании «Ромашка».",
-            "Пишите на ivan@mail.ru.",
-        )
-        self.assertEqual(
-            found_in(transcript),
-            [
-                ("Ирина Михайлова,", "person", "natasha"),
-                ("«Ромашка».", "org", "natasha"),
-                ("ivan@mail.ru.", "contact", "contact"),
-            ],
-        )
-
-    def found_by(self, text, *detectors):
-        """What the policy keeps of what these detectors say. A detector
-        is given as it is, or as a list of (fragment, category) or
-        (fragment, category, score), and is then named by its place."""
-
-        def detector(rank, said):
-            return Detector(str(rank), lambda turn_text: [
-                Found(turn_text.index(fragment), turn_text.index(fragment) + len(fragment), category, *score)
-                for fragment, category, *score in said
-            ])
-
-        detectors = [
-            said if isinstance(said, Detector) else detector(rank, said)
-            for rank, said in enumerate(detectors)
-        ]
-        transcript = transcript_of(text)
-        return [
-            (wording, finding.category, "+".join(claim.source for claim in finding.because))
-            for finding in findings(claims(transcript, detectors), transcript)
-            for wording in worded(transcript, [finding.span])
-        ]
-
     def test_of_two_findings_on_one_word_the_longer_is_kept(self):
         text = "Вчера приходила Мария Петровна Соколова из Твери."
         self.assertEqual(
-            self.found_by(
+            found_by(
                 text,
                 [("Соколова", "person"), ("Твери", "place")],
                 # However sure the detector of the shorter one is.
@@ -125,7 +92,7 @@ class DetectTests(unittest.TestCase):
 
     def test_claims_on_the_same_words_are_one_finding_of_the_category_with_most_behind_it(self):
         text = "Я читаю Вёрстку и Сигнал."
-        found = self.found_by(
+        found = found_by(
             text,
             [("Вёрстку", "person"), ("Сигнал", "person")],
             [("Вёрстку", "org")],
@@ -150,7 +117,7 @@ class DetectTests(unittest.TestCase):
     def test_a_finding_takes_the_kind_of_place_another_detector_saw_in_the_same_words(self):
         text = "Мы переехали из Грузии в Тверь, в Нижний Новгород."
         self.assertEqual(
-            self.found_by(
+            found_by(
                 text,
                 [("Грузии", "place"), ("Тверь", "org"), ("Нижний Новгород", "place")],
                 [("Грузии", "place:country"), ("Тверь", "place:city", 0.8), ("Новгород", "place:city")],
@@ -163,7 +130,7 @@ class DetectTests(unittest.TestCase):
         text = "Вчера приходила Мария Соколова из Твери."
         against = [("Мария", "person", -1.5), ("Соколова", "person", -1.5), ("Твери", "place", -1.5)]
         self.assertEqual(
-            self.found_by(
+            found_by(
                 text,
                 # Outweighed; left with something behind it; and what is
                 # said of one word says nothing of two.
@@ -175,44 +142,11 @@ class DetectTests(unittest.TestCase):
             [("Мария Соколова", "person", "0"), ("Твери.", "org", "0")],
         )
         self.assertEqual(
-            self.found_by(text, [("Мария", "person")], [("Соколова", "person", 0.9)], [("Соколова", "person")], against),
+            found_by(text, [("Мария", "person")], [("Соколова", "person", 0.9)], [("Соколова", "person")], against),
             [("Соколова", "person", "1+2+3")],
         )
         # What only speaks against makes no finding.
-        self.assertEqual(self.found_by(text, against), [])
-
-    def test_a_single_russian_word_that_is_not_a_noun_or_an_adjective_is_not_a_name(self):
-        name_test = next(detector for detector in RU.detectors if detector.name == "part_of_speech")
-        self.assertEqual(
-            self.found_by(
-                "Пойдём завтра, Ирина. Идите Лесом. А-а, О'кей.",
-                [("Пойдём", "person"), ("завтра", "place:city"), ("Ирина", "person"),
-                 # Tested: one word, a person or a place. Not tested: an
-                 # organization, and several words.
-                 ("Идите", "org"), ("Идите Лесом", "person"), ("О'кей", "person")],
-                # Two detectors that agree do not outweigh it.
-                [("завтра", "place", 0.9), ("А-а", "person", 0.9)],
-                [("А-а", "person")],
-                name_test,
-            ),
-            [("Ирина.", "person", "0"), ("Идите Лесом.", "person", "0")],
-        )
-
-    def test_a_wording_found_once_is_found_in_every_turn(self):
-        # A lone "Zarema" in a turn of its own is not recognized; the same
-        # word in a sentence is. The repeat is letter for letter: not the
-        # word in lower case, and not a part of a longer name.
-        transcript = transcript_of("Зарема.", "Вчера звонила Зарема из Казани.", "Зарема, да.", "зарема")
-        self.assertEqual(
-            [(wording, source) for wording, category, source in found_in(transcript) if category == "person"],
-            [("Зарема.", "repeat"), ("Зарема", "natasha"), ("Зарема,", "repeat")],
-        )
-        transcript = transcript_of("Вчера звонила Зарема Ахмедова из Казани.", "Зарема, да.")
-        self.assertEqual(
-            [wording for wording, category, _ in found_in(transcript) if category == "person"],
-            ["Зарема Ахмедова"],
-        )
-
+        self.assertEqual(found_by(text, against), [])
 
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):

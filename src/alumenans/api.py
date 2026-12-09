@@ -590,6 +590,8 @@ class AppApi:
             "folder": str(chosen),
             "exists": study_path_for(chosen).is_file(),
             "locked": True,
+            # What a new study may be recorded in.
+            "languages": languages.codes(),
         }
 
     def study_unlock(self, password=""):
@@ -615,10 +617,10 @@ class AppApi:
             self._study_secret = secret
             return self._opened_study()
 
-    def study_create(self, password="", language="ru"):
+    def study_create(self, password, language):
         """Starts a new study in the chosen folder, protected by a new
         password. `language` is the code of the language its interviews are
-        recorded in; the window does not ask for it yet."""
+        recorded in; it is not changed afterwards."""
 
         with self._study_lock:
             if self._study_folder is None:

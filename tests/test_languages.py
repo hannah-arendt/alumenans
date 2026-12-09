@@ -2,7 +2,6 @@
 code that must work for any language."""
 
 import ast
-import pkgutil
 import re
 import unittest
 
@@ -10,13 +9,8 @@ from alumenans import file_names, languages, lexicon, models
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 from alumenans.text import key
 
-# Files outside the packs and the interface catalogs that still hold text
-# of a language in their strings. Each unit of the language-packs work
-# takes files out of this list; the last one deletes it.
-STILL_TO_CLEAN = {
-    "self_test.py",
-}
-# The same for the page's script: the number of its lines that do.
+# The lines of the page's script that still hold text of a language: the
+# similar forms of "replace everywhere".
 PAGE_LINES_STILL_TO_CLEAN = 2
 
 
@@ -59,9 +53,8 @@ class PackTests(unittest.TestCase):
 
 
     def test_every_pack_keeps_the_contract(self):
-        codes = [pack.name for pack in pkgutil.iter_modules(languages.__path__) if pack.ispkg]
-        self.assertEqual(codes, ["en", "ru"])
-        for code in codes:
+        self.assertEqual(languages.codes(), ["en", "ru"])
+        for code in languages.codes():
             with self.subTest(language=code):
                 language = languages.get(code)
                 self.assertEqual(language.code, code)
@@ -96,15 +89,11 @@ class QuarantineTests(unittest.TestCase):
     letter of a particular language."""
 
     def test_python_strings_outside_the_packs_are_ascii(self):
-        found = set()
         for path in sorted(PACKAGE_DIR.rglob("*.py")):
             name = path.relative_to(PACKAGE_DIR).as_posix()
-            if name.startswith(("languages/", "locales/")):
-                continue
-            if _strings_with_foreign_letters(path.read_text(encoding="utf-8")):
-                found.add(name)
-        self.assertEqual(found - STILL_TO_CLEAN, set(), "text of a language outside the packs")
-        self.assertEqual(STILL_TO_CLEAN - found, set(), "clean now: take it out of the list")
+            if not name.startswith(("languages/", "locales/")):
+                with self.subTest(file=name):
+                    self.assertEqual(_strings_with_foreign_letters(path.read_text(encoding="utf-8")), [])
 
     def test_the_page_s_script_is_ascii(self):
         page = (RESOURCES / "app.html").read_text(encoding="utf-8")

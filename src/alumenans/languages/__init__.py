@@ -10,6 +10,7 @@ packs and the interface catalogs works for any language and gets the
 from __future__ import annotations
 
 import importlib
+import pkgutil
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -81,15 +82,15 @@ class Language:
     default_pseudonyms: Mapping[str, str] = MappingProxyType({})
 
 
+def codes() -> list[str]:
+    """The codes of the languages there is a pack for."""
+
+    return sorted(pack.name for pack in pkgutil.iter_modules(__path__) if pack.ispkg)
+
+
 def get(code: str) -> Language:
     """The language with this code."""
 
-    if not code.isidentifier():
+    if code not in codes():
         raise UnknownLanguage(code)
-    try:
-        pack = importlib.import_module(f"{__name__}.{code}")
-    except ModuleNotFoundError as error:
-        if error.name != f"{__name__}.{code}":
-            raise
-        raise UnknownLanguage(code) from None
-    return pack.LANGUAGE
+    return importlib.import_module(f"{__name__}.{code}").LANGUAGE

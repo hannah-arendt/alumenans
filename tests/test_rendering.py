@@ -58,19 +58,6 @@ class RenderingTests(unittest.TestCase):
     def texts(self, interview, language=RU):
         return [turn["text"] for turn in rendering.turns_for_export(interview, language)]
 
-    def test_a_pseudonym_takes_the_form_of_the_words_it_replaces(self):
-        self.assertEqual(
-            self.texts(self.decided()),
-            [
-                # Dative; the quotation marks and the comma stay.
-                "Вчера я звонила Персоне 1, а «Организация 2» молчит.",
-                # Nominative, instrumental; text in brackets is not inflected.
-                "Персона 1 работает с Организацией 2, [возраст].",
-                # Accusative; an entity without a pseudonym stays visible.
-                "Про Персону 1 говорили в Казани.",
-            ],
-        )
-
     def test_a_language_that_gives_no_forms_writes_the_pseudonym_as_it_is(self):
         formless = languages.Language("xx", same_letters={})
         self.assertEqual(

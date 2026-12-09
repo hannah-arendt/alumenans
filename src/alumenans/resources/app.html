@@ -678,7 +678,7 @@ kbd{
 .pass-note{margin:0; font-size:11.5px; line-height:1.55; opacity:.72}
 .pass-error{margin:0; font-size:11.5px; color:#E06C5A}
 .pass-dialog label{display:flex; align-items:center; gap:10px; font-size:12px}
-.pass-dialog input{
+.pass-dialog input, .pass-dialog select{
   flex:1; font-family:var(--mono); font-size:12px; padding:5px 8px;
   background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:4px;
 }
@@ -1123,6 +1123,7 @@ button.key-item:hover, .key-item.active{background:#31352a}
     <p class="pass-note" id="studyPassNote"></p>
     <label><span data-i18n="key.password"></span> <input type="password" id="studyPassFirst" autocomplete="current-password"></label>
     <label id="studyPassAgainRow"><span data-i18n="key.password_again"></span> <input type="password" id="studyPassAgain" autocomplete="new-password"></label>
+    <label id="studyLanguageRow"><span data-i18n="study.language"></span> <select id="studyLanguage"></select></label>
     <p class="pass-error" id="studyPassError" hidden></p>
     <div class="pass-buttons">
       <button type="button" value="cancel" id="studyPassCancel" data-i18n="common.cancel"></button>
@@ -3494,6 +3495,13 @@ async function openStudyFolder(folder = ""){
     /* Every file of the study is encrypted with one password: set when the
        study is started, asked once per session to open it. */
     const mode = chosen.exists ? "unlock" : "new";
+    /* A new study is asked which language its interviews are recorded in,
+       named in the language of the interface. The one the interface is in
+       is offered first. */
+    const names = new Intl.DisplayNames([UI_LANG], {type:"language"});
+    const named = code => names.of(code).replace(/^./u, first => first.toLocaleUpperCase(UI_LANG));
+    $("studyLanguage").replaceChildren(...chosen.languages.map(code => new Option(named(code), code)));
+    if (chosen.languages.includes(UI_LANG)) $("studyLanguage").value = UI_LANG;
     let found = null;
     let complaint = "";
     while (!found){
@@ -3505,8 +3513,10 @@ async function openStudyFolder(folder = ""){
         const state = await appCall("models_state").catch(() => null);
         if (state && state.message) $("studyMeta").textContent = state.message;
       }, 800);
-      const reply = await appCall(mode === "new" ? "study_create" : "study_unlock", password)
-        .finally(() => clearInterval(watching));
+      const reply = await (mode === "new"
+        ? appCall("study_create", password, $("studyLanguage").value)
+        : appCall("study_unlock", password)
+      ).finally(() => clearInterval(watching));
       if (reply.ok){
         found = reply;
       } else if (reply.wrong_password){
@@ -4166,7 +4176,7 @@ function askStudyPassword(mode, errorText){
     $("studyPassTitle").textContent = tr(creating ? "study.password_title_new" : "study.password_title_unlock");
     $("studyPassNote").textContent = tr(creating ? "study.password_note_new" : "study.password_note_unlock");
     $("studyPassOk").textContent = tr(creating ? "study.password_create" : "study.password_open");
-    $("studyPassAgainRow").hidden = !creating;
+    $("studyPassAgainRow").hidden = $("studyLanguageRow").hidden = !creating;
     first.autocomplete = creating ? "new-password" : "current-password";
     first.value = again.value = "";
     error.textContent = errorText || "";
