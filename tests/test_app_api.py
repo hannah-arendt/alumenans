@@ -373,6 +373,16 @@ class BundledDependencyTests(unittest.TestCase):
         answer = prepare_launch()
         self.assertTrue(is_incomplete_build(answer), answer)
 
+    @patch("alumenans.launch.stabilize_wallpaper")
+    @patch("alumenans.launch._write_startup_log")
+    @patch("alumenans.launch.missing_packages", return_value=[])
+    def test_the_launch_stops_with_what_went_wrong_with_the_shared_models(self, _missing, _log, _wallpaper):
+        # Moving an earlier version's files and downloading are both `prepare`'s.
+        with patch("alumenans.launch.models.prepare", return_value="The file is in use.") as prepare:
+            self.assertEqual(prepare_launch(), "The file is in use.")
+            prepare.return_value = None
+            self.assertIsNone(prepare_launch())
+
     def test_no_pip_is_left_in_the_program(self):
         source_text = "".join(
             (PACKAGE_DIR / name).read_text(encoding="utf-8")

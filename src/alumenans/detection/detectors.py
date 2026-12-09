@@ -156,7 +156,7 @@ def names_list(
                 # quotation mark tells one from the other.
                 first = words[start]
                 before = text[max(0, first.start() - 1) : first.start()]
-                if not first.group()[:1].isupper() and before not in "«\"„“":
+                if not first.group()[:1].isupper() and (not before or before not in "«\"„“"):
                     continue
                 found.append(Found(first.start(), words[start + length - 1].end(), category))
                 taken.update(here)

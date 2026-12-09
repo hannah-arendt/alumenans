@@ -46,40 +46,44 @@ RU = languages.get("ru")
 
 class ReferenceParsingTests(unittest.TestCase):
     def test_timecodes_and_wrapped_lines(self):
-        reference = parse_reference(TIMECODED)
+        reference = parse_reference(TIMECODED, RU)
         self.assertEqual(len(reference), 3)
         self.assertEqual(reference.end, 30.0)
         self.assertEqual([turn.start for turn in reference], [0.0, 3.0, 20.0])
         self.assertIn("понять опыт людей", reference[1].text)
 
     def test_hours_are_understood(self):
-        reference = parse_reference("[01:02:03] Спикер 1: Да.\n[01:02:10]")
+        reference = parse_reference("[01:02:03] Спикер 1: Да.\n[01:02:10]", RU)
         self.assertAlmostEqual(reference[0].start, 3723.0)
 
     def test_closing_timecode_is_required(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:00] Спикер 1: Да.")
+            parse_reference("[00:00] Спикер 1: Да.", RU)
 
     def test_closing_timecode_must_follow_the_last_turn(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:30] Спикер 1: Да.\n[00:10]")
+            parse_reference("[00:30] Спикер 1: Да.\n[00:10]", RU)
 
     def test_turn_without_a_timecode_is_reported(self):
         with self.assertRaises(ValueError) as raised:
-            parse_reference("[00:00] Спикер 1: Да.\nСпикер 2: Нет.\n[00:30]")
+            parse_reference("[00:00] Спикер 1: Да.\nСпикер 2: Нет.\n[00:30]", RU)
         self.assertIn("without a timecode", str(raised.exception))
+
+    def test_a_line_that_begins_with_another_word_and_a_number_is_not_a_turn(self):
+        reference = parse_reference("[00:00] Спикер 1: Мы были\nв 5. Потом ушли.\nГлава 2: начало.\n[00:30]", RU)
+        self.assertEqual([turn.text for turn in reference], ["Мы были в 5. Потом ушли. Глава 2: начало."])
 
     def test_speaker_reference_without_timecodes(self):
         blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите о себе.\n\nПродолжение мысли."
+            "Спикер 1: Угу.\n\nСпикер 2: Расскажите о себе.\n\nПродолжение мысли.", RU
         )
         self.assertEqual([block.speaker for block in blocks], [1, 2])
         self.assertIn("Продолжение мысли", blocks[1].text)
         self.assertEqual(len(unlabelled), 1)
 
     def test_reference_kind_is_detected(self):
-        self.assertTrue(looks_timecoded(TIMECODED))
-        self.assertFalse(looks_timecoded("Спикер 1: Угу.\n\nСпикер 2: Да."))
+        self.assertTrue(looks_timecoded(TIMECODED, RU))
+        self.assertFalse(looks_timecoded("Спикер 1: Угу.\n\nСпикер 2: Да.", RU))
 
 
 class WordErrorTests(unittest.TestCase):
@@ -183,7 +187,7 @@ class SpeakerMappingTests(unittest.TestCase):
 
 class SpeakerTimeTests(unittest.TestCase):
     def setUp(self):
-        self.reference = parse_reference(TIMECODED)
+        self.reference = parse_reference(TIMECODED, RU)
 
     def test_perfect_attribution_with_swapped_numbers(self):
         hypothesis = [
@@ -287,7 +291,7 @@ class AnonymizationTests(unittest.TestCase):
 
 class ReportTests(unittest.TestCase):
     def test_timecoded_report_mentions_both_numbers(self):
-        reference = parse_reference(TIMECODED)
+        reference = parse_reference(TIMECODED, RU)
         report = evaluate(
             reference,
             {
@@ -306,7 +310,7 @@ class ReportTests(unittest.TestCase):
 
     def test_speaker_report_lists_unlabelled_blocks(self):
         blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите.\n\nЗабытая метка."
+            "Спикер 1: Угу.\n\nСпикер 2: Расскажите.\n\nЗабытая метка.", RU
         )
         report = evaluate_speakers(
             blocks,

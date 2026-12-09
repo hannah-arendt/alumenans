@@ -663,7 +663,7 @@ def proofread_whole(corpus, case):
     machine_turns = corpus.load_transcript(case)["turns"]
     words = [word for turn in machine_turns for word in turn.get("words") or ()]
     machine = from_machine_turns([{"speaker": 1, "words": words}])
-    reference, _ = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"))
+    reference, _ = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"), case.pack)
     text = " ".join(turn.text for turn in reference.turns)
     proofread, mapping = retext(machine, 1, text)
     return machine, proofread, mapping, text

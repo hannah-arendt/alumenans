@@ -25,6 +25,7 @@ import bisect
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import permutations
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -36,19 +37,24 @@ from alumenans.lexicon import filler
 from alumenans.text import key
 
 
-# A speaker is written as a word and a number, "Speaker 2", whatever the
-# word: the reference is in the language of the recording.
-REFERENCE_LINE = re.compile(
-    r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"[^\W\d_]+\s*(\d{1,2})\s*[:.]\s*(.*)$"
-)
-CLOSING_LINE = re.compile(
-    r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
-    r"(?:[^\W\d_]+)?\s*$"
-)
-PLAIN_SPEAKER_LINE = re.compile(
-    r"^\s*[^\W\d_]+\s*(\d{1,2})\s*[:.]\s*(.*)$"
-)
+TIMECODE = r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
+# The last line of a reference: where the recording ends.
+CLOSING_LINE = re.compile(TIMECODE + "$")
+
+
+@lru_cache(maxsize=None)
+def _speaker_line(language: Language, timecoded: bool) -> re.Pattern:
+    """A line that begins a turn: "Speaker 2: text", after a timecode or
+    without one. The speaker is called what the language calls it, so that
+    a line of the text that happens to begin with a word and a number is
+    not taken for a turn."""
+
+    speaker = re.escape(language.default_pseudonyms["speaker"])
+    return re.compile(
+        (TIMECODE if timecoded else r"^\s*") + rf"(?i:{speaker})\s*(\d{{1,2}})\s*[:.]\s*(.*)$"
+    )
+
+
 # What is counted: a word or a number, of letters and digits of any script.
 WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
 # The lower edges of the bands of the speech model's confidence.
@@ -184,7 +190,7 @@ def parse_timecode(hours: str | None, minutes: str, seconds: str) -> float:
     )
 
 
-def parse_reference(text: str) -> Reference:
+def parse_reference(text: str, language: Language) -> Reference:
     """Reads a reference of the form ``[01:23] Speaker 2: text``.
 
     Lines without a timecode are appended to the previous turn: that makes
@@ -197,7 +203,7 @@ def parse_reference(text: str) -> Reference:
         line = raw_line.strip()
         if not line:
             continue
-        match = REFERENCE_LINE.match(line)
+        match = _speaker_line(language, True).match(line)
         if match:
             if closing is not None:
                 raise ValueError(
@@ -215,7 +221,7 @@ def parse_reference(text: str) -> Reference:
         if ending and turns:
             closing = parse_timecode(ending.group(1), ending.group(2), ending.group(3))
             continue
-        plain = PLAIN_SPEAKER_LINE.match(line)
+        plain = _speaker_line(language, False).match(line)
         if plain:
             raise ValueError(
                 "The reference has a turn without a timecode: "
@@ -241,7 +247,7 @@ def parse_reference(text: str) -> Reference:
     return Reference(tuple(turns), closing)
 
 
-def load_hypothesis(path: str | Path) -> dict:
+def load_hypothesis(path: str | Path, language: Language) -> dict:
     """Reads the program's transcript: result.json or finished text.
 
     Text without timestamps is only good for comparing voices: there is
@@ -255,7 +261,7 @@ def load_hypothesis(path: str | Path) -> dict:
             raise ValueError("Expected a transcription result file with a turns field.")
         return payload
 
-    blocks, _ = parse_speaker_reference(text)
+    blocks, _ = parse_speaker_reference(text, language)
     return {
         "timed": False,
         "turns": [
@@ -618,7 +624,7 @@ def speaker_error_rate(
 # ---------------------------------------------------------------------------
 
 
-def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
+def parse_speaker_reference(text: str, language: Language) -> tuple[list[SpeakerBlock], list[str]]:
     """Reads a reference of the form ``Speaker 2: text`` without timecodes.
 
     A paragraph without a label is appended to the previous labelled speaker,
@@ -633,7 +639,7 @@ def parse_speaker_reference(text: str) -> tuple[list[SpeakerBlock], list[str]]:
             continue
         if re.match(r"^\s*\[[^\]]*\]\s*$", piece):
             continue
-        match = PLAIN_SPEAKER_LINE.match(piece.split("\n", 1)[0])
+        match = _speaker_line(language, False).match(piece.split("\n", 1)[0])
         if match:
             rest = piece.split("\n", 1)
             body = match.group(2).strip()
@@ -895,9 +901,9 @@ def format_speaker_report(report: dict) -> str:
     return "\n".join(lines)
 
 
-def looks_timecoded(text: str) -> bool:
+def looks_timecoded(text: str, language: Language) -> bool:
     return any(
-        REFERENCE_LINE.match(line.strip())
+        _speaker_line(language, True).match(line.strip())
         for line in str(text or "").splitlines()
     )
 

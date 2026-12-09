@@ -117,16 +117,11 @@ def prepare_launch(progress=lambda text: None):
 
     # The models that no language is in. A language's own are fetched when
     # a study in it is first opened (`AppApi`).
-    models.bring_over(models.SHARED)
-    absent = [model.name for model in models.missing(models.SHARED)]
-    note("shared models: " + ("MISSING " + ", ".join(absent) if absent else "all present"))
-    if absent:
-        note("STARTING THE DOWNLOAD")
-        error = models.prepare(progress=progress)
-        note("download finished" + (f" with an error: {error}" if error else ""))
-        if error:
-            _write_startup_log(log)
-            return error
+    error = models.prepare(progress=progress)
+    note("shared models: " + (f"FAILED: {error}" if error else "all present"))
+    if error:
+        _write_startup_log(log)
+        return error
 
     progress(t("launch.opening_window"))
     stabilize_wallpaper()

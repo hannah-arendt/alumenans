@@ -77,9 +77,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     arguments = build_parser().parse_args(argv)
     try:
+        language = languages.get(arguments.language)
         text = arguments.reference.read_text(encoding="utf-8")
-        result = load_hypothesis(arguments.result)
-        timecoded = looks_timecoded(text)
+        result = load_hypothesis(arguments.result, language)
+        timecoded = looks_timecoded(text, language)
         if timecoded and result.get("timed") is False:
             raise ValueError(
                 "A timecoded reference needs result.json from the transcription worker: "
@@ -87,17 +88,17 @@ def main(argv: list[str] | None = None) -> int:
             )
         if timecoded:
             report = evaluate(
-                parse_reference(text),
+                parse_reference(text, language),
                 result,
-                languages.get(arguments.language),
+                language,
                 keep_fillers=not arguments.drop_fillers,
             )
         else:
-            blocks, unlabelled = parse_speaker_reference(text)
+            blocks, unlabelled = parse_speaker_reference(text, language)
             report = evaluate_speakers(
                 blocks,
                 result,
-                languages.get(arguments.language),
+                language,
                 keep_fillers=not arguments.drop_fillers,
                 unlabelled=unlabelled,
             )

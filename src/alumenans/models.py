@@ -158,6 +158,12 @@ def download(model: Model, report: Callable[[str], None] = lambda message: None)
         try:
             with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:
                 shutil.copyfileobj(response, out, 1024 * 1024)
+                expected = int(response.headers.get("Content-Length") or 0)
+            # A connection that closes early ends the copy without an error,
+            # and a file that is there counts as downloaded for good.
+            size = partial.stat().st_size
+            if not size or (expected and size != expected):
+                raise RuntimeError(t("models.incomplete", name=model.name))
             os.replace(partial, destination)
         finally:
             partial.unlink(missing_ok=True)
@@ -178,6 +184,11 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
         bring_over(models)
         if not missing(models):
             return None
+        # Loading the detectors puts this process offline (`detectors.Loading`);
+        # the download is the one child that must reach the network.
+        environment = {**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+        for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
+            environment.pop(name, None)
         process = subprocess.Popen(
             [str(worker_python()), "-m", "alumenans.models", *([language.code] if language else [])],
             cwd=INSTALL_ROOT if INSTALL_ROOT.is_dir() else None,
@@ -186,7 +197,7 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
             text=True,
             encoding="utf-8",
             errors="replace",
-            env={**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
+            env=environment,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         assert process.stdout is not None

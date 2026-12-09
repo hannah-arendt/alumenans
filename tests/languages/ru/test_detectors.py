@@ -77,6 +77,8 @@ class PublicNamesTests(unittest.TestCase):
         # mean what they say.
         self.assertEqual(self.find("Здесь нужна помощь, срочно."), [])
         self.assertEqual(self.find("мне нужна вера в людей"), [])
+        # At the very start of a turn too.
+        self.assertEqual(self.find("нужна помощь была тогда"), [])
 
     def test_a_capital_letter_or_quotation_marks_make_it_a_name(self):
         self.assertEqual(self.find("Перевела в Нужна помощь."), [("Нужна помощь", "org")])

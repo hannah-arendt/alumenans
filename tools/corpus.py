@@ -437,7 +437,7 @@ def stage_flag_quality(case: Case, transcript: dict) -> dict:
     if not case.reference_path.is_file():
         raise StageUnavailable(f"{case.name}: no reference.txt yet.")
     reference, _ = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8")
+        case.reference_path.read_text(encoding="utf-8"), case.pack
     )
     made, flags = checked(case, transcript)
     # The same window as the word error rate: the turns that begin before
@@ -582,7 +582,7 @@ def strip_markup(text: str) -> tuple[str, list[dict]]:
     return "".join(clean), marks
 
 
-def parse_marked_reference(text: str):
+def parse_marked_reference(text: str, language):
     """Reads reference.txt: a timecoded transcript corrected by a person,
     with the personal data marked in place.
 
@@ -591,7 +591,7 @@ def parse_marked_reference(text: str):
 
     from alumenans.evaluation import Reference, ReferenceTurn, parse_reference
 
-    marked = parse_reference(text)
+    marked = parse_reference(text, language)
     turns = []
     marks = []
     for turn in marked.turns:
@@ -715,7 +715,7 @@ def metrics(case: Case) -> dict:
     if not case.reference_path.is_file():
         raise StageUnavailable(f"{case.name}: no reference.txt yet.")
     reference, marks = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8")
+        case.reference_path.read_text(encoding="utf-8"), case.pack
     )
     report = evaluate(reference, load_transcript(case), case.pack)
     result = {

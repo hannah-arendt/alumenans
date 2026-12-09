@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
+from alumenans import languages
 from alumenans.paths import PACKAGE_DIR
 
 REPO = PACKAGE_DIR.parents[1]
@@ -213,7 +214,7 @@ class ReferenceTests(TemporaryCorpus):
             self.assertEqual(clean[mark["start"]:mark["stop"]], mark["text"])
 
     def test_the_reference_is_read_without_its_marks(self):
-        reference, marks = corpus.parse_marked_reference(REFERENCE)
+        reference, marks = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))
         self.assertEqual(len(reference.turns), 2)
         self.assertEqual(reference.end, 14.0)
         self.assertEqual(
@@ -230,7 +231,7 @@ class ReferenceTests(TemporaryCorpus):
         self.assertEqual(
             draft.splitlines()[1], "[00:04.0] Спикер 2: Меня зовут Мария."
         )
-        reference, marks = corpus.parse_marked_reference(draft)
+        reference, marks = corpus.parse_marked_reference(draft, case.pack)
         self.assertEqual([turn.text for turn in reference.turns], [t["text"] for t in TURNS])
         self.assertEqual(reference.end, 14.1)
         case.reference_path.write_text(draft, encoding="utf-8")
