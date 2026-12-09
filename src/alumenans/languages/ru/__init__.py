@@ -9,8 +9,7 @@ from alumenans.models import Model, Speech, once_in
 from alumenans.languages.ru import detectors, dictionary, forms
 
 # People and organizations that are publicly known. The list was made by
-# and for one community of researchers; its real place is not the language
-# (`docs/local/TODO.md`).
+# and for one community of researchers; its real place is not the language.
 PUBLIC_NAMES = Path(__file__).with_name("public-names.txt")
 
 LANGUAGE = Language(

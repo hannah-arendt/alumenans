@@ -2,11 +2,13 @@
 code that must work for any language."""
 
 import ast
+import pkgutil
 import re
 import unittest
 
-from alumenans import file_names, languages
+from alumenans import file_names, languages, lexicon, models
 from alumenans.paths import PACKAGE_DIR, RESOURCES
+from alumenans.text import key
 
 # Files outside the packs and the interface catalogs that still hold text
 # of a language in their strings. Each unit of the language-packs work
@@ -56,10 +58,25 @@ class PackTests(unittest.TestCase):
                 languages.get(code)
 
 
-    def test_the_russian_pack_has_every_default_pseudonym(self):
-        russian = languages.get("ru")
-        self.assertEqual(set(russian.default_pseudonyms), set(languages.PSEUDONYM_KEYS))
-        self.assertTrue(all(russian.default_pseudonyms.values()))
+    def test_every_pack_keeps_the_contract(self):
+        codes = [pack.name for pack in pkgutil.iter_modules(languages.__path__) if pack.ispkg]
+        self.assertEqual(codes, ["en", "ru"])
+        for code in codes:
+            with self.subTest(language=code):
+                language = languages.get(code)
+                self.assertEqual(language.code, code)
+                self.assertEqual(set(language.default_pseudonyms), set(languages.PSEUDONYM_KEYS))
+                self.assertTrue(all(language.default_pseudonyms.values()))
+                # What words are compared by is itself in the compared form.
+                for letter in language.same_letters.values():
+                    self.assertEqual(key(letter, language), letter)
+                for filler in language.fillers:
+                    self.assertEqual(lexicon.filler(filler, language), filler)
+                self.assertTrue(all(path.is_file() for path in language.vocabularies))
+                names = [detector.name for detector in language.detectors]
+                self.assertEqual(len(names), len(set(names)))
+                for model in models.of(language):
+                    self.assertIsInstance(model, models.Model)
 
 
 class FileNameTests(unittest.TestCase):

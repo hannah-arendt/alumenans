@@ -10,8 +10,6 @@ into findings, at most one on any word.
 Findings are computed from the transcript and never stored. What the
 person decides about them is in the interview value
 (`alumenans.document.interview`); `open_findings` lays the two together.
-`docs/local/DETECTION-POLICY.md` has the design and the measurement
-behind the policy.
 """
 
 from __future__ import annotations

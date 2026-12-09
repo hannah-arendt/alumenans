@@ -25,8 +25,8 @@ GLINER_PROMPTS = {
 }
 
 # How sure GLiNER has to be. The search favours finding over being right:
-# a wrong finding costs the person one "not personal data". Measured in
-# `docs/local/DETECTION-EXPERIMENT.md`, section 10.
+# a wrong finding costs the person one "not personal data". Measured on
+# the corpus (`python tools/corpus.py sources`).
 GLINER_THRESHOLD = 0.4
 
 # Contacts and numbers as Russia writes them.
@@ -40,8 +40,7 @@ RUSSIAN_CONTACTS = patterns(
         # SNILS, the social insurance number.
         r"(?<!\w)\d{3}-\d{3}-\d{3}[\s-]?\d{2}(?!\w)",
         # INN, the taxpayer number, and the passport number. Both match on
-        # a word before the number, which a pattern should not do
-        # (`docs/local/TODO.md`).
+        # a word before the number, which a pattern should not do.
         r"(?<!\w)ИНН[\s№:]*\d{10,12}(?!\w)",
         r"(?<!\w)паспорт[а-яё]*[\s№:]*\d{2}\s?\d{2}\s?\d{6}(?!\w)",
     ],
@@ -82,7 +81,7 @@ NOT_A_NAME = frozenset({"ADVB", "CONJ", "GRND", "INFN", "INTJ", "NPRO", "PRCL", 
 
 # How strongly a part of speech speaks against a name. It outweighs two
 # detectors that agree: on the corpus, where two saw a name in such a word
-# it was a filler sound each time (`docs/local/LANGUAGE-PACKS.md`, 4.5).
+# it was a filler sound each time.
 NOT_A_NAME_SCORE = -2.0
 
 

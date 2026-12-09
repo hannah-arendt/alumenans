@@ -2,8 +2,7 @@
 what each source adds, what the filter does, and what GLiNER does by
 itself with other prompts and thresholds.
 
-`tools/corpus.py` has the command (`sources`). The design, and what the
-first run led to, is in `docs/local/DETECTION-EXPERIMENT.md`.
+`tools/corpus.py` has the command (`sources`).
 
 Nothing here changes the program. The search is the program's own
 (`findings.claims` and the policy, `findings.findings`), given the chosen

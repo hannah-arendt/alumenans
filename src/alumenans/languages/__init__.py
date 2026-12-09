@@ -4,8 +4,7 @@ interviews are recorded in.
 A language pack is a subpackage here, named by the language's code. It
 builds one `Language` and calls it `LANGUAGE`. Everything outside the
 packs and the interface catalogs works for any language and gets the
-`Language` it needs as an argument. `docs/local/LANGUAGE-PACKS.md` has the
-design.
+`Language` it needs as an argument.
 """
 
 from __future__ import annotations
