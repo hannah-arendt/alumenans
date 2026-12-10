@@ -144,8 +144,8 @@ class AudioEndpointTests(unittest.TestCase):
                 )
                 self.assertEqual(status, 403)
 
-    def test_text_endpoints_need_the_secret_too(self):
-        for path in ("/health",):
+    def test_everything_but_the_page_needs_the_secret(self):
+        for path in ("/page-error", "/anything"):
             with self.subTest(path=path):
                 self.assertEqual(self.raw(path, {})[0], 403)
 

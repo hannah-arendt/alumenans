@@ -17,7 +17,18 @@ from alumenans.lexicon import in_dictionary, study_lexicon
 from alumenans.open_interview import OpenFindings, OpenInterview
 from alumenans.operations.application import researcher_name
 from alumenans.proofreading import check, shown
-from alumenans.session import WITH_STUDY, Chosen, Moved, Open, Refused, Study, Unlocked, operation, transition
+from alumenans.session import (
+    WITH_STUDY,
+    Chosen,
+    Moved,
+    Open,
+    Refused,
+    State,
+    Study,
+    Unlocked,
+    operation,
+    transition,
+)
 from alumenans.storage.exchange import build_export, export_name
 from alumenans.storage.interview_store import (
     INTERVIEW_SUFFIX,
@@ -69,7 +80,7 @@ def _opened(study: Study, path, transcription=None) -> tuple[OpenInterview, dict
 
 
 @transition(Chosen, Open)
-def interview_create(state, guide="", notes="", *, shell):
+def interview_create(state: Chosen | Open, guide: str = "", notes: str = "", *, shell):
     """Starts the work on the chosen recording from the transcription
     that has just finished."""
 
@@ -80,8 +91,8 @@ def interview_create(state, guide="", notes="", *, shell):
     details = Details(
         recording=str(result.get("source_name") or ""),
         duration=float(result.get("duration") or 0.0),
-        guide=str(guide or ""),
-        notes=str(notes or ""),
+        guide=guide,
+        notes=notes,
         language=state.study.language.code,
     )
     interview, view = _opened(state.study, path, (result, details))
@@ -89,7 +100,7 @@ def interview_create(state, guide="", notes="", *, shell):
 
 
 @transition()
-def interview_load(state):
+def interview_load(state: State):
     """Opens the work saved for the chosen recording, if there is any."""
 
     recording = getattr(state, "recording", None)
@@ -107,14 +118,14 @@ def interview_load(state):
 
 
 @transition(*WITH_STUDY)
-def interview_open(state, path="", *, shell):
+def interview_open(state: Unlocked | Chosen | Open, path: str = "", *, shell):
     """Opens the work on an interview whose recording no longer exists.
 
     A recording is deleted as soon as the interview has been processed.
     The transcript and the anonymization key outlive it, and the person
     must be able to get to them without the audio."""
 
-    target = Path(str(path or "")).expanduser()
+    target = Path(path).expanduser()
     if not target.is_file():
         raise Refused(t("api.work_file_not_found"))
     # The secret belongs to the study: a file from elsewhere won't open
@@ -132,10 +143,10 @@ def interview_open(state, path="", *, shell):
 
 
 @operation(Open)
-def interview_save_context(state, guide="", notes=""):
+def interview_save_context(state: Open, guide: str = "", notes: str = ""):
     """Saves the guide and the notes the person wrote for this interview."""
 
-    state.interview.save_context(str(guide or ""), str(notes or ""))
+    state.interview.save_context(guide, notes)
     return {}
 
 
@@ -146,44 +157,40 @@ def interview_save_context(state, guide="", notes=""):
 # carries the whole current one.
 
 
-def _spans(spans):
-    """Runs of words as the window sends them, each a first and a last word."""
-
-    return [(first, last) for first, last in spans]
+# A run of words, as the window sends it: its first and its last word.
+Span = tuple[int, int]
 
 
 @operation(Open)
-def interview_retext(state, revision, turn_id, text, continues=False):
-    return state.interview.retext(revision, turn_id, str(text), bool(continues))
+def interview_retext(state: Open, revision: int, turn_id: int, text: str, continues: bool = False):
+    return state.interview.retext(revision, turn_id, text, continues)
 
 
 @operation(Open)
-def interview_split(state, revision, turn_id, before, after):
-    return state.interview.split(revision, turn_id, str(before), str(after))
+def interview_split(state: Open, revision: int, turn_id: int, before: str, after: str):
+    return state.interview.split(revision, turn_id, before, after)
 
 
 @operation(Open)
-def interview_replace(state, revision, replacements):
+def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]):
     """Each replacement is a span, as its first and last word, and the
     text to put in its place. All of them are one step."""
 
-    return state.interview.replace(
-        revision, [((first, last), str(text)) for (first, last), text in replacements]
-    )
+    return state.interview.replace(revision, replacements)
 
 
 @operation(Open)
-def interview_merge(state, revision, turn_id):
+def interview_merge(state: Open, revision: int, turn_id: int):
     return state.interview.merge(revision, turn_id)
 
 
 @operation(Open)
-def interview_set_speaker(state, revision, turn_id, speaker):
-    return state.interview.set_speaker(revision, turn_id, int(speaker))
+def interview_set_speaker(state: Open, revision: int, turn_id: int, speaker: int):
+    return state.interview.set_speaker(revision, turn_id, speaker)
 
 
 @operation(Open)
-def interview_undo(state, tab=None):
+def interview_undo(state: Open, tab: str | None = None):
     """`tab` is the tab the person is in. If the step to take back was
     made in the other one, nothing changes and the reply says `switch`."""
 
@@ -191,34 +198,34 @@ def interview_undo(state, tab=None):
 
 
 @operation(Open)
-def interview_redo(state, tab=None):
+def interview_redo(state: Open, tab: str | None = None):
     return state.interview.redo(tab)
 
 
 @operation(Open)
-def interview_set_topic(state, revision, turn_id, title=""):
+def interview_set_topic(state: Open, revision: int, turn_id: int, title: str = ""):
     """A new topic begins at a turn; the title may be empty."""
 
-    return state.interview.set_topic(revision, int(turn_id), str(title or ""))
+    return state.interview.set_topic(revision, turn_id, title)
 
 
 @operation(Open)
-def interview_remove_topic(state, revision, turn_id):
-    return state.interview.remove_topic(revision, int(turn_id))
+def interview_remove_topic(state: Open, revision: int, turn_id: int):
+    return state.interview.remove_topic(revision, turn_id)
 
 
 # -- proofreading --------------------------------------------------------------
 
 
 @operation(Open)
-def interview_check(state, guide="", notes=""):
+def interview_check(state: Open, guide: str = "", notes: str = ""):
     """Runs the proofreading checks on the transcript as it stands. The
     guide and notes the person has written are saved. The reply names the
     revision that was checked: the window may have moved on while the
     checks ran."""
 
     study = state.study
-    state.interview.save_context(str(guide or ""), str(notes or ""))
+    state.interview.save_context(guide, notes)
     value = state.interview.value
     with study.file() as store:
         vocabularies = store.vocabularies(study.id)
@@ -227,72 +234,77 @@ def interview_check(state, guide="", notes=""):
 
 
 @operation(*WITH_STUDY)
-def known_words(state, words):
+def known_words(state: Unlocked | Chosen | Open, words: list[str]):
     """For each of the words, whether the dictionary of the study's
     language has it. Replacing throughout the text asks: it has to tell
     a name from an ordinary word that is spelled the same."""
 
     language = state.study.language
-    return {"known": {str(word): in_dictionary(str(word), language) for word in list(words or [])[:400]}}
+    return {"known": {word: in_dictionary(word, language) for word in words[:400]}}
 
 
 @operation(Open)
-def interview_dismiss(state, revision, spans, kind):
+def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
     """The person's "no" to what the program said about each of these
     runs of words: a kind of proofreading flag, or "personal_data"."""
 
-    return state.interview.dismiss(revision, _spans(spans), str(kind))
+    return state.interview.dismiss(revision, spans, kind)
 
 
 # -- anonymization: every reply carries what the tab shows ---------------------
 
 
 @operation(Open)
-def interview_anonymization(state, fresh=False):
+def interview_anonymization(state: Open, fresh: bool = False):
     """What the anonymization tab shows. Searches the text for personal
     data first if it has changed since the last search, or if `fresh`."""
 
-    return state.interview.anonymization(bool(fresh))
+    return state.interview.anonymization(fresh)
 
 
 @operation(Open)
-def interview_accept(state, revision, spans, entity=None, category="", pseudonym=None):
+def interview_accept(
+    state: Open,
+    revision: int,
+    spans: list[Span],
+    entity: int | None = None,
+    category: str = "",
+    pseudonym: str | None = None,
+):
     """These runs of words name an entity: the existing one `entity`,
     or a new one with this category and pseudonym (none: left visible)."""
 
-    return state.interview.accept(
-        revision, _spans(spans), None if entity is None else int(entity), str(category or ""), pseudonym
-    )
+    return state.interview.accept(revision, spans, entity, category, pseudonym)
 
 
 @operation(Open)
-def interview_mark(state, revision, span, category):
-    return state.interview.mark(revision, (span[0], span[1]), str(category))
+def interview_mark(state: Open, revision: int, span: Span, category: str):
+    return state.interview.mark(revision, span, category)
 
 
 @operation(Open)
-def interview_remove_mention(state, revision, span):
-    return state.interview.remove_mention(revision, (span[0], span[1]))
+def interview_remove_mention(state: Open, revision: int, span: Span):
+    return state.interview.remove_mention(revision, span)
 
 
 @operation(Open)
-def interview_set_category(state, revision, entity, category):
-    return state.interview.set_category(revision, int(entity), str(category))
+def interview_set_category(state: Open, revision: int, entity: int, category: str):
+    return state.interview.set_category(revision, entity, category)
 
 
 @operation(Open)
-def interview_set_pseudonym(state, revision, entity, pseudonym):
-    return state.interview.set_pseudonym(revision, int(entity), pseudonym)
+def interview_set_pseudonym(state: Open, revision: int, entity: int, pseudonym: str | None):
+    return state.interview.set_pseudonym(revision, entity, pseudonym)
 
 
 @operation(Open)
-def interview_join_entities(state, revision, entity, into):
-    return state.interview.join_entities(revision, int(entity), int(into))
+def interview_join_entities(state: Open, revision: int, entity: int, into: int):
+    return state.interview.join_entities(revision, entity, into)
 
 
 @operation(Open)
-def interview_name_speaker(state, revision, speaker, name):
-    return state.interview.name_speaker(revision, int(speaker), str(name or ""))
+def interview_name_speaker(state: Open, revision: int, speaker: int, name: str = ""):
+    return state.interview.name_speaker(revision, speaker, name)
 
 
 # -- what is saved out of the interview ----------------------------------------
@@ -325,7 +337,7 @@ def _safe_text_name(suggested_name) -> str:
 
 
 @operation(Open)
-def save_anonymized_text(state, *, shell):
+def save_anonymized_text(state: Open, *, shell):
     """Saves the anonymized transcript as a text file. Refused while a
     finding is undecided."""
 
@@ -342,7 +354,7 @@ def save_anonymized_text(state, *, shell):
 
 
 @operation(Open)
-def save_key_archive(state, password, *, shell):
+def save_key_archive(state: Open, password: str = "", *, shell):
     """The anonymization key exists only under a password.
 
     The archive is an ordinary zip: 7-Zip, WinRAR or the program itself
@@ -351,7 +363,7 @@ def save_key_archive(state, password, *, shell):
     hand to hand, and an unprotected key has no place in them. The
     password is stored nowhere: forget it, and the key cannot be opened."""
 
-    if not str(password or ""):
+    if not password:
         raise Refused(t("api.key_needs_password"))
     interview = state.interview.value
     inner_name = file_names.key(_recording_name(state.interview))
@@ -364,7 +376,7 @@ def save_key_archive(state, password, *, shell):
         return {"cancelled": True}
     if destination.suffix.lower() != ".zip":
         destination = destination.with_suffix(".zip")
-    archive = make_secret_zip(inner_name, str(rendering.key_text(interview)), str(password))
+    archive = make_secret_zip(inner_name, str(rendering.key_text(interview)), password)
     destination.write_bytes(archive)
     try:
         state.interview.keep_key_archive(archive, len(rendering.key(interview)))
@@ -374,7 +386,7 @@ def save_key_archive(state, password, *, shell):
 
 
 @operation(Open)
-def export_interview(state):
+def export_interview(state: Open):
     """Puts the finished interview into the study folder as a single file.
 
     The program only writes the file. It is sent by a separate script

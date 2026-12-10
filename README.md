@@ -179,10 +179,9 @@ sets `pythonpath = src`. No test needs the models or the network.
 
 Some suites test things you might not expect to have tests:
 
-- **`test_ui_contract.py`** and the `test_anonymization_*`, `test_proof_*`
-  and `test_speaker_*` suites assert exact JS snippets and labels in
-  the page (`resources/page/`). Change a UI string or handler and the test must change
-  with it.
+- **`test_page.py`** reads the page's files as text: every import between its
+  modules names something exported, and every call `app.<name>(...)` is to an
+  operation the application has, with a number of arguments it takes.
 - **`test_packaging.py`** checks four things:
   - every third-party import is pinned in `pyproject.toml`;
   - every entry in `REQUIRED_MODULES` is declared there;
@@ -268,7 +267,7 @@ in installed builds, add a check there.
 │        ▼                              ▼                                          │
 │     AppApi (stateful)           Handler on ThreadingHTTPServer (stateless)       │
 │     media, jobs, projects,      /analyze /inflect /known-words                   │
-│     study, export               /health, audio ranges                            │
+│     study, export               the page's files, audio ranges                   │
 │        │                              │                                          │
 │        │                              └─▶ anonymization: GLiNER, Natasha,        │
 │        │                                  pymorphy3, dictionary, heuristics      │

@@ -4,7 +4,18 @@ from pathlib import Path
 
 from alumenans.i18n import t
 from alumenans.interview_name import group_parts, parse_interview_name
-from alumenans.session import WITH_STUDY, Chosen, Moved, Open, Recording, Refused, Unlocked, operation, transition
+from alumenans.session import (
+    WITH_STUDY,
+    Chosen,
+    Moved,
+    Open,
+    Recording,
+    Refused,
+    State,
+    Unlocked,
+    operation,
+    transition,
+)
 from alumenans.storage.interview_store import interview_path_for
 from alumenans.transcription.core import validate_media_path, validate_speaker_count
 
@@ -12,7 +23,7 @@ MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
 
 
 @transition(*WITH_STUDY)
-def choose_media(state, path="", parts=None, *, shell):
+def choose_media(state: Unlocked | Chosen | Open, path: str = "", parts: list[str] | None = None, *, shell):
     """Chooses a recording. With a path, directly; without one, via a dialog.
 
     The path comes from the series list: hunting for the file in a dialog
@@ -79,7 +90,7 @@ def _siblings(path):
 
 
 @operation(Chosen, Open)
-def start_transcription(state, speaker_count=2, *, shell):
+def start_transcription(state: Chosen | Open, speaker_count: int = 2, *, shell):
     if state.recording is None:
         raise Refused(t("api.choose_media_first"))
     speakers = validate_speaker_count(speaker_count)
@@ -87,17 +98,17 @@ def start_transcription(state, speaker_count=2, *, shell):
 
 
 @operation()
-def get_transcription_status(state, *, shell):
+def get_transcription_status(state: State, *, shell):
     return shell.transcriber.status()
 
 
 @operation()
-def cancel_transcription(state, *, shell):
+def cancel_transcription(state: State, *, shell):
     return shell.transcriber.cancel()
 
 
 @transition()
-def reset_transcription(state, *, shell):
+def reset_transcription(state: State, *, shell):
     """Starts over: no recording is chosen and no interview is open."""
 
     result = shell.transcriber.reset()

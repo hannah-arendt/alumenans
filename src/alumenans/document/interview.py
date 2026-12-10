@@ -212,7 +212,7 @@ def _mention(interview: Interview, spans: Iterable[Span], entity: Entity) -> Int
     if not places:
         raise EditError("an entity needs a mention")
     if any(_overlap(a, b) for index, a in enumerate(places) for b in places[:index]):
-        raise EditError("the new mentions overlap")
+        raise EditError("the new mentions overlap", reason="edit.mentions_overlap")
 
     def clear(span: Span) -> bool:
         place = _place(transcript, span)
@@ -385,7 +385,7 @@ def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
     first = transcript.positions.get(span[0])
     last = transcript.positions.get(span[1])
     if first is None or last is None or first[0] != last[0] or last[1] < first[1]:
-        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn")
+        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn", reason="edit.across_turns")
     return first[0], first[1], last[1]
 
 

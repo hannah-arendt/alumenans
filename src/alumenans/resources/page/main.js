@@ -1,7 +1,7 @@
 /* Wires the page's events to its functions. The only file that runs code when loaded. */
 
 import {$, esc, isTypingTarget} from "./dom.js";
-import {appCall, reportError} from "./client.js";
+import {app, reportError} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {
   LAST_STUDY,
@@ -87,8 +87,7 @@ $("btnChooseMedia").onclick = chooseMedia;
 $("btnTranscribe").onclick = startTranscription;
 $("btnCancelTranscription").onclick = async () => {
   try {
-    const response = await appCall("cancel_transcription");
-    if (!response.ok) throw new Error(response.error || tr("error.stop_transcription"));
+    await app.cancel_transcription();
     TRANSCRIBER.status.status = "cancelling";
     TRANSCRIBER.status.message = tr("transcribe.stopping");
     renderTranscriber();
@@ -121,18 +120,13 @@ $("studyList").addEventListener("click", event => {
   if (item) void useRecording(Number(item.dataset.recording));
 });
 $("researcherName").addEventListener("change", event => {
-  void appCall("settings", event.target.value).catch(() => {});
+  void app.settings(event.target.value).catch(() => {});
 });
 /* The guide and programme belong to the study, so they are saved into it. */
 for (const field of ["interviewGuide"]){
   $(field).addEventListener("change", () => {
     if (!STUDY.folder) return;
-    void appCall(
-      "study_save_documents",
-      STUDY.title,
-      $("interviewGuide").value,
-      ""
-    ).catch(() => {});
+    void app.study_save_documents(STUDY.title, $("interviewGuide").value, "").catch(() => {});
   });
 }
 $("btnProofToAnonymizer").onclick = openAnonymizer;
@@ -194,7 +188,7 @@ $("proofTurns").addEventListener("change", event => {
   const turn = choice ? PROOF.turns[turnIndexOf(choice)] : null;
   if (!turn) return;
   void sendEdit(revision =>
-    appCall("interview_set_speaker", revision, turn.id, Number(choice.value)))
+    app.interview_set_speaker(revision, turn.id, Number(choice.value)))
     .then(() => keepingScroll(renderProof));
 });
 
@@ -338,8 +332,8 @@ $("proofTurns").addEventListener("click", event => {
   // The button sets a timecode — and nothing else. It must not take the person away
   // from the place where they are working.
   void sendEdit(revision => turn.topic_start
-    ? appCall("interview_remove_topic", revision, turn.id)
-    : appCall("interview_set_topic", revision, turn.id, "")
+    ? app.interview_remove_topic(revision, turn.id)
+    : app.interview_set_topic(revision, turn.id, "")
   ).then(() => keepingScroll(renderProof));
 });
 $("proofIssues").addEventListener("click", event => {
@@ -429,20 +423,20 @@ renderLanguageSwitch();
 async function bridgeReady(){
   TRANSCRIBER.bridgeReady = true;
   try {
-    const language = await appCall("get_ui_language");
-    if (language.ok && language.language !== UI_LANG){
+    const language = await app.get_ui_language();
+    if (language.language !== UI_LANG){
       await switchUiLanguage(language.language, {remember: false});
     }
   } catch (_error) {}
   try {
-    const settings = await appCall("settings");
-    if (settings.ok) $("researcherName").value = settings.researcher || "";
+    const settings = await app.settings();
+    $("researcherName").value = settings.researcher || "";
   } catch (_error) {}
   renderTranscriber();
   pollTranscription();
   void loadLastStudy();
   try {
-    await window.pywebview.api.mark_interface_ready();
+    await app.mark_interface_ready();
   } catch (_error) {
     // If the window has already been shown by the fallback route, the interface still works.
   }
@@ -477,8 +471,7 @@ $("keyList").addEventListener("click", event => {
 $("speakerRoles").addEventListener("change", event => {
   const input = event.target.closest("[data-speaker]");
   if (!input) return;
-  void anonAct(revision => appCall(
-    "interview_name_speaker", revision, Number(input.dataset.speaker), input.value.trim()));
+  void anonAct(revision => app.interview_name_speaker(revision, Number(input.dataset.speaker), input.value.trim()));
 });
 
 document.addEventListener("selectionchange", () => {
@@ -517,8 +510,11 @@ $("btnUndoAnon").onclick = () => { void undoAnon(); };
 /* The anonymized text is written by the application, from the decisions it
    holds. It refuses while a finding is undecided. */
 $("btnSaveTxt").onclick = async () => {
-  const result = await appCall("save_anonymized_text");
-  if (!result.ok && result.error) alert(result.error);
+  try {
+    await app.save_anonymized_text();
+  } catch (error){
+    alert(error.message || String(error));
+  }
 };
 
 $("btnSaveKey").onclick = async () => {
@@ -527,8 +523,7 @@ $("btnSaveKey").onclick = async () => {
   try {
     /* The application writes the key from the decisions it holds, and only
        as an archive under this password. */
-    const result = await appCall("save_key_archive", password);
-    if (!result.ok) throw new Error(result.error || tr("error.save_key"));
+    await app.save_key_archive(password);
   } catch (error){
     alert(error.message || String(error));
   }
@@ -538,8 +533,7 @@ $("btnSendToTeam").onclick = async () => {
   const button = $("btnSendToTeam");
   button.disabled = true;
   try {
-    const reply = await appCall("export_interview");
-    if (!reply.ok) throw new Error(reply.error || tr("error.export"));
+    const reply = await app.export_interview();
     /* The program only puts the file into the folder. It is sent by a script
        that the lead put there too: the network is not its business. */
     alert(

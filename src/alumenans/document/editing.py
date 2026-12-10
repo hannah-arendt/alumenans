@@ -47,7 +47,15 @@ MINIMUM_SILENCE = 0.15
 
 
 class EditError(ValueError):
-    """The edit does not fit the transcript it was applied to."""
+    """The edit does not fit the transcript it was applied to. The message
+    is for whoever reads the log. `reason` is the key of what to tell the
+    person, in the interface catalog: most edits that do not fit are ones
+    the window should not have asked for, and need no more than the general
+    one."""
+
+    def __init__(self, message: str, reason: str = "edit.does_not_fit") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,11 +171,13 @@ def apply(transcript: Transcript, edit: Edit) -> tuple[Transcript, Mapping]:
                 raise EditError(f"turn {turn.id} is the last one")
             following = turns[index + 1]
             if following.speaker != turn.speaker:
-                raise EditError(f"turns {turn.id} and {following.id} have different speakers")
+                raise EditError(
+                    f"turns {turn.id} and {following.id} have different speakers", reason="edit.different_speakers"
+                )
             if following.words[0].start < turn.words[-1].start:
                 # The next turn began while this one was still going: its
                 # words cannot simply be put after this one's.
-                raise EditError(f"turns {turn.id} and {following.id} overlap")
+                raise EditError(f"turns {turn.id} and {following.id} overlap", reason="edit.turns_overlap")
             turns[index : index + 2] = [replace(turn, words=turn.words + following.words)]
         case SetSpeaker(speaker=speaker):
             if speaker == turn.speaker:

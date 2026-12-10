@@ -1,7 +1,7 @@
 /* Drawing a turn, and editing one. */
 
 import {$, esc, escAttr, formatClock} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {EDITS, PROOF, knownSpeakers, sendEdit} from "./transcript.js";
 import {
   PHRASE_GAP,
@@ -112,7 +112,7 @@ export function saveTurn(editor, leaving){
   const continues = editor.dataset.saved === "1";
   editor.dataset.saved = "1";
   return sendEdit(revision =>
-    appCall("interview_retext", revision, turn.id, text, continues));
+    app.interview_retext(revision, turn.id, text, continues));
 }
 
 /* Leaves the turn without the usual save: the action that follows carries
@@ -132,7 +132,7 @@ export function splitTurnAtCaret(editor){
   const after = fixQuotes(fixDashes(raw.slice(offset)));
   if (!before.trim() || !after.trim()) return;
   leaveUnsaved(editor);
-  void sendEdit(revision => appCall("interview_split", revision, turn.id, before, after))
+  void sendEdit(revision => app.interview_split(revision, turn.id, before, after))
     .then(reply => {
       keepingScroll(renderProof);
       if (reply.ok) focusTurn(reply.order[reply.order.indexOf(turn.id) + 1], 0);
@@ -154,7 +154,7 @@ export function joinTurns(index){
   void EDITS.then(() => {
     const saved = PROOF.turns.find(turn => turn.id === first.id);
     const meeting = saved ? saved.text.length + 1 : 0;
-    return sendEdit(revision => appCall("interview_merge", revision, second.id))
+    return sendEdit(revision => app.interview_merge(revision, second.id))
       .then(() => {
         keepingScroll(renderProof);
         focusTurn(first.id, meeting);

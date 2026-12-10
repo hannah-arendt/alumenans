@@ -1,7 +1,7 @@
 /* Replacing a wording throughout the text. */
 
 import {$, esc} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {EDITS, PROOF, sendEdit} from "./transcript.js";
 import {keepingScroll} from "./player.js";
 import {renderProof} from "./proofreading.js";
@@ -132,7 +132,7 @@ async function markKnownForms(batch){
   const single = batch.groups.filter(group => !/\s/.test(group.form));
   if (!single.length) return;
   try {
-    const payload = await window.pywebview.api.known_words(single.map(group => group.form));
+    const payload = await app.known_words(single.map(group => group.form));
     const known = payload.known || {};
     let changed = false;
     for (const group of single){
@@ -225,7 +225,7 @@ export async function applyProofBatch(){
   if (!replacements.length) return;
   await EDITS;   // what was being typed is saved first
   const reply = await sendEdit(
-    revision => appCall("interview_replace", revision, replacements));
+    revision => app.interview_replace(revision, replacements));
   if (reply.ok){
     PROOF.batch = null;
   }

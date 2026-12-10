@@ -1,7 +1,7 @@
 /* The interface language switch. */
 
 import {$, esc} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {renderResumePrompt, renderStudy, renderStudyWords, renderTranscriber} from "./session.js";
 import {PROOF} from "./transcript.js";
 import {renderProofTurns} from "./turn.js";
@@ -57,9 +57,8 @@ export async function switchUiLanguage(code, {remember = true} = {}){
   }
   if (!remember) return;
   try {
-    const reply = await appCall("set_ui_language", code);
-    if (!reply.ok) console.error(reply.error);
-    else void refreshProofMessages();
+    await app.set_ui_language(code);
+    void refreshProofMessages();
   } catch (_error) {
     // Without the bridge the choice lasts until the window closes.
   }

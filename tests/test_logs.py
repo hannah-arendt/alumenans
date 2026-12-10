@@ -67,7 +67,7 @@ class ApplicationErrorTests(unittest.TestCase):
                 with self.assertLogs("alumenans.session", "ERROR") as logged:
                     reply = api.interview_create()
             api._session.close()
-        self.assertEqual(reply, {"ok": False, "error": "boom"})
+        self.assertEqual(reply, {"ok": False, "kind": "failed", "error": "boom"})
         self.assertIn("Traceback", logged.output[0])
 
 

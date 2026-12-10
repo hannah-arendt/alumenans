@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from alumenans import i18n
 from alumenans.api import AppApi
+from alumenans.document.editing import EditError
 from alumenans.session import (
     OPERATIONS,
     Chosen,
@@ -60,7 +61,7 @@ class DispatcherTests(unittest.TestCase):
         def look(state):
             return {"study": state.study}
 
-        self.assertEqual(self.session.call("look"), {"ok": False, "error": "Choose the study folder first."})
+        self.assertEqual(self.session.call("look"), {"ok": False, "kind": "refused", "error": "Choose the study folder first."})
         self.session.enter(Locked(Path("somewhere")))
         self.assertEqual(self.session.call("look")["error"], "Open the study with its password first.")
         self.session.enter(Unlocked("a study"))
@@ -110,10 +111,10 @@ class DispatcherTests(unittest.TestCase):
         def fail(state):
             raise ValueError("boom")
 
-        self.assertEqual(self.session.call("refuse"), {"ok": False, "error": "Not like this."})
+        self.assertEqual(self.session.call("refuse"), {"ok": False, "kind": "refused", "error": "Not like this."})
         # What nobody expected is logged; what is said to the person is not.
         with self.assertLogs("alumenans.session", "ERROR"):
-            self.assertEqual(self.session.call("fail"), {"ok": False, "error": "boom"})
+            self.assertEqual(self.session.call("fail"), {"ok": False, "kind": "failed", "error": "boom"})
         self.assertEqual(self.session.state, NoStudy())
 
     def test_a_move_in_two_steps_is_seen_in_between(self):
@@ -135,6 +136,43 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.session.call("unlock"), {"ok": True, "done": True})
         self.assertEqual(seen, ["Preparing"])
         self.assertIsInstance(self.session.state, Unlocked)
+
+    def test_arguments_arrive_as_the_types_the_operation_declares(self):
+        @operation()
+        def take(state, number: int, spans: list[tuple[int, int]], name: str = "nobody", other: int | None = None):
+            return {"got": [number, spans, name, other]}
+
+        # As JSON brings them: a number as text, pairs as lists, null for what is left out.
+        self.assertEqual(self.session.call("take", "3", [[1, 2.0]], None, None)["got"], [3, [(1, 2)], "nobody", None])
+        self.assertEqual(self.session.call("take", 3, [], "Anna", 7)["got"], [3, [], "Anna", 7])
+        # A call the operation cannot make sense of is the page's mistake, and is logged.
+        for wrong in ((), ("three", []), (3, [[1]]), (3, [], 5), (3, [], "x", 1, "one too many"), (True, [])):
+            with self.subTest(arguments=wrong), self.assertLogs("alumenans.session", "ERROR"):
+                self.assertEqual(self.session.call("take", *wrong)["kind"], "failed")
+
+    def test_an_edit_that_does_not_fit_is_refused_in_the_person_s_language(self):
+        @operation()
+        def join(state):
+            raise EditError("turns 1 and 2 overlap", reason="edit.turns_overlap")
+
+        @operation()
+        def find(state):
+            raise EditError("no turn 7")
+
+        # The message that names turns by number goes to the log.
+        with self.assertLogs("alumenans.session", "WARNING") as logged:
+            self.assertEqual(
+                self.session.call("join")["error"], "These turns were spoken at the same time, so they can't be joined."
+            )
+            self.assertEqual(self.session.call("find")["error"], "This change cannot be made here.")
+        self.assertIn("no turn 7", logged.output[1])
+
+    def test_a_reply_that_says_no_has_a_kind(self):
+        @operation()
+        def start(state):
+            return {"ok": False, "error": "Busy."}
+
+        self.assertEqual(self.session.call("start"), {"ok": False, "kind": "refused", "error": "Busy."})
 
     def test_the_shell_is_given_to_the_operation_that_asks_for_it(self):
         @operation()

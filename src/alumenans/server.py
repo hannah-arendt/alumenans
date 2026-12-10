@@ -217,8 +217,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, b"", "image/png")
         elif self.path.split("?", 1)[0] == "/audio":
             self._send_audio()
-        elif self.path == "/health":
-            self._send(200, json.dumps({"ok": True}))
         else:
             self._send(404, json.dumps({"error": t("http.not_found")}))
 

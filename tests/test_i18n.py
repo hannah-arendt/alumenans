@@ -70,6 +70,8 @@ class PythonCatalogTests(unittest.TestCase):
         for path in PACKAGE_DIR.rglob("*.py"):
             source = path.read_text(encoding="utf-8")
             used.update(re.findall(r'\bt\(\s*"([a-z0-9_.]+)"', source))
+            # What an edit that does not fit tells the person.
+            used.update(re.findall(r'reason(?:: str)? ?= ?"(edit\.\w+)"', source))
             used.update(re.findall(r'^\s*"(proof\.similar_in_\w+)"', source, re.M))
         self.assertTrue(used)
         self.assertEqual(sorted(used - set(python_ru.MESSAGES)), [])
@@ -145,7 +147,7 @@ class ScreenCatalogTests(unittest.TestCase):
         )
 
     def test_the_switch_is_remembered_by_python(self):
-        self.assertIn('appCall("set_ui_language", code)', SCRIPT)
+        self.assertIn('app.set_ui_language(code)', SCRIPT)
         self.assertIn('id="uiLanguage"', MARKUP)
 
     def test_pseudonyms_stay_in_the_recording_language(self):

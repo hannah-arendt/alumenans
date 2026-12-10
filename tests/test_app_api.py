@@ -144,7 +144,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
         marked = call(self.api.interview_set_topic, 0, 2, "Name")
         self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
-        self.assertEqual(call(self.api.interview_remove_topic, 0, 2)["stale"], True)
+        self.assertEqual(call(self.api.interview_remove_topic, 0, 2)["kind"], "stale")
         loaded = call(self.api.interview_load)
         self.assertEqual(loaded["path"], created["path"])
         self.assertEqual(
@@ -243,12 +243,11 @@ class AppApiTests(unittest.TestCase):
 
         # The window still shows the first version: it gets the current one.
         stale = self.api.interview_merge(revision, 3)
-        self.assertEqual((stale["ok"], stale["stale"], stale["revision"]), (False, True, latest))
+        self.assertEqual((stale["ok"], stale["kind"], stale["revision"]), (False, "stale", latest))
         self.assertEqual(len(stale["changed"]), 3)
         # Turns by different speakers are not joined, and nothing changes.
         refused = self.api.interview_merge(latest, 3)
-        self.assertFalse(refused["ok"])
-        self.assertNotIn("stale", refused)
+        self.assertEqual((refused["ok"], refused["kind"]), (False, "refused"))
 
         self.assertEqual(
             self.texts(self.api.interview_load()["state"]),
@@ -434,7 +433,7 @@ class StudyLockTests(unittest.TestCase):
         with patch("alumenans.operations.study.study_interviews", side_effect=AssertionError("read too early")):
             self.prepare.return_value = "No internet."
             # Not opened, and locked again: nothing is half-unlocked.
-            self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "error": "No internet."})
+            self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "kind": "refused", "error": "No internet."})
         self.assertFalse(self.api.choose_media(str(self.media))["ok"])
         self.assertEqual(self.prepare.call_args.args[0].code, "ru")
         self.prepare.return_value = None
@@ -452,8 +451,7 @@ class StudyLockTests(unittest.TestCase):
             reopened.study_open(str(self.folder))
             self.assertTrue(reopened.study_open(str(self.folder))["exists"])
             wrong = reopened.study_unlock("не тот пароль")
-            self.assertFalse(wrong["ok"])
-            self.assertTrue(wrong["wrong_password"])
+            self.assertEqual((wrong["ok"], wrong["kind"]), (False, "wrong_password"))
             self.assertFalse(reopened.choose_media(str(self.media))["ok"])
 
             right = reopened.study_unlock("правильный пароль")

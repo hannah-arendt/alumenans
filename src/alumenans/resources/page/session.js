@@ -1,7 +1,7 @@
 /* The first tab: the study, its interviews, and transcription. */
 
 import {$, esc, escAttr, formatBytes, formatClock} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {PROOF, takeTranscript} from "./transcript.js";
 import {attachProofAudio} from "./player.js";
@@ -156,7 +156,7 @@ export function stopTranscriptionTimers(){
 
 export async function pollTranscription(){
   try {
-    TRANSCRIBER.status = await appCall("get_transcription_status");
+    TRANSCRIBER.status = await app.get_transcription_status();
     if (TRANSCRIBER.status.result) TRANSCRIBER.result = TRANSCRIBER.status.result;
     renderTranscriber();
     if (ACTIVE_TRANSCRIPTION.has(TRANSCRIBER.status.status)){
@@ -176,8 +176,7 @@ export async function pollTranscription(){
 export async function chooseMedia(){
   $("transcribeError").textContent = "";
   try {
-    const selected = await appCall("choose_media");
-    if (!selected.ok) throw new Error(selected.error || tr("error.open_file"));
+    const selected = await app.choose_media();
     if (selected.cancelled) return;
     TRANSCRIBER.media = selected;
     TRANSCRIBER.result = null;
@@ -202,8 +201,7 @@ export async function startTranscription(){
   $("transcribeError").textContent = "";
   try {
     const speakerCount = Number($("speakerCount").value);
-    const started = await appCall("start_transcription", speakerCount);
-    if (!started.ok) throw new Error(started.error || tr("error.start_transcription"));
+    await app.start_transcription(speakerCount);
     resetProofreading();
     TRANSCRIBER.result = null;
     TRANSCRIBER.maxProgress = 0;
@@ -221,7 +219,7 @@ export async function startTranscription(){
 }
 
 export async function resetTranscription(){
-  try { await appCall("reset_transcription"); } catch (error) {}
+  try { await app.reset_transcription(); } catch (error) {}
   stopTranscriptionTimers();
   TRANSCRIBER.media = null;
   TRANSCRIBER.result = null;
@@ -255,15 +253,13 @@ export const PROJECT = {
 
 async function createProject(){
   try {
-    const saved = await appCall(
-      "interview_create",
-      $("interviewGuide").value.trim(),
+    const saved = await app.interview_create($("interviewGuide").value.trim(),
       $("interviewNotes").value.trim()
     );
-    PROJECT.ready = !!saved.ok;
+    PROJECT.ready = true;
     PROJECT.state = saved.state || null;
     PROJECT.path = saved.path || "";
-    PROJECT.error = saved.ok ? "" : (saved.error || "");
+    PROJECT.error = "";
   } catch (error){
     PROJECT.ready = false;
     PROJECT.state = null;
@@ -274,7 +270,7 @@ async function createProject(){
 /* The guide and notes the person wrote for this interview are saved as
    soon as the window notices they changed. */
 export function saveContext(){
-  if (PROJECT.ready) void appCall("interview_save_context", PROOF.guide, PROOF.notes);
+  if (PROJECT.ready) void app.interview_save_context(PROOF.guide, PROOF.notes).catch(() => {});
 }
 
 export function renderResumePrompt(){
@@ -288,8 +284,8 @@ async function lookForSavedProject(){
   PROJECT.candidate = null;
   renderResumePrompt();
   try {
-    const found = await appCall("interview_load");
-    if (found.ok && found.state){
+    const found = await app.interview_load();
+    if (found.state){
       PROJECT.candidate = found.state;
       PROJECT.path = found.path || "";
       showSavedContext(found.state);
@@ -386,7 +382,7 @@ export function renderStudy(){
 async function loadNotesFor(fileName){
   if (!fileName) return;
   try {
-    const reply = await appCall("study_documents", fileName.replace(/\.[^.]+$/, ""));
+    const reply = await app.study_documents(fileName.replace(/\.[^.]+$/, ""));
     const own = (reply.documents || []).filter(doc => doc.text);
     if (own.length && !$("interviewNotes").value.trim()){
       $("interviewNotes").value = own.map(doc => doc.text).join("\n\n");
@@ -406,8 +402,8 @@ function renderLastStudy(){
 
 export async function loadLastStudy(){
   try {
-    const reply = await appCall("last_study_folder");
-    LAST_STUDY.folder = (reply && reply.ok && reply.folder) || "";
+    const reply = await app.last_study_folder();
+    LAST_STUDY.folder = reply.folder || "";
   } catch (_error) {
     LAST_STUDY.folder = "";
   }
@@ -417,8 +413,7 @@ export async function loadLastStudy(){
 /* folder: a known study folder; empty asks for one in the folder picker. */
 export async function openStudyFolder(folder = ""){
   try {
-    const chosen = await appCall("study_open", folder);
-    if (!chosen.ok) throw new Error(chosen.error || tr("error.open_folder"));
+    const chosen = await app.study_open(folder);
     if (chosen.cancelled) return;
     /* The program has let go of the previous study and its recording: the
        window must too, or it would keep showing work it can no longer save. */
@@ -452,19 +447,18 @@ export async function openStudyFolder(folder = ""){
       /* The first time a language is used its models are downloaded, and
          that takes a while: the window says what is being fetched. */
       const watching = setInterval(async () => {
-        const state = await appCall("models_state").catch(() => null);
+        const state = await app.models_state().catch(() => null);
         if (state && state.message) $("studyMeta").textContent = state.message;
       }, 800);
-      const reply = await (mode === "new"
-        ? appCall("study_create", password, $("studyLanguage").value)
-        : appCall("study_unlock", password)
-      ).finally(() => clearInterval(watching));
-      if (reply.ok){
-        found = reply;
-      } else if (reply.wrong_password){
-        complaint = reply.error || tr("study.password_wrong");
-      } else {
-        throw new Error(reply.error || tr("error.open_folder"));
+      try {
+        found = await (mode === "new"
+          ? app.study_create(password, $("studyLanguage").value)
+          : app.study_unlock(password)
+        ).finally(() => clearInterval(watching));
+      } catch (error){
+        // A wrong password is asked for again; anything else ends the attempt.
+        if (error.kind !== "wrong_password") throw error;
+        complaint = error.message || tr("study.password_wrong");
       }
     }
     STUDY.unlocked = true;
@@ -494,8 +488,7 @@ export async function useRecording(index){
     if (!recording.audio){
       /* The audio file is gone but the work exists — open it without the audio. */
       if (!recording.project) throw new Error(tr("study.nothing_for_interview"));
-      const opened = await appCall("interview_open", recording.project);
-      if (!opened.ok) throw new Error(opened.error || tr("error.open_work"));
+      const opened = await app.interview_open(recording.project);
       STUDY.chosen = recording.name;
     void loadNotesFor(recording.name);
       void loadNotesFor(recording.name);
@@ -509,8 +502,7 @@ export async function useRecording(index){
       if (PROJECT.candidate) resumeSavedProject();
       return;
     }
-    const selected = await appCall("choose_media", recording.paths[0], recording.paths);
-    if (!selected.ok) throw new Error(selected.error || tr("error.open_recording"));
+    const selected = await app.choose_media(recording.paths[0], recording.paths);
     STUDY.chosen = recording.name;
     TRANSCRIBER.media = selected;
     TRANSCRIBER.result = null;
@@ -539,16 +531,15 @@ export function renderStudyWords(){
       <button type="button" title="${escAttr(tr("words.remove"))}">×</button></span>`).join("");
   $("studyWordsList").querySelectorAll(".study-word button").forEach(button => {
     button.onclick = async () => {
-      const reply = await appCall(
-        "study_remove_word", button.parentElement.dataset.word);
-      if (reply.ok){ STUDY_WORDS.list = reply.words || []; renderStudyWords(); }
+      const reply = await app.study_remove_word(button.parentElement.dataset.word).catch(() => null);
+      if (reply){ STUDY_WORDS.list = reply.words || []; renderStudyWords(); }
     };
   });
 }
 
 async function loadStudyWords(){
   try {
-    const reply = await appCall("study_words");
+    const reply = await app.study_words();
     STUDY_WORDS.list = reply.words || [];
   } catch (error){ STUDY_WORDS.list = []; }
   renderStudyWords();

@@ -20,17 +20,39 @@ export function reportError(where, error, level = "error"){
   localFetch("/page-error", {method:"POST", body:JSON.stringify({level, message})}).catch(() => {});
 }
 
-export async function appCall(method, ...args){
-  const api = window.pywebview && window.pywebview.api;
-  if (!api || typeof api[method] !== "function"){
-    throw new Error(tr("error.bridge_not_ready"));
-  }
-  try {
-    const reply = await api[method](...args);
-    if (reply && reply.ok === false) reportError(method, reply.error, "warning");
-    return reply;
-  } catch (error){
-    reportError(method, error);
-    throw error;
+/* What the application answers when it does not do what was asked. `kind`
+   says which way: "refused" (it cannot be done, and the message says why to
+   the person), "stale" (the window showed an older interview; `reply` is the
+   current one), "wrong_password", "failed" (nobody expected it). */
+export class AppError extends Error {
+  constructor(reply){
+    super(reply.error || "");
+    this.kind = reply.kind;
+    this.reply = reply;
   }
 }
+
+async function call(operation, args){
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || typeof api[operation] !== "function"){
+    throw new Error(tr("error.bridge_not_ready"));
+  }
+  let reply;
+  try {
+    reply = await api[operation](...args);
+  } catch (error){
+    reportError(operation, error);
+    throw error;
+  }
+  if (reply.ok) return reply;
+  if (reply.kind !== "stale") reportError(operation, reply.error, "warning");
+  throw new AppError(reply);
+}
+
+/* The application's operations: `await app.study_words()` asks for one and
+   gives its reply, or throws an AppError. The names and their arguments are
+   those of the functions marked as operations in the application; a test
+   reads every `app.<name>(` in the page against them. */
+export const app = new Proxy({}, {
+  get: (_target, operation) => (...args) => call(operation, args)
+});

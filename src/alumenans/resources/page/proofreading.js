@@ -1,7 +1,7 @@
 /* The proofreading tab: flags, topics, the check. */
 
 import {$, esc, escAttr, formatClock} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {PROJECT, STUDY_WORDS, renderStudyWords, renderTranscriber, saveContext} from "./session.js";
 import {EDITS, PROOF, flagText, placeFlags, sendEdit, takeTranscript} from "./transcript.js";
@@ -250,8 +250,7 @@ export async function runProofreading(quiet = false){
     renderProof();
   }
   try {
-    const found = await appCall("interview_check", PROOF.guide, PROOF.notes);
-    if (!found.ok) throw new Error(found.error || tr("error.check_transcript"));
+    const found = await app.interview_check(PROOF.guide, PROOF.notes);
     PROOF.loading = false;
     if (found.revision !== PROOF.revision){
       // The transcript was edited while it was being checked.
@@ -369,7 +368,7 @@ export function moveProofIssue(offset){
 export async function keepProofIssue(issue){
   const index = PROOF.issues.indexOf(issue);
   const reply = await sendEdit(
-    revision => appCall("interview_dismiss", revision, [issue.span], "proofreading"));
+    revision => app.interview_dismiss(revision, [issue.span], "proofreading"));
   if (reply.ok){
     PROOF.issues = PROOF.issues.filter(item => item !== issue);
     PROOF.reviewedCount += 1;
@@ -400,7 +399,7 @@ export async function replaceProofIssue(issue, replacement){
   const text = whole.slice(0, at) + replacement + whole.slice(at + issue.text.length);
   const index = PROOF.issues.indexOf(issue);
   const reply = await sendEdit(
-    revision => appCall("interview_replace", revision, [[issue.span, text]]));
+    revision => app.interview_replace(revision, [[issue.span, text]]));
   if (reply.ok){
     PROOF.issues = PROOF.issues.filter(item => item !== issue);
     PROOF.reviewedCount += 1;
@@ -418,7 +417,7 @@ export function bindTopicTitles(){
       const turn = PROOF.turns.find(turnItem => String(turnItem.id) === field.dataset.topicTitle);
       if (!turn) return;
       const title = field.value.trim();
-      void sendEdit(revision => appCall("interview_set_topic", revision, turn.id, title))
+      void sendEdit(revision => app.interview_set_topic(revision, turn.id, title))
         .then(renderProofTopics);
     };
   });
@@ -428,8 +427,8 @@ export function rememberProofWord(issue){
   const word = String(issue.text || "").trim();
   if (!word) return;
   /* It goes into the study dictionary right away. */
-  void appCall("study_add_word", word)
-    .then(reply => { if (reply && reply.ok) STUDY_WORDS.list = reply.words || []; })
+  void app.study_add_word(word)
+    .then(reply => { STUDY_WORDS.list = reply.words || []; })
     .then(renderStudyWords)
     .catch(() => {});
   keepProofIssue(issue);

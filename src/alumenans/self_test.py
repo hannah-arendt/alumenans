@@ -123,19 +123,16 @@ def _check_http() -> str:
             with opener.open(f"{base}/page/{name}", timeout=30) as response:
                 if not response.headers["Content-Type"].startswith("text/javascript"):
                     raise AssertionError(f"GET /page/{name} is not served as a script")
-        health = urllib.request.Request(
-            base + "/health", headers={http.SESSION_HEADER: http.SESSION_SECRET}
-        )
-        with opener.open(health, timeout=30) as response:
-            json.loads(response.read())
-        # Without the launch's secret the server must refuse.
-        try:
-            opener.open(base + "/health", timeout=30).close()
-        except urllib.error.HTTPError as error:
-            if error.code != 403:
-                raise
-        else:
-            raise AssertionError("GET /health answered without the session secret")
+        # The recording is given only with the launch's secret: 403 without
+        # it, and with it 404 here, where no recording is chosen.
+        for headers, expected in (({}, 403), ({http.SESSION_HEADER: http.SESSION_SECRET}, 404)):
+            try:
+                opener.open(urllib.request.Request(base + "/audio", headers=headers), timeout=30).close()
+            except urllib.error.HTTPError as error:
+                if error.code != expected:
+                    raise
+            else:
+                raise AssertionError("GET /audio answered with no recording chosen")
     finally:
         server.shutdown()
         server.server_close()

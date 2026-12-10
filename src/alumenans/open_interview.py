@@ -486,6 +486,6 @@ def _span_in_turn(transcript: Transcript, span: Span) -> tuple[Turn, int, int]:
     first = transcript.positions.get(span[0])
     last = transcript.positions.get(span[1])
     if first is None or last is None or first[0] != last[0] or last[1] < first[1]:
-        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn")
+        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn", reason="edit.across_turns")
     return transcript.turns[first[0]], first[1], last[1] - first[1] + 1
 

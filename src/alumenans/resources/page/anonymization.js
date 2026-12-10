@@ -1,7 +1,7 @@
 /* The anonymization tab. */
 
 import {$, esc, escAttr} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {PROJECT, STUDY} from "./session.js";
 import {EDITS, PROOF, sendEdit, undoIn} from "./transcript.js";
@@ -263,11 +263,10 @@ function renderSuggestionCard(box, view, suggestion){
     </div>`;
 
   const input = $("pseudo");
-  const accept = masked => anonAct(revision => appCall(
-    "interview_accept", revision, ticked(), target ? target.id : null, category,
+  const accept = masked => anonAct(revision => app.interview_accept(revision, ticked(), target ? target.id : null, category,
     masked && input ? input.value.trim() : null));
   const dismiss = () => anonAct(
-    revision => appCall("interview_dismiss", revision, ticked(), "personal_data"));
+    revision => app.interview_dismiss(revision, ticked(), "personal_data"));
   $("doReplace").onclick = () => accept(true);
   $("doSkip").onclick = dismiss;
   if (target){
@@ -340,23 +339,20 @@ function renderEntityCard(box, view, entity){
   const input = $("pseudo");
   input.onchange = () => {
     if (input.value.trim() === (entity.pseudonym || "")) return;
-    void anonAct(revision => appCall(
-      "interview_set_pseudonym", revision, entity.id, input.value.trim()));
+    void anonAct(revision => app.interview_set_pseudonym(revision, entity.id, input.value.trim()));
   };
   box.querySelectorAll("[data-recat]").forEach(button => {
-    button.onclick = () => anonAct(revision => appCall(
-      "interview_set_category", revision, entity.id, button.dataset.recat));
+    button.onclick = () => anonAct(revision => app.interview_set_category(revision, entity.id, button.dataset.recat));
   });
   box.querySelectorAll("[data-remove]").forEach(button => {
-    button.onclick = () => anonAct(revision => appCall(
-      "interview_remove_mention", revision, button.dataset.remove.split("-").map(Number)));
+    button.onclick = () => anonAct(revision => app.interview_remove_mention(revision, button.dataset.remove.split("-").map(Number)));
   });
   if ($("sameAs")){
     $("sameAs").onchange = async () => {
       const into = Number($("sameAs").value);
       if (!into) return;
       const reply = await anonAct(
-        revision => appCall("interview_join_entities", revision, entity.id, into));
+        revision => app.interview_join_entities(revision, entity.id, into));
       if (reply.ok) selectInAnon({entity:into});
     };
   }
@@ -455,9 +451,9 @@ export async function searchPersonalData(fresh = false){
   ANON.scanning = true;
   ANON.error = "";
   renderAnon();
-  const reply = await sendEdit(() => appCall("interview_anonymization", fresh), {check:false});
+  const reply = await sendEdit(() => app.interview_anonymization(fresh), {check:false});
   ANON.scanning = false;
-  if (!reply.ok && !reply.stale) ANON.error = reply.error || tr("error.empty_reply");
+  if (!reply.ok && reply.kind !== "stale") ANON.error = reply.error || tr("error.empty_reply");
   renderAnon();
 }
 
@@ -467,7 +463,7 @@ export async function anonAct(call){
   const suggestion = selectedSuggestion();
   const at = suggestion ? ANON.view.suggestions.indexOf(suggestion) : -1;
   const reply = await sendEdit(call, {check:false});
-  if (!reply.ok && !reply.stale && reply.error) alert(reply.error);
+  if (!reply.ok && reply.kind !== "stale" && reply.error) alert(reply.error);
   if (!ANON.view){
     void searchPersonalData();
   } else if (suggestion && !selectedSuggestion()){
@@ -478,8 +474,8 @@ export async function anonAct(call){
   return reply;
 }
 
-export async function undoAnon(){ return undoIn("anonymization", "interview_undo"); }
-export async function redoAnon(){ return undoIn("anonymization", "interview_redo"); }
+export async function undoAnon(){ return undoIn("anonymization", tab => app.interview_undo(tab)); }
+export async function redoAnon(){ return undoIn("anonymization", tab => app.interview_redo(tab)); }
 
 export const SETUP = {stage:"idle", error:null, requested:false};
 export function renderSetup(){
@@ -500,7 +496,7 @@ export function renderSetup(){
 
 async function pollStatus(){
   try {
-    const state = await appCall("models_state");
+    const state = await app.models_state();
     const was = SETUP.stage;
     SETUP.stage = state.setup || "starting";
     SETUP.error = state.error || null;
@@ -518,7 +514,7 @@ export async function ensureAnonymizerReady(){
   SETUP.stage = "models";
   renderSetup();
   try {
-    await appCall("load_detectors");
+    await app.load_detectors();
     pollStatus();
   } catch (error) {
     SETUP.stage = "done";
@@ -567,7 +563,7 @@ export async function markSelection(category){
   const span = anonSelection();
   if (!span) return;
   window.getSelection().removeAllRanges();
-  const reply = await anonAct(revision => appCall("interview_mark", revision, span, category));
+  const reply = await anonAct(revision => app.interview_mark(revision, span, category));
   const made = reply.ok && ANON.view
     && ANON.view.mentions.find(mention => mention.span[0] === span[0]);
   if (made) selectInAnon({entity:made.entity});

@@ -1,7 +1,7 @@
 /* The interview as the page holds it, and sending an edit. */
 
 import {$} from "./dom.js";
-import {appCall} from "./client.js";
+import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {keepingScroll} from "./player.js";
 import {renderProof, scheduleCheck} from "./proofreading.js";
@@ -91,14 +91,17 @@ export function sendEdit(call, {check = true} = {}){
   const run = async () => {
     try {
       const reply = await call(PROOF.revision);
-      // A stale reply carries the whole transcript the application holds.
-      if (reply.ok || reply.stale){
-        takeTranscript(reply);
-        // A decision about personal data leaves the text as it was checked.
-        if (check || reply.stale) scheduleCheck();
-      }
+      takeTranscript(reply);
+      // A decision about personal data leaves the text as it was checked.
+      if (check) scheduleCheck();
       return reply;
     } catch (error){
+      // A stale reply carries the whole transcript the application holds.
+      if (error.kind === "stale"){
+        takeTranscript(error.reply);
+        scheduleCheck();
+        return error.reply;
+      }
       return {ok:false, error:error.message || String(error)};
     }
   };
@@ -110,8 +113,8 @@ export function sendEdit(call, {check = true} = {}){
    one history serves both tabs. A step made in the other tab is not taken
    back blindly: the application replies with the tab to show, and the next
    press undoes it there. */
-export async function undoIn(tab, method){
-  const reply = await sendEdit(() => appCall(method, tab));
+export async function undoIn(tab, step){
+  const reply = await sendEdit(() => step(tab));
   if (reply.switch === "anonymization") await openAnonymizer();
   else if (reply.switch === "proofreading") switchMode("proofreading");
   keepingScroll(renderProof);
@@ -120,8 +123,8 @@ export async function undoIn(tab, method){
   return reply;
 }
 
-export function undoProof(){ return undoIn("proofreading", "interview_undo"); }
-export function redoProof(){ return undoIn("proofreading", "interview_redo"); }
+export function undoProof(){ return undoIn("proofreading", tab => app.interview_undo(tab)); }
+export function redoProof(){ return undoIn("proofreading", tab => app.interview_redo(tab)); }
 
 export function knownSpeakers(){
   const seen = new Set(PROOF.turns.map(turn => Number(turn.speaker) || 1));

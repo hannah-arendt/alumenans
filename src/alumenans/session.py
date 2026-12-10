@@ -13,6 +13,8 @@ import inspect
 import logging
 import threading
 import time
+import types
+import typing
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -210,7 +212,7 @@ class Refused(Exception):
 
 
 # Raised with a message for the person, by the code an operation calls.
-SAID_TO_THE_PERSON = (Refused, EditError, StudyError, ExchangeError, TranscriptionError, cipher.CipherError)
+SAID_TO_THE_PERSON = (Refused, StudyError, ExchangeError, TranscriptionError, cipher.CipherError)
 
 
 @dataclass(frozen=True)
@@ -231,8 +233,59 @@ class Operation:
     needs: tuple[type, ...]
     run: Callable
     moves: bool
+    # What the window gives: each argument's name, its type, and what it is
+    # when left out (`inspect.Parameter.empty` if it may not be).
+    arguments: tuple[tuple[str, object, object], ...]
     # Whether it asks for the shell: the window and what else is not the session.
     shell: bool
+
+    def converted(self, given: tuple) -> list:
+        """What the window sent, as the types the operation declares. An
+        argument the window sent as null is one it left out."""
+
+        if len(given) > len(self.arguments):
+            raise TypeError(f"{self.name} takes {len(self.arguments)} arguments, not {len(given)}")
+        values = []
+        for (name, wanted, default), value in zip(self.arguments, given):
+            if value is None and default is not inspect.Parameter.empty:
+                values.append(default)
+                continue
+            try:
+                values.append(_as(value, wanted))
+            except (TypeError, ValueError):
+                raise TypeError(f"{self.name}: {name} is not {wanted}: {value!r}") from None
+        return values
+
+
+def _as(value, wanted):
+    """A value that came from the page as JSON, as the type `wanted`."""
+
+    if wanted is inspect.Parameter.empty or wanted is typing.Any:
+        return value
+    origin, inner = typing.get_origin(wanted), typing.get_args(wanted)
+    if origin in (typing.Union, types.UnionType):
+        if value is None and type(None) in inner:
+            return None
+        [wanted] = [kind for kind in inner if kind is not type(None)]
+        return _as(value, wanted)
+    if origin is list:
+        if not isinstance(value, (list, tuple)):
+            raise TypeError
+        return [_as(item, inner[0]) for item in value]
+    if origin is tuple:
+        if not isinstance(value, (list, tuple)) or len(value) != len(inner):
+            raise TypeError
+        return tuple(_as(item, kind) for item, kind in zip(value, inner))
+    if wanted is bool:
+        return bool(value)
+    if wanted in (int, float):
+        # JSON has one kind of number, and a choice in a list arrives as text.
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise TypeError
+        return wanted(value)
+    if not isinstance(value, wanted):
+        raise TypeError
+    return value
 
 
 OPERATIONS: dict[str, Operation] = {}
@@ -241,8 +294,19 @@ OPERATIONS: dict[str, Operation] = {}
 def _register(needs: tuple[type, ...], moves: bool) -> Callable:
     def register(function: Callable) -> Callable:
         assert function.__name__ not in OPERATIONS, function.__name__
+        parameters = list(inspect.signature(function).parameters.values())[1:]
+        types_ = typing.get_type_hints(function)
         OPERATIONS[function.__name__] = Operation(
-            function.__name__, needs or ANY, function, moves, "shell" in inspect.signature(function).parameters
+            function.__name__,
+            needs or ANY,
+            function,
+            moves,
+            tuple(
+                (item.name, types_.get(item.name, item.empty), item.default)
+                for item in parameters
+                if item.kind is item.POSITIONAL_OR_KEYWORD
+            ),
+            any(item.name == "shell" for item in parameters),
         )
         return function
 
@@ -252,7 +316,8 @@ def _register(needs: tuple[type, ...], moves: bool) -> Callable:
 def operation(*needs: type) -> Callable:
     """Marks a function as something the window can ask for, in these
     states (in any, if none is named). Its first argument is the state; the
-    rest come from the window. A keyword-only argument `shell` is given the
+    rest come from the window, and are converted to the types they are
+    annotated with (`_as`). A keyword-only argument `shell` is given the
     window's shell. It returns the reply, a dict, or raises."""
 
     return _register(needs, moves=False)
@@ -266,8 +331,14 @@ def transition(*needs: type) -> Callable:
     return _register(needs, moves=True)
 
 
+# Every reply is {"ok": True, ...} or {"ok": False, "kind": ..., "error": ...}.
+# The kinds: "refused" (it cannot be done, and the error says why to the
+# person), "stale" (the window showed an older interview; the reply carries
+# the current one), "wrong_password", and "failed" (nobody expected it).
+
+
 def refused(message: str) -> dict:
-    return {"ok": False, "error": message}
+    return {"ok": False, "kind": "refused", "error": message}
 
 
 def failed(error: BaseException) -> dict:
@@ -275,7 +346,7 @@ def failed(error: BaseException) -> dict:
     window may not show the reply."""
 
     log.error("a request from the window failed", exc_info=error)
-    return {"ok": False, "error": str(error)[:400]}
+    return {"ok": False, "kind": "failed", "error": str(error)[:400]}
 
 
 class Session:
@@ -322,18 +393,27 @@ class Session:
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
         try:
-            result = found.run(state, *arguments, **({"shell": self._shell} if found.shell else {}))
+            result = found.run(
+                state, *found.converted(arguments), **({"shell": self._shell} if found.shell else {})
+            )
             while isinstance(result, Moved):
                 self.enter(result.state)
                 result = result.then() if result.then else (result.reply or {})
         except StaleRevision:
             # The window was showing an older transcript than the one held
             # here: the reply carries the whole current one.
-            return {"ok": False, "stale": True, **state.interview.view()}
+            return {"ok": False, "kind": "stale", **state.interview.view()}
         except cipher.WrongPassword as error:
-            return {"ok": False, "wrong_password": True, "error": str(error)}
+            return {"ok": False, "kind": "wrong_password", "error": str(error)}
+        except EditError as error:
+            # Its own message is not for the person: it names turns and words by number.
+            log.warning("%s: %s", found.name, error)
+            return refused(t(error.reason))
         except SAID_TO_THE_PERSON as error:
             return refused(str(error))
         except Exception as error:
             return failed(error)
-        return result if "ok" in result else {"ok": True, **result}
+        if result.get("ok", True):
+            return {"ok": True, **result}
+        # What the transcription manager and the like answer with.
+        return {"kind": "refused", **result}

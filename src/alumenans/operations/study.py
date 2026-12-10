@@ -11,11 +11,14 @@ from alumenans.operations.recording import MEDIA_SUFFIXES
 from alumenans.paths import state_file
 from alumenans.session import (
     WITH_STUDY,
+    Chosen,
     Download,
     Locked,
     Moved,
+    Open,
     Preparing,
     Refused,
+    State,
     Study,
     Unlocked,
     failed,
@@ -33,7 +36,7 @@ LAST_FOLDER = state_file(".last-folder")
 
 
 @transition()
-def study_open(state, folder="", *, shell):
+def study_open(state: State, folder: str = "", *, shell):
     """Chooses the study folder. Without a path, opens the folder picker.
 
     Nothing is read or written yet: the study opens with its password,
@@ -63,27 +66,26 @@ def study_open(state, folder="", *, shell):
 
 
 @transition(Locked)
-def study_unlock(state, password=""):
+def study_unlock(state: Locked, password: str = ""):
     """Opens the chosen study with its password."""
 
     target = study_path_for(state.folder)
     if not target.is_file():
         raise Refused(t("study.no_study_file"))
-    secret = StudySecret.for_file(target, str(password or ""))
+    secret = StudySecret.for_file(target, password)
     # A trial open: a wrong password must not leave the study half-unlocked.
     cipher.connect(target, secret).close()
     return _prepare(Study.open(state.folder, secret))
 
 
 @transition(Locked)
-def study_create(state, password, language):
+def study_create(state: Locked, password: str = "", language: str = ""):
     """Starts a new study in the chosen folder, protected by a new
     password. `language` is the code of the language its interviews are
     recorded in; it is not changed afterwards."""
 
     if study_path_for(state.folder).is_file():
         raise Refused(t("study.already_exists"))
-    password = str(password or "")
     if len(password) < cipher.MIN_PASSWORD_LENGTH:
         raise Refused(t("study.password_too_short", n=cipher.MIN_PASSWORD_LENGTH))
     languages.get(language)
@@ -112,7 +114,7 @@ def _prepare(study: Study) -> Moved:
 
 
 @operation()
-def models_state(state):
+def models_state(state: State):
     """Where the models stand: what a download in progress last said,
     and how far the loading of the detectors is."""
 
@@ -125,7 +127,7 @@ def models_state(state):
 
 
 @operation()
-def load_detectors(state):
+def load_detectors(state: State):
     """Starts loading the detectors of the study's language, in the
     background. The window asks for it when proofreading begins, not
     before: transcription needs the memory."""
@@ -285,7 +287,7 @@ def _remember_folder(folder) -> None:
 
 
 @operation()
-def last_study_folder(state):
+def last_study_folder(state: State):
     """The study opened last time, offered again at the next launch.
 
     Only a folder that still holds a study: an empty or vanished one is
@@ -301,18 +303,18 @@ def last_study_folder(state):
 
 
 @operation(*WITH_STUDY)
-def study_documents(state, interview=None):
+def study_documents(state: Unlocked | Chosen | Open, interview: str | None = None):
     with state.study.file() as store:
         return {"documents": store.documents(state.study.id, interview)}
 
 
 @operation(*WITH_STUDY)
-def study_save_documents(state, title="", guide="", programme=""):
+def study_save_documents(state: Unlocked | Chosen | Open, title: str = "", guide: str = "", programme: str = ""):
     """The guide and the programme belong to the study, not to an individual recording."""
 
     with state.study.file() as store:
         store.save_study(
-            state.study.id, title=str(title or ""), guide=str(guide or ""), programme=str(programme or "")
+            state.study.id, title=title, guide=guide, programme=programme
         )
         return {"path": str(store.path)}
 
@@ -322,20 +324,20 @@ def study_save_documents(state, title="", guide="", programme=""):
 
 
 @operation(*WITH_STUDY)
-def study_add_word(state, word):
+def study_add_word(state: Unlocked | Chosen | Open, word: str):
     with state.study.file() as store:
         added = store.add_word(state.study.id, word)
         return {"word": added, "words": store.words(state.study.id)}
 
 
 @operation(*WITH_STUDY)
-def study_words(state):
+def study_words(state: Unlocked | Chosen | Open):
     with state.study.file() as store:
         return {"words": store.words(state.study.id)}
 
 
 @operation(*WITH_STUDY)
-def study_remove_word(state, word):
+def study_remove_word(state: Unlocked | Chosen | Open, word: str):
     with state.study.file() as store:
         store.remove_word(state.study.id, word)
         return {"words": store.words(state.study.id)}

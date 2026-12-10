@@ -4,12 +4,14 @@ its modules name each other correctly.
 A module that imports a name another does not export stops the whole page
 from loading, and nothing on the Python side would notice."""
 
+import inspect
 import re
 import unittest
 
-from alumenans import server
+from alumenans import operations, server  # noqa: F401  (operations: declares them)
 from alumenans.i18n import screen_sources
 from alumenans.paths import PAGE
+from alumenans.session import OPERATIONS
 
 SOURCES = screen_sources()
 MODULES = {name: text for name, text in SOURCES.items() if name.endswith(".js") and name != "i18n.js"}
@@ -77,6 +79,70 @@ class ModuleTests(unittest.TestCase):
                 if line and not line[0].isspace() and line[0] not in "})]/" and not declaration.match(line)
             ]
             self.assertEqual(lines, [], name)
+
+
+def arguments_at(text: str, start: int) -> int:
+    """How many arguments the call whose opening bracket is at `start` has."""
+
+    depth, count, anything, index = 0, 0, False, start
+    while True:
+        character = text[index]
+        if character in "\"'`":
+            # A string: skipped whole. (No call in the page has "${" in one.)
+            index = text.index(character, index + 1)
+            anything = True
+        elif character in "([{":
+            depth += 1
+            anything = anything or depth > 1
+        elif character in ")]}":
+            depth -= 1
+            if depth == 0:
+                return count + anything
+        elif character == "," and depth == 1:
+            count += 1
+        elif not character.isspace():
+            anything = True
+        index += 1
+
+
+class ContractTests(unittest.TestCase):
+    """The page asks for an operation as `app.<name>(...)`. Nothing compiles
+    the page, so this is what notices a call to an operation that is not
+    there, or with arguments it does not take."""
+
+    CALLS = [
+        (name, found.group(1), arguments_at(code, found.end() - 1))
+        for name, text in MODULES.items()
+        # Comments aside: they may say `app.<name>(` and need not mean it.
+        for code in [re.sub(r"/\*.*?\*/", "", text, flags=re.S)]
+        for found in re.finditer(r"\bapp\.(\w+)\(", code)
+    ]
+
+    def test_counting_arguments(self):
+        for call, count in (
+            ("f()", 0), ("f( )", 0), ("f(a)", 1), ("f(a, b)", 2), ("f(g(a, b), [c, d], {e, f})", 3),
+            ('f("a, b", `c, d`)', 2), ("f(\n  a,\n  b\n)", 2), ("f(a ? b : c, d).then(g(1, 2, 3))", 2),
+        ):
+            with self.subTest(call=call):
+                self.assertEqual(arguments_at(call, 1), count)
+
+    def test_every_call_is_to_an_operation_with_arguments_it_takes(self):
+        self.assertGreater(len(self.CALLS), 40)
+        for module, name, count in self.CALLS:
+            with self.subTest(module=module, call=name):
+                self.assertIn(name, OPERATIONS)
+                takes = OPERATIONS[name].arguments
+                needed = sum(default is inspect.Parameter.empty for _name, _type, default in takes)
+                self.assertTrue(needed <= count <= len(takes), f"{count} arguments, takes {needed} to {len(takes)}")
+
+    def test_every_operation_is_asked_for(self):
+        # An operation the page never calls is code nobody runs.
+        self.assertEqual(set(OPERATIONS) - {name for _module, name, _count in self.CALLS}, set())
+
+    def test_the_page_reaches_the_application_only_through_its_client(self):
+        for name, text in MODULES.items():
+            if name != "client.js":
+                self.assertNotIn("pywebview.api", text.replace("window.pywebview.api.mark_interface_ready ===", ""), name)
 
 
 if __name__ == "__main__":
