@@ -95,11 +95,11 @@ def _check_languages() -> str:
 
 
 def _check_http() -> str:
-    from http.server import ThreadingHTTPServer
+    from alumenans.session import Session
 
     from alumenans import server as http
 
-    server = ThreadingHTTPServer(("127.0.0.1", http.free_port()), http.Handler)
+    server = http.Server(http.free_port(), Session())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Never go through a proxy for loopback, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))

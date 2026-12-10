@@ -299,6 +299,14 @@ anonymization tabs. It reaches Python in two ways:
   picking media, transcription jobs, project and study files, and saving
   `.txt` and encrypted pseudonymization-key archives.
 
+What the page can ask for is the set of functions in `operations/` marked
+`@operation` or `@transition`; `AppApi` has one method for each and nothing
+else. Where the person is (no study, a locked one, an unlocked one, a
+recording chosen, an interview open) is one value, the state of the
+`Session` in `session.py`. Each operation names the states it can run in,
+and `Session.call` checks that, runs it, replaces the state if the
+operation says so, and turns whatever it raised into the reply.
+
 **Launch sequence:**
 
 1. A separate setup-window process shows progress while `prepare_launch()`
@@ -370,8 +378,10 @@ src/alumenans/            the package
   app.py                  entry point: starts the server and the pywebview window
   launch.py               build check, model download, setup window
   server.py               HTTP Handler: the screen, audio, text analysis
-  api.py                  AppApi: what the window can ask of Python
-  current_audio.py        the recording that is open now
+  api.py                  AppApi: the object the page calls, one method per operation
+  session.py              the session as one value: its states, and the one function that runs an operation
+  operations/             what the window can ask of Python, each naming the states it runs in
+  shell.py                the window's dialogs and the transcription manager, for operations
   detection/              personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   dependencies.py         modules a build must contain

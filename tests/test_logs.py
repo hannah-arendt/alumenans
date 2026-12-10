@@ -7,19 +7,19 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from alumenans import server
 from alumenans.api import AppApi
+from alumenans.session import Chosen, Recording, Session, Study
 from alumenans.storage.cipher import StudySecret
 
 
 class WindowErrorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.server = server.Server(0, Session())
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
 
@@ -55,20 +55,18 @@ class ApplicationErrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             media = Path(folder, "interview.m4a")
             media.touch()
-            api = AppApi(transcriber=None)
-            api._study_folder = Path(folder)
-            api._study_secret = StudySecret(os.urandom(16), os.urandom(32))
-            api._study_store(language="ru")
-            api.selected_media = media
-            api.transcriber = MagicMock()
-            api.transcriber.status.return_value = {"result": {"turns": []}}
+            transcriber = MagicMock()
+            transcriber.status.return_value = {"result": {"turns": []}}
+            api = AppApi(transcriber)
+            study = Study.open(Path(folder), StudySecret(os.urandom(16), os.urandom(32)), "ru")
+            api._session.enter(Chosen(study, Recording.of([media])))
             with patch(
                 "alumenans.storage.interview_store.InterviewStore.create",
                 side_effect=ValueError("boom"),
             ):
-                with self.assertLogs("alumenans.api", "ERROR") as logged:
+                with self.assertLogs("alumenans.session", "ERROR") as logged:
                     reply = api.interview_create()
-            api._close_study()
+            api._session.close()
         self.assertEqual(reply, {"ok": False, "error": "boom"})
         self.assertIn("Traceback", logged.output[0])
 

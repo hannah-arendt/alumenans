@@ -311,15 +311,6 @@ def load_transcript(case: Case) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _reset_shared_state(case: Case) -> None:
-    """The analysis code keeps the open recording in a module global. A
-    stage must not see what the previous case left there."""
-
-    from alumenans.current_audio import AUDIO_STATE
-
-    AUDIO_STATE["paths"] = [case.audio] if case.audio else []
-
-
 def _detection_models(language) -> None:
     """The detectors of the language, loaded; refused unless every one of
     them can run here."""
@@ -348,7 +339,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
     from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
 
     _detection_models(case.pack)
-    _reset_shared_state(case)
     # Only the text matters here: each turn is one entry, which the
     # transcript cuts into words.
     spoken = [index for index, turn in enumerate(turns) if str(turn.get("text") or "").strip()]
@@ -419,7 +409,6 @@ def checked(case: Case, transcript: dict):
     from alumenans.lexicon import study_lexicon
     from alumenans.proofreading import check, shown
 
-    _reset_shared_state(case)
     made = from_machine_turns(transcript["turns"])
     return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack))]
 

@@ -12,11 +12,11 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 
-from alumenans import current_audio, server
+from alumenans import server
+from alumenans.session import Chosen, NoStudy, Recording, Session
 from alumenans.server import parse_byte_range
 
 
@@ -51,7 +51,8 @@ class AudioEndpointTests(unittest.TestCase):
         cls.media = Path(cls.folder.name) / "запись.mp3"
         cls.payload = bytes(range(256)) * 64
         cls.media.write_bytes(cls.payload)
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        cls.session = Session()
+        cls.server = server.Server(0, cls.session)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
@@ -60,11 +61,11 @@ class AudioEndpointTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
-        current_audio.set_current_audio(None)
         cls.folder.cleanup()
 
     def setUp(self):
-        current_audio.set_current_audio(self.media)
+        # The server asks the session for nothing but its recording.
+        self.session.enter(Chosen(None, Recording.of([self.media])))
 
     def request(self, headers=None, method="GET"):
         request = urllib.request.Request(
@@ -103,7 +104,7 @@ class AudioEndpointTests(unittest.TestCase):
         self.assertEqual(body, b"")
 
     def test_nothing_is_served_when_no_recording_is_chosen(self):
-        current_audio.set_current_audio(None)
+        self.session.enter(NoStudy())
         status, _, _ = self.request()
         self.assertEqual(status, 404)
 
@@ -154,10 +155,10 @@ class AudioEndpointTests(unittest.TestCase):
         self.assertIn(b"<html", body.lower())
 
     def test_choosing_a_recording_gives_a_fresh_token(self):
-        first = current_audio.set_current_audio(self.media)
-        second = current_audio.set_current_audio(self.media)
-        self.assertTrue(first)
-        self.assertTrue(second)
+        first = Recording.of([self.media])
+        second = Recording.of([self.media])
+        self.assertTrue(first.token)
+        self.assertNotEqual(first.token, second.token)
 
 
 if __name__ == "__main__":

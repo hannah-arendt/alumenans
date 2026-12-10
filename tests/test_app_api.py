@@ -19,6 +19,8 @@ from alumenans.launch import (
 from alumenans.dependencies import required_modules
 from alumenans.paths import PACKAGE_DIR
 from alumenans import i18n, languages
+from alumenans.operations.study import study_payload
+from alumenans.session import Chosen, Locked, Recording, Study, Unlocked
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import study_path_for
 
@@ -79,21 +81,22 @@ class AppApiTests(unittest.TestCase):
         self.media.touch()
         self.transcriber = FakeTranscriber()
         self.api = AppApi(self.transcriber)
-        # An open, unlocked study: nothing about a recording works without one.
-        self.api._study_folder = Path(self.temporary.name)
-        self.api._study_secret = StudySecret(os.urandom(16), os.urandom(32))
-        self.api._study_store(language="ru")
-        self.api.selected_media = self.media
+        self.session = self.api._session
+        # Listing a study remembers its folder; never in the real install folder.
+        self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
+        # An unlocked study with a recording chosen: a state is a value.
+        self.study = Study.open(Path(self.temporary.name), StudySecret(os.urandom(16), os.urandom(32)), "ru")
+        self.session.enter(Chosen(self.study, Recording.of([self.media])))
 
     def tearDown(self):
-        self.api._close_study()
+        self.session.close()
         self.temporary.cleanup()
 
     def interview_files(self):
         return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
 
     def test_transcription_needs_an_unlocked_study(self):
-        self.api._study_secret = None
+        self.session.enter(Locked(Path(self.temporary.name)))
 
         response = self.api.start_transcription(2)
 
@@ -121,7 +124,6 @@ class AppApiTests(unittest.TestCase):
         # given the same thread identifier.
         finished = threading.Event()
         self.addCleanup(finished.set)
-        self.addCleanup(self.api._close_interview)
 
         def call(method, *arguments):
             replies = queue.Queue()
@@ -169,7 +171,6 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.interview_files(), [])
 
     def test_the_work_opens_without_its_recording(self):
-        self.addCleanup(self.api._close_interview)
         self.transcriber.result = transcription((1, "Как вас зовут?"))
         path = self.api.interview_create()["path"]
         self.media.unlink()
@@ -179,22 +180,21 @@ class AppApiTests(unittest.TestCase):
         self.assertTrue(opened["ok"], opened)
         self.assertFalse(opened["audio"])
         self.assertEqual(self.texts(opened["state"]), ["Как вас зовут?"])
-        self.assertIsNone(self.api.selected_media)
+        self.assertIsNone(self.session.recording())
 
     def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
         self.transcriber.result = transcription((1, "Как вас зовут?"))
         path = self.api.interview_create()["path"]
-        self.api._close_interview()
-        with patch.object(self.api, "_language", languages.Language("en", {})):
+        self.session.enter(Unlocked(self.study))
+        with patch.object(self.study, "language", languages.Language("en", {})):
             opened = self.api.interview_open(path)
-            listed = self.api._study_payload()
+            listed = study_payload(self.study)
         self.assertFalse(opened["ok"])
         self.assertIn("другом языке", opened["error"])
         self.assertEqual(len(listed["problems"]), 1)
-        self.assertIsNone(self.api._interview)
+        self.assertIsInstance(self.session.state, Unlocked)
 
     def test_only_a_fully_anonymized_interview_is_exported(self):
-        self.addCleanup(self.api._close_interview)
         self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         self.api.interview_create("", "Notes.")
@@ -227,7 +227,6 @@ class AppApiTests(unittest.TestCase):
         self.assertNotIn("Анна", Path(exported["path"]).read_text(encoding="utf-8"))
 
     def test_edits_from_the_window_are_saved_as_they_are_made(self):
-        self.addCleanup(self.api._close_interview)
         self.assertFalse(self.api.interview_retext(0, 1, "Да.")["ok"])  # nothing is open
         self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         revision = self.api.interview_create()["state"]["transcript"]["revision"]
@@ -257,7 +256,6 @@ class AppApiTests(unittest.TestCase):
         )
 
     def test_the_checks_run_on_the_transcript_the_application_holds(self):
-        self.addCleanup(self.api._close_interview)
         self.assertFalse(self.api.interview_check()["ok"])  # nothing is open
         result = transcription((1, "Где вы были?"), (2, "Я ходила в магазин, потом домой."))
         result["turns"][1]["words"][3].update(text="мгазин,", confidence=0.2)
@@ -291,7 +289,6 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual((after["revision"], after["flags"]), (2, []))
 
     def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):
-        self.addCleanup(self.api._close_interview)
         self.transcriber.result = transcription((1, "Она задонатила фонду."))
         self.api.interview_create()
 
@@ -310,7 +307,7 @@ class AppApiTests(unittest.TestCase):
 
         self.assertTrue(self.api.choose_media(str(other))["ok"])
 
-        self.assertIsNone(self.api._interview)
+        self.assertIsInstance(self.session.state, Chosen)
         self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
 
     def test_interface_is_shown_only_once_when_bridge_is_ready(self):
@@ -323,7 +320,7 @@ class AppApiTests(unittest.TestCase):
                 shown.append(True)
 
         api = AppApi(self.transcriber, ready_callback=lambda: ready.append(True))
-        api.bind_window(Window())
+        api._shell.window = Window()
 
         self.assertEqual(api.mark_interface_ready(), {"ok": True})
         self.assertEqual(api.mark_interface_ready(), {"ok": True})
@@ -403,17 +400,13 @@ class StudyLockTests(unittest.TestCase):
         self.transcriber = FakeTranscriber()
         self.api = AppApi(self.transcriber)
         # Opening a study remembers it; never in the real install folder.
-        remembering = patch.object(
-            AppApi, "LAST_FOLDER", Path(self.temporary.name, ".last-folder")
-        )
-        remembering.start()
-        self.addCleanup(remembering.stop)
+        self.last_folder = Path(self.temporary.name, ".last-folder")
+        self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", self.last_folder))
         # Opening a study fetches the models of its language; never here.
         self.prepare = self.enterContext(patch("alumenans.models.prepare", return_value=None))
 
     def tearDown(self):
-        self.api._close_interview()
-        self.api._close_study()
+        self.api._session.close()
         self.temporary.cleanup()
 
     def test_without_a_study_nothing_about_a_recording_works(self):
@@ -438,7 +431,7 @@ class StudyLockTests(unittest.TestCase):
 
     def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
         self.api.study_open(str(self.folder))
-        with patch.object(self.api, "_study_interviews", side_effect=AssertionError("read too early")):
+        with patch("alumenans.operations.study.study_interviews", side_effect=AssertionError("read too early")):
             self.prepare.return_value = "No internet."
             # Not opened, and locked again: nothing is half-unlocked.
             self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "error": "No internet."})
@@ -467,7 +460,7 @@ class StudyLockTests(unittest.TestCase):
             self.assertTrue(right["ok"], right)
             self.assertTrue(reopened.choose_media(str(self.media))["ok"])
         finally:
-            reopened._close_study()
+            reopened._session.close()
 
     def test_a_new_study_is_in_the_language_it_was_created_with(self):
         self.assertEqual(self.api.study_open(str(self.folder))["languages"], ["en", "ru"])
@@ -496,8 +489,7 @@ class StudyLockTests(unittest.TestCase):
 
         self.api.study_open(str(other))
 
-        self.assertIsNone(self.api._study_secret)
-        self.assertIsNone(self.api.selected_media)
+        self.assertEqual(self.api._session.state, Locked(other))
         self.assertFalse(self.api.start_transcription(2)["ok"])
 
     def test_the_last_study_is_offered_only_while_it_exists(self):
@@ -510,7 +502,7 @@ class StudyLockTests(unittest.TestCase):
         self.assertEqual(offered["folder"], str(self.folder))
         self.assertEqual(offered["name"], "study")
         # A remembered folder that no longer holds a study isn't offered.
-        AppApi.LAST_FOLDER.write_text(self.temporary.name, encoding="utf-8")
+        self.last_folder.write_text(self.temporary.name, encoding="utf-8")
         self.assertEqual(self.api.last_study_folder()["folder"], "")
 
     def test_work_file_outside_the_study_is_refused(self):

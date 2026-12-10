@@ -1,4 +1,4 @@
-"""The local HTTP server: the screen and the open recording.
+"""The local HTTP server: the screen and the session's recording.
 
 Listens on 127.0.0.1 only and answers only the program's own window."""
 
@@ -8,10 +8,9 @@ import re
 import secrets
 import socket
 import urllib.parse
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from alumenans.current_audio import AUDIO_STATE
 from alumenans.i18n import t
 from alumenans.paths import PAGE, RESOURCES
 
@@ -132,7 +131,8 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _send_audio(self, head_only=False):
-        paths = AUDIO_STATE.get("paths") or []
+        recording = self.server.session.recording()
+        paths = recording.paths if recording else ()
         query = urllib.parse.urlparse(self.path).query
         try:
             relative = int(urllib.parse.parse_qs(query).get("part", ["0"])[0])
@@ -240,6 +240,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._send(404, json.dumps({"error": t("http.not_found")}))
+
+
+class Server(ThreadingHTTPServer):
+    """The local server of one session: the recording it gives out is the
+    one the session holds, the one the person chose in this window."""
+
+    def __init__(self, port, session):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.session = session
 
 
 def free_port():
