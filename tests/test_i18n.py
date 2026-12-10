@@ -3,7 +3,7 @@
 """The interface language (Russian / English).
 
 Interface text lives in catalogs: `alumenans.locales.<code>` for Python,
-`const I18N` in app.html for the screen. Each language must have the
+`const I18N` in the page's i18n.js for the screen. Each language must have the
 same keys with the same placeholders, and everything the code asks for must
 exist — otherwise a person sees a bare key or a half-translated window.
 
@@ -20,13 +20,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans import i18n
-from alumenans.i18n import screen_catalogs
+from alumenans.i18n import screen_catalogs, screen_sources
 from alumenans.locales import en as python_en
 from alumenans.locales import ru as python_ru
-from alumenans.paths import PACKAGE_DIR, RESOURCES, child_environment
+from alumenans.paths import PACKAGE_DIR, child_environment
 
-SCREEN = (RESOURCES / "app.html").read_text(encoding="utf-8")
-I18N_SCRIPT = (RESOURCES / "i18n.js").read_text(encoding="utf-8")
+SOURCES = screen_sources()
+MARKUP = SOURCES["index.html"]
+I18N_SCRIPT = SOURCES["i18n.js"]
+# Every script of the page, the catalog included.
+SCRIPT = "\n".join(text for name, text in SOURCES.items() if name.endswith(".js"))
 CATALOGS = screen_catalogs(I18N_SCRIPT)
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 
@@ -106,8 +109,7 @@ class ScreenCatalogTests(unittest.TestCase):
 
     def test_every_key_asked_for_exists(self):
         texts = CATALOGS["ru"]
-        script = SCREEN[SCREEN.index("<script>"):] + I18N_SCRIPT
-        markup = SCREEN[:SCREEN.index("<script>")]
+        script, markup = SCRIPT, MARKUP
         missing = []
         for key in re.findall(r'\btr\("([a-z0-9_.]+)"', script):
             if key not in texts:
@@ -121,7 +123,7 @@ class ScreenCatalogTests(unittest.TestCase):
         self.assertEqual(missing, [])
 
     def test_the_markup_carries_keys_not_russian(self):
-        body = SCREEN[SCREEN.index("<body"):SCREEN.index("<script>")]
+        body = MARKUP[MARKUP.index("<body"):MARKUP.index("<script")]
         body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
         texts = [text.strip() for text in re.findall(r">([^<>]*)<", body)]
         self.assertEqual([text for text in texts if CYRILLIC.search(text)], [])
@@ -137,12 +139,14 @@ class ScreenCatalogTests(unittest.TestCase):
 
     def test_the_catalog_loads_before_the_page_script(self):
         # A classic script, so I18N, UI_LANG and tr() are globals the page shares.
-        self.assertIn('<script src="/i18n.js"></script>\n<script>', SCREEN)
-        self.assertNotIn("const I18N", SCREEN)
+        self.assertIn(
+            '<script src="/page/i18n.js"></script>\n<script type="module" src="/page/main.js"></script>',
+            MARKUP,
+        )
 
     def test_the_switch_is_remembered_by_python(self):
-        self.assertIn('appCall("set_ui_language", code)', SCREEN)
-        self.assertIn('id="uiLanguage"', SCREEN)
+        self.assertIn('appCall("set_ui_language", code)', SCRIPT)
+        self.assertIn('id="uiLanguage"', MARKUP)
 
     def test_pseudonyms_stay_in_the_recording_language(self):
         # What goes into the transcript is language data, not interface text.

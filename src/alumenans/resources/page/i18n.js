@@ -1,6 +1,6 @@
 // ALumenans interface language: the catalog and the helpers that read it.
-// Loaded by app.html before its own script, as a classic script, so
-// I18N, UI_LANG, tr(), trn() and applyStaticText() are shared globals there.
+// Loaded by the page before its modules, as a classic script, so
+// I18N, UI_LANG, tr(), trn() and applyStaticText() are globals they share.
 "use strict";
 
 /* ---------- interface language ----------

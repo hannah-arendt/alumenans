@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -55,7 +56,7 @@ def _check_imports() -> str:
 def _check_resources() -> str:
     from alumenans.paths import RESOURCES
 
-    for name in ("app.html", "i18n.js", "ALumenans_logo.ico"):
+    for name in ("page/index.html", "page/main.js", "page/i18n.js", "ALumenans_logo.ico"):
         if not (RESOURCES / name).is_file():
             raise AssertionError(f"missing {RESOURCES / name}")
     return str(RESOURCES)
@@ -109,9 +110,19 @@ def _check_http() -> str:
         if b"<html" not in screen.lower():
             raise AssertionError("GET / did not return the screen")
         # The screen's text lives in a separate script; without it every label is a bare key.
-        with opener.open(base + "/i18n.js", timeout=30) as response:
+        with opener.open(base + "/page/i18n.js", timeout=30) as response:
             if b"const I18N" not in response.read():
-                raise AssertionError("GET /i18n.js did not return the interface catalog")
+                raise AssertionError("GET /page/i18n.js did not return the interface catalog")
+        # The page's script is modules: one that is missing, or is not served
+        # as a script, leaves a window in which nothing answers.
+        with opener.open(base + "/page/main.js", timeout=30) as response:
+            modules = re.findall(r'from "\./([\w.]+)"', response.read().decode("utf-8"))
+        if not modules:
+            raise AssertionError("GET /page/main.js imports nothing")
+        for name in modules:
+            with opener.open(f"{base}/page/{name}", timeout=30) as response:
+                if not response.headers["Content-Type"].startswith("text/javascript"):
+                    raise AssertionError(f"GET /page/{name} is not served as a script")
         health = urllib.request.Request(
             base + "/health", headers={http.SESSION_HEADER: http.SESSION_SECRET}
         )

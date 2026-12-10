@@ -3,18 +3,17 @@
 
 import unittest
 
-from alumenans.i18n import screen_catalogs
-from alumenans.paths import PACKAGE_DIR
+from alumenans.i18n import screen_catalogs, screen_sources
 
 # Interface text lives in the screen's catalog; the markup and JS carry keys.
 RU = screen_catalogs()["ru"]
 
 
-HTML = PACKAGE_DIR.joinpath("resources", "app.html").read_text(
-    encoding="utf-8"
-)
+SOURCES = screen_sources()
+# The page as one text: its markup, its style sheet and its modules.
+HTML = "\n".join(text for name, text in SOURCES.items() if name != "i18n.js")
 # The page's wording lives in its catalog script; checks of wording look at both.
-UI = HTML + PACKAGE_DIR.joinpath("resources", "i18n.js").read_text(encoding="utf-8")
+UI = HTML + SOURCES["i18n.js"]
 
 
 class WorkflowContractTests(unittest.TestCase):
@@ -243,7 +242,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('appCall("interview_dismiss", revision, [issue.span], "proofreading")', HTML)
         self.assertIn("PROOF.issues = found.flags;", HTML)
         # The window no longer cuts text into words or asks over HTTP.
-        for removed in ("PROOF_WORD_PATTERN", "/proofread", "issue.start"):
+        for removed in ("PROOF_WORD_PATTERN", '"/proofread"', "issue.start"):
             self.assertNotIn(removed, HTML)
 
     def test_enter_and_backspace_split_and_join_turns(self):

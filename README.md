@@ -181,7 +181,7 @@ Some suites test things you might not expect to have tests:
 
 - **`test_ui_contract.py`** and the `test_anonymization_*`, `test_proof_*`
   and `test_speaker_*` suites assert exact JS snippets and labels in
-  `app.html`. Change a UI string or handler and the test must change
+  the page (`resources/page/`). Change a UI string or handler and the test must change
   with it.
 - **`test_packaging.py`** checks four things:
   - every third-party import is pinned in `pyproject.toml`;
@@ -262,7 +262,7 @@ in installed builds, add a check there.
 ```
 ┌──────────────────────── app process (python -m alumenans) ───────────────────────┐
 │                                                                                  │
-│  pywebview window ── shows ──▶ resources/app.html  (the entire UI)        │
+│  pywebview window ── shows ──▶ resources/page/     (the entire UI)        │
 │        │                              │                                          │
 │        │ window.pywebview.api         │ fetch() to 127.0.0.1                     │
 │        ▼                              ▼                                          │
@@ -288,9 +288,10 @@ download, setup window); `server.py` holds the HTTP `Handler`; `api.py` holds
 `AppApi`.
 
 `main()` starts a `ThreadingHTTPServer` on 127.0.0.1 and a pywebview window
-that shows `resources/app.html`. That one HTML file holds the whole
-UI: the transcription, proofreading and anonymization tabs. It reaches
-Python in two ways:
+that shows the page in `resources/page/`: `index.html` (the markup),
+`style.css` and the script, cut into modules that `main.js` loads. The
+page holds the whole UI: the transcription, proofreading and
+anonymization tabs. It reaches Python in two ways:
 
 - **HTTP endpoints on `Handler`**, for stateless text analysis and for
   serving audio with byte ranges.
@@ -377,7 +378,7 @@ src/alumenans/            the package
   self_test.py            --self-test checks
   transcription/          worker process, its manager, model-free core logic
   storage/                SQLite project/study stores, exchange, encrypted zip
-  resources/              app.html (UI), names dictionary, icons
+  resources/              page/ (the UI: markup, style sheet, script modules), icons
 tests/                    unittest suite
 tools/                    evaluate.py (metrics), startup_check.py (diagnostics)
 packaging/
@@ -403,8 +404,8 @@ packaging/
     `alumenans/locales/ru.py` and `en.py`;
   - the screen: `tr("key", {params})` / `trn("key", n)` in JS, and
     `data-i18n="key"` (or `data-i18n-title`, `-placeholder`, `-aria-label`)
-    in the markup, with the text in `const I18N` in `resources/i18n.js`,
-    which `app.html` loads before its own script.
+    in the markup, with the text in `const I18N` in `resources/page/i18n.js`,
+    which the page loads before its modules.
 
   Add each new key to every language; `tests/test_i18n.py` checks that the
   keys and placeholders match. What goes into the user's documents follows

@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 
-from alumenans.paths import RESOURCES, state_file
+from alumenans.paths import PAGE, state_file
 
 LANGUAGES = ("ru", "en")
 DEFAULT = "en"
@@ -141,14 +141,24 @@ def t(key: str, **params) -> str:
     return text
 
 
+def screen_sources() -> dict[str, str]:
+    """The files of the page as text, by name, for the checks that read them."""
+
+    return {
+        path.name: path.read_text(encoding="utf-8")
+        for path in sorted(PAGE.iterdir())
+        if path.suffix in (".html", ".css", ".js")
+    }
+
+
 def screen_catalogs(script: str | None = None) -> dict[str, dict[str, str]]:
-    """The screen's catalogs (`const I18N` in resources/i18n.js), by language.
+    """The screen's catalogs (`const I18N` in the page's i18n.js), by language.
 
     The page keeps its own text so it can switch without a round trip;
     this reads it back for checks (tests, self-test)."""
 
     if script is None:
-        script = (RESOURCES / "i18n.js").read_text(encoding="utf-8")
+        script = (PAGE / "i18n.js").read_text(encoding="utf-8")
     block = re.search(r"^const I18N = \{\n(.*?)\n\};$", script, re.S | re.M)
     if block is None:
         raise ValueError("i18n.js has no I18N catalog")

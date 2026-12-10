@@ -1,0 +1,132 @@
+/* The interview as the page holds it, and sending an edit. */
+
+import {$} from "./dom.js";
+import {appCall} from "./client.js";
+import {switchMode} from "./tabs.js";
+import {keepingScroll} from "./player.js";
+import {renderProof, scheduleCheck} from "./proofreading.js";
+import {ANON, openAnonymizer, renderAnon, searchPersonalData} from "./anonymization.js";
+
+export const PROOF = {
+  sourceName:"",
+  duration:0,
+  notes:"",
+  guide:"",
+  turns:[],
+  labels:new Map(),
+  issues:[],
+  stats:{issues:0},
+  checkTimer:null,
+  replacementDrafts:new Map(),
+  revision:0,
+  canUndo:false,
+  canRedo:false,
+  batch:null,
+  activeIssueId:"",
+  reviewTotal:0,
+  reviewedCount:0,
+  loading:false,
+  dirty:false,
+  error:""
+};
+
+/* Takes the interview, or a change to it, as the application reports it:
+   the turns that are new or different, the order of all turns, the turns
+   at which a topic begins, each with its title, what stands in front of
+   each speaker's turns, and what the anonymization tab shows. */
+export function takeTranscript(change){
+  const turns = new Map(PROOF.turns.map(turn => [turn.id, turn]));
+  for (const turn of change.changed){
+    turns.set(turn.id, {...turn, text:turn.words.map(word => word.text).join(" ")});
+  }
+  PROOF.turns = change.order.map(id => turns.get(id));
+  const topics = new Map(change.topics);
+  for (const turn of PROOF.turns){
+    turn.topic_start = topics.has(turn.id);
+    turn.topic_title = topics.get(turn.id) || "";
+  }
+  PROOF.revision = change.revision;
+  PROOF.canUndo = change.can_undo;
+  PROOF.canRedo = change.can_redo;
+  PROOF.labels = new Map(change.labels);
+  // Null when the text has changed since it was searched for personal data.
+  ANON.view = change.anonymization;
+  placeFlags();
+}
+
+/* A flag is on a run of words of one turn. This finds where each flag's
+   words are now, and drops the flags whose words are gone or no longer read
+   what the flag was about. */
+export function placeFlags(){
+  const places = new Map();
+  PROOF.turns.forEach((turn, turnIndex) => {
+    turn.words.forEach((word, wordIndex) => places.set(word.id, [turnIndex, wordIndex]));
+  });
+  PROOF.issues = PROOF.issues.filter(issue => {
+    const first = places.get(issue.span[0]);
+    const last = places.get(issue.span[1]);
+    if (!first || !last || first[0] !== last[0] || last[1] < first[1]) return false;
+    const turn = PROOF.turns[first[0]];
+    issue.turn_index = first[0];
+    issue.turn_id = turn.id;
+    issue.first = first[1];
+    issue.last = last[1];
+    issue.time = turn.words[first[1]].start;
+    return flagText(issue).includes(issue.text);
+  });
+}
+
+/* The words a flag is on, as text. */
+export function flagText(issue){
+  return PROOF.turns[issue.turn_index].words
+    .slice(issue.first, issue.last + 1).map(word => word.text).join(" ");
+}
+
+/* Every edit is made by the application, which holds the transcript: the
+   window says what the person did and takes back what changed. Edits go one
+   at a time and in order, each on the transcript the one before it left. */
+export let EDITS = Promise.resolve();
+
+export function sendEdit(call, {check = true} = {}){
+  const run = async () => {
+    try {
+      const reply = await call(PROOF.revision);
+      // A stale reply carries the whole transcript the application holds.
+      if (reply.ok || reply.stale){
+        takeTranscript(reply);
+        // A decision about personal data leaves the text as it was checked.
+        if (check || reply.stale) scheduleCheck();
+      }
+      return reply;
+    } catch (error){
+      return {ok:false, error:error.message || String(error)};
+    }
+  };
+  EDITS = EDITS.then(run);
+  return EDITS;
+}
+
+/* Undo and redo are the application's: it keeps the earlier interviews, and
+   one history serves both tabs. A step made in the other tab is not taken
+   back blindly: the application replies with the tab to show, and the next
+   press undoes it there. */
+export async function undoIn(tab, method){
+  const reply = await sendEdit(() => appCall(method, tab));
+  if (reply.switch === "anonymization") await openAnonymizer();
+  else if (reply.switch === "proofreading") switchMode("proofreading");
+  keepingScroll(renderProof);
+  renderAnon();
+  if (!$("anonymizerView").hidden && !ANON.view) void searchPersonalData();
+  return reply;
+}
+
+export function undoProof(){ return undoIn("proofreading", "interview_undo"); }
+export function redoProof(){ return undoIn("proofreading", "interview_redo"); }
+
+export function knownSpeakers(){
+  const seen = new Set(PROOF.turns.map(turn => Number(turn.speaker) || 1));
+  const highest = Math.max(2, ...seen);
+  // One spare number: the recording may contain a person whom the machine
+  // didn't make out as a separate voice.
+  return Array.from({length: highest + 1}, (_, index) => index + 1);
+}

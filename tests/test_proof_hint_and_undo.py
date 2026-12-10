@@ -16,7 +16,7 @@ a turn to another voice couldn't roll it back.
 import re
 import unittest
 
-from alumenans.i18n import screen_catalogs
+from alumenans.i18n import screen_catalogs, screen_sources
 from alumenans.paths import PACKAGE_DIR
 
 
@@ -30,7 +30,7 @@ def languages():
 
 FILES = PACKAGE_DIR
 
-SCREEN = (FILES / "resources" / "app.html").read_text(encoding="utf-8")
+SCREEN = "\n".join(text for name, text in screen_sources().items() if name != "i18n.js")
 
 HINT_TEXT = (
     "В этом окне можно вносить только мелкие правки — менять буквы в слове, "

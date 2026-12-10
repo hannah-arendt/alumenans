@@ -25,6 +25,8 @@ from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 RESOURCES = PACKAGE_DIR / "resources"
+# The window's page: its markup, its style sheet and its scripts.
+PAGE = RESOURCES / "page"
 INSTALL_ROOT = (
     Path(os.environ["ALUMENANS_HOME"]).expanduser().resolve()
     if os.environ.get("ALUMENANS_HOME", "").strip()
