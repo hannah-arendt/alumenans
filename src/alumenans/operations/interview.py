@@ -34,9 +34,9 @@ log = logging.getLogger(__name__)
 # -- opening -------------------------------------------------------------------
 
 
-def opened(study: Study, path: Path) -> OpenInterview | None:
+def opened(study: Study, path: Path, recording: Recording | None) -> OpenInterview | None:
     """The interview in the file at `path`, ready to be worked on; None if
-    the file holds no interview."""
+    the file holds no interview. The file is told where its recording is."""
 
     store = InterviewStore(path, study.secret)
     try:
@@ -47,6 +47,8 @@ def opened(study: Study, path: Path) -> OpenInterview | None:
         if interview is None:
             store.close()
             return None
+        if recording is not None:
+            store.remember_recording(recording.paths)
     except BaseException:
         store.close()
         raise
@@ -70,6 +72,7 @@ def created(study: Study, recording: Recording, result: dict, guide: str, notes:
                 language=study.language.code,
             ),
         )
+        store.remember_recording(recording.paths)
     except BaseException:
         store.close()
         raise

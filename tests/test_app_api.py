@@ -241,6 +241,29 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.texts(self.api.interview_view()), ["Как вас зовут?"])
         self.assertIsNone(self.session.recording())
 
+    def test_a_recording_outside_the_study_folder_is_found_again(self):
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        outside = Path(elsewhere.name, "снаружи.m4a")
+        outside.touch()
+        self.session.enter(Chosen(self.study, Recording.of([outside])))
+        self.transcriber.result = {**transcription((1, "Да.")), "source_name": outside.name}
+        self.api.transcribe(2)
+        settled(self.session)
+        self.session.enter(Unlocked(self.study))
+
+        # The interview knows where its recording was, and the list offers it with it.
+        entry = next(item for item in self.study.listing["recordings"] if item["name"] == outside.name)
+        self.assertEqual((entry["audio"], entry["paths"]), (True, [str(outside)]))
+        self.assertIn("recording", self.api.open_interview(entry["key"])["session"])
+        self.assertEqual(self.session.recording().first.name, outside.name)
+
+        # A recording that is gone from there is no recording: the work opens without it.
+        self.session.enter(Unlocked(self.study))
+        outside.unlink()
+        listed(self.study)
+        self.assertNotIn("recording", self.api.open_interview(entry["key"])["session"])
+
     def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
         self.transcribed((1, "Как вас зовут?"))
         key = self.key()

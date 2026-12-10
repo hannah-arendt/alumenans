@@ -182,6 +182,12 @@ def study_interviews(study: Study, found) -> tuple[list[dict], list[str]]:
         item["edited"] = summary["edited"]
         item["anonymized"] = summary["key_entries"]
         item["duration"] = summary["duration"]
+        # A recording outside the study's folder, where it was last: taken
+        # if all of it is still there, and the folder has none of its own.
+        if summary["recording_files"] and all(Path(file).is_file() for file in summary["recording_files"]):
+            item["paths"] = summary["recording_files"]
+            item["parts"] = len(item["paths"])
+            item["audio"] = True
 
     for group in group_parts(found):
         item = slot(parse_interview_name(group[0]).key)

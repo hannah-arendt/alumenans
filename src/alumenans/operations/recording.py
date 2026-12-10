@@ -59,7 +59,11 @@ def choose_recording(state: Unlocked | Chosen | Open, *, shell):
     # meaning the whole conversation.
     paths = _siblings(chosen)
     project = interview_path_for(paths[0], state.study.folder)
-    return _enter(state.study, paths, project if project.is_file() else None)
+    moved = _enter(state.study, paths, project if project.is_file() else None)
+    if isinstance(moved.state, Open):
+        # The interview has its recording now: the list says so.
+        listed(state.study)
+    return moved
 
 
 def _enter(study: Study, paths, project: Path | None) -> Moved:
@@ -69,7 +73,7 @@ def _enter(study: Study, paths, project: Path | None) -> Moved:
     # one conversation, and transcribing it in halves means getting two
     # different "Speaker 1"s and turn numbering starting over.
     recording = Recording.of([validate_media_path(path) for path in paths]) if paths else None
-    interview = opened(study, project) if project is not None else None
+    interview = opened(study, project, recording) if project is not None else None
     if interview is not None:
         return Moved(Open(study, interview, recording), {"cancelled": False})
     if recording is None:
