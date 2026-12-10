@@ -15,8 +15,11 @@ them if they are missing, as the program would. It is for after a change
 to how the page and the application talk, where the suite sees neither
 side's mistakes in the other.
 
-Not walked: choosing a recording, transcription, the save dialogs, the
-export. They need a recording or a system dialog.
+Recordings are transcribed by a stand-in for the worker, which answers at
+once: the walk is of the page and the application, not of the models.
+
+Not walked: the dialogs of the system (choosing a file, saving the text
+and the key) and the export.
 """
 
 from __future__ import annotations
@@ -66,6 +69,7 @@ const password = async text => {
   $("studyLanguage").value = "ru";
   $("studyPassOk").click();
 };
+const state = () => session.SESSION.view.state;
 const thrown = async call => {
   try { await call(); return "nothing"; } catch (error){ return error.kind || error.constructor.name; }
 };
@@ -73,28 +77,34 @@ const thrown = async call => {
 
 # Each stage is the body of an async function in the page; FOLDER and
 # PASSWORD are put in as text. Between the two, Python makes an interview
-# file in the study: no recording has to be transcribed for it.
+# file in the study, of a recording that is not there.
 NEW_STUDY = r"""
 const opening = session.openStudyFolder(FOLDER);
 await password(PASSWORD);
 await opening;
-note("a new study is created and unlocked", [session.STUDY.unlocked, $("transcribeError").textContent]);
+await until("the study", () => state() === "unlocked");
+note("a new study is created and unlocked", [state(), $("transcribeError").textContent]);
 """
 
 THE_REST = r"""
 const opening = session.openStudyFolder(FOLDER);
+await until("the folder", () => state() === "locked");
+note("choosing the folder again locks the study", $("studyList").hidden);
 await password("not the password");
 await until("the complaint", () => $("studyPassword").open && !$("studyPassError").hidden);
 note("a wrong password is asked for again", $("studyPassError").textContent !== "");
 await password(PASSWORD);
 await opening;
-note("the study lists its interview, which has no recording",
-     session.STUDY.recordings.map(item => [item.name, item.audio, item.turns]));
+await until("the study", () => state() === "unlocked");
+note("the study lists its interviews: one has no recording, two have no work",
+     session.SESSION.view.study.recordings.map(item => [item.name, item.audio, item.turns]));
+const inList = name => $("studyList").querySelector(
+  `[data-recording="${session.SESSION.view.study.recordings.findIndex(item => item.name.startsWith(name))}"]`);
 
-$("studyList").querySelector("[data-recording]").click();
-await until("proofreading", () => transcript.PROOF.turns.length > 0 && !$("proofreadingView").hidden);
+inList("Interview_01").click();
+await until("proofreading", () => state() === "open" && transcript.PROOF.turns.length > 0 && !$("proofreadingView").hidden);
 await until("the check", () => !transcript.PROOF.loading);
-note("the interview opens in proofreading", [transcript.PROOF.turns.map(turn => turn.text), transcript.PROOF.error]);
+note("an interview with work opens at once, in proofreading", [transcript.PROOF.turns.map(turn => turn.text), transcript.PROOF.error]);
 note("its turns are drawn", $("proofTurns").querySelectorAll("article").length);
 
 const turn = transcript.PROOF.turns[1];
@@ -110,7 +120,7 @@ const stale = await transcript.sendEdit(() => app.interview_merge(0, turn.id));
 note("and through sendEdit it is a reply, with the page up to date", [stale.kind, transcript.PROOF.revision]);
 const joined = await transcript.sendEdit(revision => app.interview_merge(revision, turn.id));
 note("an edit that does not fit is refused with a message", [joined.ok, joined.error !== ""]);
-note("an operation the state does not allow is refused", await thrown(() => app.start_transcription(2)));
+note("an operation the state does not allow is refused", await thrown(() => app.transcribe(2)));
 note("a call that does not fit the operation fails", await thrown(() => app.interview_merge("x")));
 note("an operation that does not exist is an error", await thrown(() => app.no_such_operation()));
 
@@ -122,15 +132,57 @@ await until("the search for personal data",
 note("the anonymization tab shows the search", [anonymization.ANON.error, Array.isArray(anonymization.ANON.view.suggestions)]);
 note("(what the search suggested)", anonymization.ANON.view.suggestions.map(item => [item.category, item.pseudonym]));
 
+// A recording without work: chosen, transcribed, and then it is an interview.
+inList("Interview_02").click();
+await until("the recording", () => state() === "chosen");
+note("a recording without work is chosen, and the first tab is back",
+     [$("mediaName").textContent, $("transcriberView").hidden, $("tabProofreading").disabled, transcript.PROOF.turns.length]);
+$("interviewNotes").value = "Notes of the second.";
+$("btnTranscribe").click();
+await until("the interview", () => state() === "open" && transcript.PROOF.turns.length > 0, 30000);
+note("its transcription ends in an open interview, in proofreading",
+     [transcript.PROOF.turns.map(item => item.text), transcript.PROOF.notes, $("proofreadingView").hidden]);
+note("and the list knows its work", session.SESSION.view.study.recordings.map(item => [item.name, item.turns]));
+
+// Transcribed again: the page asks first, and the work is replaced.
+await transcript.sendEdit(revision => app.interview_retext(revision, transcript.PROOF.turns[0].id, "Changed."));
+$("tabTranscriber").click();
+note("the button offers to transcribe again", $("btnTranscribe").textContent);
+let asked = "";
+window.confirm = message => { asked = message; return false; };
+$("btnTranscribe").click();
+await wait(500);
+note("it asks first, and a no leaves the work", [asked !== "", state(), transcript.PROOF.turns[0].text]);
+window.confirm = () => true;
+$("btnTranscribe").click();
+await until("the new interview", () => state() === "open" && transcript.PROOF.revision === 0 && transcript.PROOF.turns.length > 0, 30000);
+note("a yes replaces the work", transcript.PROOF.turns.map(item => item.text));
+
+// A transcription that is stopped.
+$("tabTranscriber").click();
+inList("Slow_03").click();
+await until("the recording", () => state() === "chosen");
+$("btnTranscribe").click();
+await until("the transcription", () => state() === "transcribing" && !$("transcriptionProgress").hidden);
+note("while it runs, nothing else is chosen",
+     [$("btnStudyFolder").disabled, $("btnChooseMedia").disabled, inList("Interview_01").disabled,
+      await thrown(() => app.open_interview("x"))]);
+$("btnCancelTranscription").click();
+await until("the stop", () => state() === "chosen", 30000);
+note("stopped, the recording is chosen as before", [$("transcriptionProgress").hidden, $("transcribeError").textContent]);
+
 await session.openStudyFolder(FOLDER + "-absent");
-note("a folder that is not there is said so", $("transcribeError").textContent !== "");
+note("a folder that is not there is said so", [$("transcribeError").textContent !== "", state()]);
 """
 
 EXPECTED = {
-    "a new study is created and unlocked": [True, ""],
+    "a new study is created and unlocked": ["unlocked", ""],
+    "choosing the folder again locks the study": True,
     "a wrong password is asked for again": True,
-    "the study lists its interview, which has no recording": [["Interview_01.m4a", False, 2]],
-    "the interview opens in proofreading": [["What is your name ?", "My name is Anna."], ""],
+    "the study lists its interviews: one has no recording, two have no work": [
+        ["Interview_01.m4a", False, 2], ["Interview_02.m4a", True, 0], ["Slow_03.m4a", True, 0],
+    ],
+    "an interview with work opens at once, in proofreading": [["What is your name ?", "My name is Anna."], ""],
     "its turns are drawn": 2,
     "an edit comes back as the new text": [True, "My name is Anna Petrovna.", 1],
     "undo takes it back": "My name is Anna.",
@@ -143,8 +195,51 @@ EXPECTED = {
     "an operation that does not exist is an error": "Error",
     "the study remembers a word": ["gizmo"],
     "the anonymization tab shows the search": ["", True],
-    "a folder that is not there is said so": True,
+    "a recording without work is chosen, and the first tab is back": ["Interview_02.m4a", False, True, 0],
+    "its transcription ends in an open interview, in proofreading": [
+        ["Good morning.", "Good morning to you."], "Notes of the second.", False,
+    ],
+    "and the list knows its work": [["Interview_01.m4a", 2], ["Interview_02.m4a", 2], ["Slow_03.m4a", 0]],
+    "the button offers to transcribe again": "Transcribe again",
+    "it asks first, and a no leaves the work": [True, "open", "Changed."],
+    "a yes replaces the work": ["Good morning.", "Good morning to you."],
+    "while it runs, nothing else is chosen": [True, True, True, "refused"],
+    "stopped, the recording is chosen as before": [True, ""],
+    "a folder that is not there is said so": [True, "chosen"],
 }
+
+# Stands in for the transcription worker, speaking its protocol: two turns
+# at once, or, for a recording named "Slow", nothing until it is stopped.
+WORKER = r"""
+import argparse, json, sys, time
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--language", required=True)
+parser.add_argument("command")
+parser.add_argument("source", type=Path, nargs="+")
+parser.add_argument("--speakers", type=int, required=True)
+parser.add_argument("--cancel-file", type=Path, required=True)
+args = parser.parse_args()
+source = args.source[0]
+print(json.dumps({"type": "progress", "stage": "speech", "message": "Listening", "fraction": 0.5}), flush=True)
+if source.stem.startswith("Slow"):
+    while not args.cancel_file.is_file():
+        time.sleep(0.05)
+    print(json.dumps({"type": "error", "message": "Stopped."}), flush=True)
+    sys.exit(2)
+
+
+def turn(speaker, start, text):
+    words = [{"text": word, "start": start + index, "end": start + index + 0.5} for index, word in enumerate(text.split())]
+    return {"speaker": speaker, "start": start, "end": start + len(words), "text": text, "words": words}
+
+
+turns = [turn(1, 0.0, "Good morning."), turn(2, 10.0, "Good morning to you.")]
+result = {"schema": 1, "source_name": source.name, "duration": 20.0, "requested_speakers": args.speakers,
+          "turns": turns, "text": " ".join(item["text"] for item in turns)}
+print(json.dumps({"type": "result", "transcript": result}), flush=True)
+"""
 
 
 def shown(value) -> str:
@@ -177,7 +272,7 @@ def walk(window, api, folder: Path, failures: list[str]) -> None:
 
         script = (
             "(async () => {" + PRELUDE + "try {" + body + "} catch (error){"
-            ' note("THE STAGE STOPPED", String(error && (error.stack || error))); }'
+            ' note("THE STAGE STOPPED", String(error) + " " + String(error && error.stack)); }'
             " return JSON.stringify(seen); })()"
         )
         script = script.replace("FOLDER", json.dumps(str(folder))).replace("PASSWORD", json.dumps(PASSWORD))
@@ -234,7 +329,12 @@ def main() -> int:
     folder.mkdir()
     # Opening a study remembers its folder; never in the real install folder.
     study_operations.LAST_FOLDER = home / ".last-folder"
-    transcriber = TranscriptionManager()
+    # Two recordings to transcribe. Nothing listens to them: the worker is a stand-in.
+    for name in ("Interview_02.m4a", "Slow_03.m4a"):
+        (folder / name).write_bytes(b"not a recording")
+    worker = home / "worker.py"
+    worker.write_text(WORKER, encoding="utf-8")
+    transcriber = TranscriptionManager(worker)
     api = AppApi(transcriber)
     server = Server(free_port(), api._session)
     threading.Thread(target=server.serve_forever, daemon=True).start()

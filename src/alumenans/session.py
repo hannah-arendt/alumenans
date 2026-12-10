@@ -49,6 +49,10 @@ class Study:
         self.language = language
         self.id = store.ensure_study()
         self.loading = Loading()
+        # What the window shows of the study: its interviews and what they
+        # share. Made when the study is unlocked and again when the list of
+        # its interviews has changed (`operations.study.listed`).
+        self.listing: dict = {}
         self._store = store
         # The window calls from a new thread each time, and the file is one
         # connection. Re-entrant: an ordinary lock would deadlock on a nested use.
@@ -97,27 +101,25 @@ class Recording:
     # Goes into the address the player asks for, so that it does not keep
     # the sound of the recording chosen before.
     token: str
+    # The files, each with its start in the time of the whole interview.
+    parts: tuple[dict, ...]
 
     @classmethod
     def of(cls, paths) -> Recording:
-        return cls(tuple(Path(path) for path in paths), f"{time.time_ns():x}")
-
-    @property
-    def first(self) -> Path:
-        return self.paths[0]
-
-    def parts(self) -> list[dict]:
-        """The files with their start in the time of the whole interview."""
-
+        paths = tuple(Path(path) for path in paths)
         parts = []
         start = 0.0
-        for index, path in enumerate(self.paths):
+        for index, path in enumerate(paths):
             length = probe_media_duration(path) or 0.0
             parts.append(
                 {"index": index, "name": path.name, "start": round(start, 3), "duration": round(length, 3)}
             )
             start += length
-        return parts
+        return cls(paths, f"{time.time_ns():x}", tuple(parts))
+
+    @property
+    def first(self) -> Path:
+        return self.paths[0]
 
 
 class Download:
@@ -143,6 +145,8 @@ class Locked:
     """A folder is chosen. Nothing in it is read until its password is given."""
 
     folder: Path
+    # Why the study is locked again, if the models of its language did not come.
+    problem: str = ""
 
 
 @dataclass(frozen=True)
@@ -167,6 +171,19 @@ class Chosen:
 
     study: Study
     recording: Recording
+    # Why its transcription did not end in an interview, if it did not.
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class Transcribing:
+    """The recording is being transcribed. The guide and the notes the
+    person wrote go into the interview that is made when it is over."""
+
+    study: Study
+    recording: Recording
+    guide: str
+    notes: str
 
 
 @dataclass(frozen=True)
@@ -178,9 +195,11 @@ class Open:
     recording: Recording | None
 
 
-State = NoStudy | Locked | Preparing | Unlocked | Chosen | Open
-ANY = (NoStudy, Locked, Preparing, Unlocked, Chosen, Open)
-WITH_STUDY = (Unlocked, Chosen, Open)
+State = NoStudy | Locked | Preparing | Unlocked | Chosen | Transcribing | Open
+ANY = (NoStudy, Locked, Preparing, Unlocked, Chosen, Transcribing, Open)
+WITH_STUDY = (Unlocked, Chosen, Transcribing, Open)
+# Where another folder, recording or interview may be chosen.
+AT_REST = (Unlocked, Chosen, Open)
 
 
 def _held(state: State) -> list:
@@ -195,6 +214,8 @@ def _why_not(state: State, needs: tuple[type, ...]) -> str:
 
     if isinstance(state, NoStudy):
         return t("api.choose_study_first")
+    if isinstance(state, Transcribing):
+        return t("api.stop_transcription_first")
     if isinstance(state, (Locked, Preparing)) and Locked not in needs:
         return t("api.study_locked")
     if isinstance(state, Unlocked) and Chosen in needs:
@@ -218,13 +239,15 @@ SAID_TO_THE_PERSON = (Refused, StudyError, ExchangeError, TranscriptionError, ci
 @dataclass(frozen=True)
 class Moved:
     """What a transition returns: the state the session is in now, and the
-    reply. With `then`, the move is in two steps: the session is in `state`
-    while `then` runs, and `then` returns where it ends up. `then` must not
-    raise: the session would stay in between."""
+    reply. `then`, if given, runs once the session is in `state` and before
+    anything else can move it: the place to start what will move it on
+    later, from a thread (`Session.move`). It may return another `Moved`,
+    if that could not be started. It must not raise: the session would
+    stay in a state nothing leads out of."""
 
     state: State
     reply: dict | None = None
-    then: Callable[[], Moved] | None = None
+    then: Callable[[], Moved | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -236,8 +259,9 @@ class Operation:
     # What the window gives: each argument's name, its type, and what it is
     # when left out (`inspect.Parameter.empty` if it may not be).
     arguments: tuple[tuple[str, object, object], ...]
-    # Whether it asks for the shell: the window and what else is not the session.
-    shell: bool
+    # What it asks for besides: "shell" (the window and what else is not
+    # the session) and "session" (to move it later, from a thread).
+    wants: tuple[str, ...]
 
     def converted(self, given: tuple) -> list:
         """What the window sent, as the types the operation declares. An
@@ -306,7 +330,7 @@ def _register(needs: tuple[type, ...], moves: bool) -> Callable:
                 for item in parameters
                 if item.kind is item.POSITIONAL_OR_KEYWORD
             ),
-            any(item.name == "shell" for item in parameters),
+            tuple(item.name for item in parameters if item.kind is item.KEYWORD_ONLY),
         )
         return function
 
@@ -318,7 +342,8 @@ def operation(*needs: type) -> Callable:
     states (in any, if none is named). Its first argument is the state; the
     rest come from the window, and are converted to the types they are
     annotated with (`_as`). A keyword-only argument `shell` is given the
-    window's shell. It returns the reply, a dict, or raises."""
+    window's shell, and one named `session` the session. It returns the
+    reply, a dict, or raises."""
 
     return _register(needs, moves=False)
 
@@ -350,9 +375,14 @@ def failed(error: BaseException) -> dict:
 
 
 class Session:
-    def __init__(self, shell=None) -> None:
+    def __init__(self, shell=None, view: Callable[[Session], dict] | None = None) -> None:
         self._state: State = NoStudy()
         self._shell = shell
+        # What the window is told of the session (`operations.view`).
+        self._view = view
+        # Counts the states the session has been in: the window says the
+        # number it last heard, and is told the session again if it moved.
+        self.version = 0
         # Held by a transition from the state it reads to the state it leaves.
         self._lock = threading.RLock()
 
@@ -371,6 +401,7 @@ class Session:
 
         with self._lock:
             before, self._state = self._state, state
+            self.version += 1
             kept = _held(state)
             for thing in _held(before):
                 if not any(thing is other for other in kept):
@@ -378,6 +409,18 @@ class Session:
 
     def close(self) -> None:
         self.enter(NoStudy())
+
+    def view(self) -> dict:
+        return self._view(self) if self._view else {}
+
+    def move(self, before: State, make: Callable[[], State]) -> None:
+        """Moves the session on from a thread: to the state `make` returns,
+        unless the session has left `before` meanwhile (the person chose
+        another folder, say), in which case nothing happens."""
+
+        with self._lock:
+            if self._state is before:
+                self.enter(make())
 
     def call(self, name: str, *arguments) -> dict:
         """Runs an operation for the window and returns its reply."""
@@ -392,13 +435,12 @@ class Session:
         state = self._state
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
+        given = {"shell": self._shell, "session": self}
         try:
-            result = found.run(
-                state, *found.converted(arguments), **({"shell": self._shell} if found.shell else {})
-            )
+            result = found.run(state, *found.converted(arguments), **{name: given[name] for name in found.wants})
             while isinstance(result, Moved):
                 self.enter(result.state)
-                result = result.then() if result.then else (result.reply or {})
+                result = (result.then() if result.then else None) or result.reply or {}
         except StaleRevision:
             # The window was showing an older transcript than the one held
             # here: the reply carries the whole current one.
@@ -413,6 +455,9 @@ class Session:
             return refused(str(error))
         except Exception as error:
             return failed(error)
+        if self._state is not state and self._view:
+            # The window is told where the session is now with the reply.
+            result = {**result, "session": self.view()}
         if result.get("ok", True):
             return {"ok": True, **result}
         # What the transcription manager and the like answer with.

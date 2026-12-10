@@ -1,17 +1,24 @@
-"""Operations on a recording: choosing one, and its transcription."""
+"""Operations on a recording and on what becomes of it: opening an
+interview of the study, choosing a recording, and its transcription."""
 
+import logging
 from pathlib import Path
 
 from alumenans.i18n import t
 from alumenans.interview_name import group_parts, parse_interview_name
+from alumenans.operations.interview import created, opened
+from alumenans.operations.study import MEDIA_SUFFIXES, listed
 from alumenans.session import (
-    WITH_STUDY,
+    AT_REST,
     Chosen,
     Moved,
     Open,
     Recording,
     Refused,
+    Session,
     State,
+    Study,
+    Transcribing,
     Unlocked,
     operation,
     transition,
@@ -19,99 +26,123 @@ from alumenans.session import (
 from alumenans.storage.interview_store import interview_path_for
 from alumenans.transcription.core import validate_media_path, validate_speaker_count
 
-MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
+log = logging.getLogger(__name__)
 
 
-@transition(*WITH_STUDY)
-def choose_media(state: Unlocked | Chosen | Open, path: str = "", parts: list[str] | None = None, *, shell):
-    """Chooses a recording. With a path, directly; without one, via a dialog.
+@transition(*AT_REST)
+def open_interview(state: Unlocked | Chosen | Open, id: str):
+    """Opens one of the study's interviews, by its key in the list: the
+    work on it if there is any, with the recording if it is there, and
+    otherwise the recording, to be transcribed."""
 
-    The path comes from the series list: hunting for the file in a dialog
-    when it is already shown on screen is needless work."""
+    entry = next((item for item in state.study.listing.get("recordings", ()) if item["key"] == id), None)
+    if entry is None:
+        raise Refused(t("api.work_file_not_found"))
+    return _enter(state.study, entry["paths"], Path(entry["project"]) if entry["project"] else None)
 
-    if shell.transcribing():
-        raise Refused(t("api.stop_current_transcription_first"))
-    if path:
-        chosen = validate_media_path(path)
-        files = [validate_media_path(item) for item in (parts or [])] or _siblings(chosen)
-    else:
-        selected = shell.ask(
-            "open",
-            directory=str(state.study.folder),
-            allow_multiple=False,
-            file_types=(t("api.filetype_media"), t("api.filetype_all")),
-        )
-        if selected is None:
-            return {"cancelled": True}
-        chosen = validate_media_path(selected)
-        files = _siblings(chosen)
-    shell.transcriber.reset()
+
+@transition(*AT_REST)
+def choose_recording(state: Unlocked | Chosen | Open, *, shell):
+    """Asks for a recording in a dialog, for one that is not in the study's
+    folder, and opens it as `open_interview` would."""
+
+    selected = shell.ask(
+        "open",
+        directory=str(state.study.folder),
+        allow_multiple=False,
+        file_types=(t("api.filetype_media"), t("api.filetype_all")),
+    )
+    if selected is None:
+        return {"cancelled": True}
+    chosen = validate_media_path(selected)
+    # The person picks a file, not a recording: they click the first part
+    # meaning the whole conversation.
+    paths = _siblings(chosen)
+    project = interview_path_for(paths[0], state.study.folder)
+    return _enter(state.study, paths, project if project.is_file() else None)
+
+
+def _enter(study: Study, paths, project: Path | None) -> Moved:
+    """To the work in the file `project`, or, without one, to the recording."""
+
     # The parts of an interrupted interview are all taken at once: it is
     # one conversation, and transcribing it in halves means getting two
     # different "Speaker 1"s and turn numbering starting over.
-    paths = [Path(item) for item in files]
-    if chosen not in paths:
-        paths.insert(0, chosen)
-    recording = Recording.of(paths)
-    file_parts = recording.parts()
-    parsed = parse_interview_name(paths[0])
-    return Moved(
-        Chosen(state.study, recording),
-        {
-            "cancelled": False,
-            "name": paths[0].name,
-            "label": parsed.label,
-            "interviewer": parsed.interviewer,
-            "respondent": parsed.respondent,
-            "path": str(paths[0]),
-            "size": sum(item.stat().st_size for item in paths),
-            "extension": paths[0].suffix.lower()[1:].upper(),
-            "duration": sum(item["duration"] for item in file_parts),
-            "audio_token": recording.token,
-            "parts": file_parts,
-            "project": str(interview_path_for(paths[0], state.study.folder)),
-        },
-    )
+    recording = Recording.of([validate_media_path(path) for path in paths]) if paths else None
+    interview = opened(study, project) if project is not None else None
+    if interview is not None:
+        return Moved(Open(study, interview, recording), {"cancelled": False})
+    if recording is None:
+        raise Refused(t("api.work_file_not_found"))
+    return Moved(Chosen(study, recording), {"cancelled": False})
 
 
-def _siblings(path):
-    """Other parts of the same interview lying alongside.
+def _siblings(path: Path) -> list[Path]:
+    """The file with the other parts of the same interview lying alongside,
+    in order: that is exactly why the file name contains a number."""
 
-    The person picks a file, not a recording: they click the first part
-    meaning the whole conversation. The program finds the second part
-    itself, which is exactly why the file name contains a number."""
-
-    neighbours = [item for item in sorted(Path(path).parent.glob("*")) if item.suffix.lower() in MEDIA_SUFFIXES]
+    neighbours = [item for item in sorted(path.parent.glob("*")) if item.suffix.lower() in MEDIA_SUFFIXES]
     key = parse_interview_name(path).key
     for group in group_parts(neighbours):
         if parse_interview_name(group[0]).key == key:
-            return group
-    return [Path(path)]
+            return [Path(item) for item in group]
+    return [path]
 
 
-@operation(Chosen, Open)
-def start_transcription(state: Chosen | Open, speaker_count: int = 2, *, shell):
+@transition(Chosen)
+def transcribe(state: Chosen, speakers: int = 2, guide: str = "", notes: str = "", *, shell, session):
+    """Starts the transcription of the chosen recording. When it is over,
+    the interview is made from it, with this guide and these notes, and is
+    the open one."""
+
+    return _transcribe(state, speakers, guide, notes, shell, session)
+
+
+@transition(Open)
+def transcribe_again(state: Open, speakers: int = 2, guide: str = "", notes: str = "", *, shell, session):
+    """Transcribes the recording of the open interview anew, say with
+    another number of speakers. The work on the interview is thrown away
+    when the transcription is over; the window says so first."""
+
     if state.recording is None:
         raise Refused(t("api.choose_media_first"))
-    speakers = validate_speaker_count(speaker_count)
-    return shell.transcriber.start(list(state.recording.paths), state.study.language.code, speakers)
+    return _transcribe(state, speakers, guide, notes, shell, session)
 
 
-@operation()
-def get_transcription_status(state: State, *, shell):
-    return shell.transcriber.status()
+def _transcribe(state: Chosen | Open, speakers: int, guide: str, notes: str, shell, session: Session) -> Moved:
+    study, recording = state.study, state.recording
+    speakers = validate_speaker_count(speakers)
+    transcribing = Transcribing(study, recording, guide, notes)
+
+    def finished(status: str, result: dict | None, error: str | None) -> None:
+        """On the manager's thread, when the worker is through."""
+
+        def after() -> State:
+            if status != "done":
+                problem = (error or t("transcription.not_finished")) if status == "error" else ""
+                return Chosen(study, recording, problem)
+            try:
+                interview = created(study, recording, result, guide, notes)
+                listed(study)
+            except Exception as failure:
+                log.exception("the interview was not made from its transcription")
+                return Chosen(study, recording, str(failure)[:400] or type(failure).__name__)
+            return Open(study, interview, recording)
+
+        session.move(transcribing, after)
+        # The transcript is in the interview file now, and nowhere else.
+        shell.transcriber.reset()
+
+    def start() -> Moved | None:
+        reply = shell.transcriber.start(list(recording.paths), study.language.code, speakers, finished)
+        return None if reply.get("ok") else Moved(Chosen(study, recording), reply)
+
+    return Moved(transcribing, then=start)
 
 
-@operation()
-def cancel_transcription(state: State, *, shell):
+@operation(Transcribing)
+def cancel_transcription(state: Transcribing, *, shell):
+    """Asks the transcription to stop. The session leaves `Transcribing`
+    when it has."""
+
     return shell.transcriber.cancel()
-
-
-@transition()
-def reset_transcription(state: State, *, shell):
-    """Starts over: no recording is chosen and no interview is open."""
-
-    result = shell.transcriber.reset()
-    if result.get("ok") and isinstance(state, (Chosen, Open)):
-        return Moved(Unlocked(state.study), result)
-    return result

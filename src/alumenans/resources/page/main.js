@@ -5,18 +5,15 @@ import {app, reportError} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {
   LAST_STUDY,
-  STUDY,
-  TRANSCRIBER,
-  chooseMedia,
+  SESSION,
+  cancelTranscription,
+  chooseRecording,
+  hear,
   loadLastStudy,
+  openInterview,
   openStudyFolder,
-  pollTranscription,
-  renderTranscriber,
-  resetTranscription,
-  resumeSavedProject,
-  startTranscription,
-  stopTranscriptionTimers,
-  useRecording
+  renderSession,
+  startTranscription
 } from "./session.js";
 import {EDITS, PROOF, redoProof, sendEdit, undoProof} from "./transcript.js";
 import {TYPING, caretOffset, joinTurns, saveTurn, splitTurnAtCaret} from "./turn.js";
@@ -40,7 +37,6 @@ import {
   keepProofIssue,
   listenToProofIssue,
   moveProofIssue,
-  prepareProofreading,
   rememberProofWord,
   renderProof,
   replaceProofIssue,
@@ -78,27 +74,11 @@ window.addEventListener("error", event => reportError("page", event.error || eve
 window.addEventListener("unhandledrejection", event => reportError("page", event.reason));
 
 $("tabTranscriber").onclick = () => switchMode("transcriber");
-$("tabProofreading").onclick = () => {
-  if (PROOF.turns.length) switchMode("proofreading");
-  else prepareProofreading();
-};
+$("tabProofreading").onclick = () => switchMode("proofreading");
 $("tabAnonymizer").onclick = openAnonymizer;
-$("btnChooseMedia").onclick = chooseMedia;
+$("btnChooseMedia").onclick = chooseRecording;
 $("btnTranscribe").onclick = startTranscription;
-$("btnCancelTranscription").onclick = async () => {
-  try {
-    await app.cancel_transcription();
-    TRANSCRIBER.status.status = "cancelling";
-    TRANSCRIBER.status.message = tr("transcribe.stopping");
-    renderTranscriber();
-    stopTranscriptionTimers();
-    pollTranscription();
-  } catch (error) {
-    $("transcribeError").textContent = error.message || String(error);
-  }
-};
-$("btnNewTranscription").onclick = resetTranscription;
-$("btnToProofreading").onclick = $("tabProofreading").onclick;
+$("btnCancelTranscription").onclick = cancelTranscription;
 
 $("btnRecheckProof").onclick = async () => {
   await EDITS;   // what was being typed is saved first
@@ -108,7 +88,6 @@ $("btnRecheckProof").onclick = async () => {
 };
 $("btnPreviousProofIssue").onclick = () => moveProofIssue(-1);
 $("btnNextProofIssue").onclick = () => moveProofIssue(1);
-$("btnResumeProject").onclick = resumeSavedProject;
 $("btnStudyFolder").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);
 /* Cancel is a plain button, not the form's submit: that leaves OK as the
@@ -117,7 +96,7 @@ $("passCancel").onclick = () => $("keyPassword").close("cancel");
 $("studyPassCancel").onclick = () => $("studyPassword").close("cancel");
 $("studyList").addEventListener("click", event => {
   const item = event.target.closest("[data-recording]");
-  if (item) void useRecording(Number(item.dataset.recording));
+  if (item) openInterview(Number(item.dataset.recording));
 });
 $("researcherName").addEventListener("change", event => {
   void app.settings(event.target.value).catch(() => {});
@@ -125,8 +104,8 @@ $("researcherName").addEventListener("change", event => {
 /* The guide and programme belong to the study, so they are saved into it. */
 for (const field of ["interviewGuide"]){
   $(field).addEventListener("change", () => {
-    if (!STUDY.folder) return;
-    void app.study_save_documents(STUDY.title, $("interviewGuide").value, "").catch(() => {});
+    const study = SESSION.view.study;
+    if (study) void app.study_save_documents(study.title, $("interviewGuide").value, "").catch(() => {});
   });
 }
 $("btnProofToAnonymizer").onclick = openAnonymizer;
@@ -421,7 +400,7 @@ applyStaticText();
 renderLanguageSwitch();
 
 async function bridgeReady(){
-  TRANSCRIBER.bridgeReady = true;
+  SESSION.bridge = true;
   try {
     const language = await app.get_ui_language();
     if (language.language !== UI_LANG){
@@ -432,8 +411,10 @@ async function bridgeReady(){
     const settings = await app.settings();
     $("researcherName").value = settings.researcher || "";
   } catch (_error) {}
-  renderTranscriber();
-  pollTranscription();
+  /* Where the person is, is the application's to say: also to a page that
+     was loaded again while a study was open. */
+  await hear();
+  renderSession();
   void loadLastStudy();
   try {
     await app.mark_interface_ready();
@@ -559,4 +540,4 @@ $("speakerCount").value = "2";
 
 renderAnon();
 renderSetup();
-renderTranscriber();
+renderSession();

@@ -6,6 +6,7 @@ import os
 import queue
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,8 +20,8 @@ from alumenans.launch import (
 from alumenans.dependencies import required_modules
 from alumenans.paths import PACKAGE_DIR
 from alumenans import i18n, languages
-from alumenans.operations.study import study_payload
-from alumenans.session import Chosen, Locked, Recording, Study, Unlocked
+from alumenans.operations.study import listed, study_payload
+from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study, Transcribing, Unlocked
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import study_path_for
 
@@ -41,7 +42,7 @@ def transcription(*turns):
             }
         )
     return {
-        "source_name": "interview.m4a",
+        "source_name": "интервью.m4a",
         "duration": 10.0 * len(turns),
         "turns": result_turns,
     }
@@ -59,9 +60,13 @@ def tearDownModule():
 
 
 class FakeTranscriber:
+    """Ends a transcription the moment it is started, as the manager would
+    on its own thread: with `result`, or as `outcome` says."""
+
     def __init__(self):
         self.started = None
         self.result = None
+        self.outcome = "done"
 
     def status(self):
         return {"status": "idle", "result": self.result}
@@ -69,9 +74,22 @@ class FakeTranscriber:
     def reset(self):
         return {"ok": True}
 
-    def start(self, path, language, speaker_count):
-        self.started = (path, speaker_count)
+    def start(self, paths, language, speaker_count, finished):
+        self.started = (paths, speaker_count)
+        error = "The worker stopped." if self.outcome == "error" else None
+        threading.Thread(target=finished, args=(self.outcome, self.result, error), daemon=True).start()
         return {"ok": True}
+
+
+def settled(session, *waiting):
+    """The state the session is in once it has left the states that end by themselves."""
+
+    deadline = time.monotonic() + 10
+    while isinstance(session.state, waiting or (Preparing, Transcribing)):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"the session stayed in {session.state}")
+        time.sleep(0.005)
+    return session.state
 
 
 class AppApiTests(unittest.TestCase):
@@ -86,6 +104,7 @@ class AppApiTests(unittest.TestCase):
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
         # An unlocked study with a recording chosen: a state is a value.
         self.study = Study.open(Path(self.temporary.name), StudySecret(os.urandom(16), os.urandom(32)), "ru")
+        listed(self.study)
         self.session.enter(Chosen(self.study, Recording.of([self.media])))
 
     def tearDown(self):
@@ -95,22 +114,19 @@ class AppApiTests(unittest.TestCase):
     def interview_files(self):
         return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
 
-    def test_transcription_needs_an_unlocked_study(self):
-        self.session.enter(Locked(Path(self.temporary.name)))
+    def transcribed(self, *turns, guide="", notes=""):
+        """Transcribes the chosen recording into these turns, and returns the interview that opens."""
 
-        response = self.api.start_transcription(2)
+        self.transcriber.result = transcription(*turns)
+        self.assertTrue(self.api.transcribe(2, guide, notes)["ok"])
+        self.assertIsInstance(settled(self.session), Open)
+        return self.api.interview_view()
 
-        self.assertFalse(response["ok"])
-        self.assertIn("паролем", response["error"])
-        self.assertIsNone(self.transcriber.started)
+    def key(self, name=None):
+        """The key, in the study's list, of the interview of a recording."""
 
-    def test_passes_known_speaker_count_to_manager(self):
-        response = self.api.start_transcription(4)
-
-        self.assertEqual(response, {"ok": True})
-        # A recording is always passed as a list of parts: an interrupted
-        # interview consists of several files, but it's one conversation.
-        self.assertEqual(self.transcriber.started, ([self.media], 4))
+        [entry] = [item for item in self.study.listing["recordings"] if item["name"] == (name or self.media.name)]
+        return entry["key"]
 
     def texts(self, state):
         return [
@@ -118,7 +134,27 @@ class AppApiTests(unittest.TestCase):
             for turn in state["transcript"]["changed"]
         ]
 
-    def test_an_interview_is_created_and_loaded_with_each_call_on_its_own_thread(self):
+    def test_transcription_needs_an_unlocked_study(self):
+        self.session.enter(Locked(Path(self.temporary.name)))
+
+        response = self.api.transcribe(2)
+
+        self.assertFalse(response["ok"])
+        self.assertIn("паролем", response["error"])
+        self.assertIsNone(self.transcriber.started)
+
+    def test_a_transcription_is_of_all_the_parts_with_the_speakers_asked_for(self):
+        self.transcriber.result = transcription((1, "Да."))
+        response = self.api.transcribe(4)
+
+        self.assertTrue(response["ok"])
+        # The window is told where the session is now with the reply.
+        self.assertEqual(response["session"]["state"], "transcribing")
+        # A recording is always passed as a list of parts: an interrupted
+        # interview consists of several files, but it's one conversation.
+        self.assertEqual(self.transcriber.started, ([self.media], 4))
+
+    def test_a_finished_transcription_is_an_open_interview_in_its_file(self):
         # The window runs every call to the application on a new thread.
         # The threads here outlive their calls, so that no two calls can be
         # given the same thread identifier.
@@ -136,68 +172,103 @@ class AppApiTests(unittest.TestCase):
             return replies.get(timeout=10)
 
         self.transcriber.result = transcription((1, "Как вас зовут ?"), (2, "Меня зовут Анна.."))
-        created = call(self.api.interview_create, "Guide.", "Notes.")
+        self.assertTrue(call(self.api.transcribe, 2, "Guide.", "Notes.")["ok"])
+        settled(self.session)
+        created = call(self.api.interview_view)
 
-        self.assertEqual(created.get("error"), None)
         # The fresh transcription is shown as the speech model wrote it.
-        self.assertEqual(self.texts(created["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
+        self.assertEqual(self.texts(created), ["Как вас зовут ?", "Меня зовут Анна.."])
+        self.assertEqual((created["guide"], created["notes"]), ("Guide.", "Notes."))
+        self.assertEqual(len(self.interview_files()), 1)
         self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
         marked = call(self.api.interview_set_topic, 0, 2, "Name")
         self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
         self.assertEqual(call(self.api.interview_remove_topic, 0, 2)["kind"], "stale")
-        loaded = call(self.api.interview_load)
-        self.assertEqual(loaded["path"], created["path"])
+        # Opened again from the study's list, it is as it was left.
+        self.assertEqual(call(self.api.open_interview, self.key())["session"]["state"], "open")
+        loaded = call(self.api.interview_view)
         self.assertEqual(
-            {key: value for key, value in loaded["state"].items() if key != "transcript"},
+            {key: value for key, value in loaded.items() if key not in ("transcript", "ok")},
             {
-                "recording": "interview.m4a",
+                "recording": "интервью.m4a",
                 "duration": 20.0,
                 "guide": "Another guide.",
                 "notes": "",
             },
         )
-        self.assertEqual(loaded["state"]["transcript"]["topics"], [(2, "Name")])
-        self.assertEqual(self.texts(loaded["state"]), ["Как вас зовут ?", "Меня зовут Анна.."])
+        self.assertEqual(loaded["transcript"]["topics"], [(2, "Name")])
+        self.assertEqual(self.texts(loaded), ["Как вас зовут ?", "Меня зовут Анна.."])
 
-    def test_without_a_finished_transcription_no_interview_is_created(self):
-        reply = self.api.interview_create()
-
-        self.assertFalse(reply["ok"])
+    def test_a_transcription_that_does_not_finish_leaves_the_recording_chosen(self):
+        for outcome, problem in (("error", "The worker stopped."), ("cancelled", "")):
+            with self.subTest(outcome=outcome):
+                self.transcriber.outcome = outcome
+                self.assertTrue(self.api.transcribe(2)["ok"])
+                state = settled(self.session)
+                self.assertIsInstance(state, Chosen)
+                self.assertEqual(state.problem, problem)
+                self.assertEqual(self.api.progress(-1)["session"]["problem"], problem)
         self.assertEqual(self.interview_files(), [])
 
-    def test_a_recording_without_saved_work_has_nothing_to_load(self):
-        self.assertEqual(self.api.interview_load(), {"ok": True, "state": None})
+    def test_an_interview_that_cannot_be_written_leaves_the_recording_chosen(self):
+        self.transcriber.result = transcription((1, "Да."))
+        with patch("alumenans.storage.interview_store.InterviewStore.create", side_effect=ValueError("boom")):
+            with self.assertLogs("alumenans.operations.recording", "ERROR") as logged:
+                self.api.transcribe(2)
+                state = settled(self.session)
+        self.assertEqual((type(state), state.problem), (Chosen, "boom"))
+        self.assertIn("Traceback", logged.output[0])
+
+    def test_a_recording_without_saved_work_is_chosen_to_be_transcribed(self):
+        self.session.enter(Unlocked(self.study))
+
+        self.assertEqual(self.api.open_interview(self.key())["session"]["state"], "chosen")
+        self.assertEqual([path.name for path in self.session.recording().paths], [self.media.name])
         self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
         self.assertEqual(self.interview_files(), [])
+        self.assertFalse(self.api.open_interview("no such interview")["ok"])
 
     def test_the_work_opens_without_its_recording(self):
-        self.transcriber.result = transcription((1, "Как вас зовут?"))
-        path = self.api.interview_create()["path"]
+        self.transcribed((1, "Как вас зовут?"))
+        key = self.key()
         self.media.unlink()
+        listed(self.study)
 
-        opened = self.api.interview_open(path)
+        opened = self.api.open_interview(key)
 
         self.assertTrue(opened["ok"], opened)
-        self.assertFalse(opened["audio"])
-        self.assertEqual(self.texts(opened["state"]), ["Как вас зовут?"])
+        self.assertNotIn("recording", opened["session"])
+        self.assertEqual(self.texts(self.api.interview_view()), ["Как вас зовут?"])
         self.assertIsNone(self.session.recording())
 
     def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
-        self.transcriber.result = transcription((1, "Как вас зовут?"))
-        path = self.api.interview_create()["path"]
+        self.transcribed((1, "Как вас зовут?"))
+        key = self.key()
         self.session.enter(Unlocked(self.study))
         with patch.object(self.study, "language", languages.Language("en", {})):
-            opened = self.api.interview_open(path)
+            with self.assertLogs("alumenans.session", "ERROR"):
+                opened = self.api.open_interview(key)
             listed = study_payload(self.study)
         self.assertFalse(opened["ok"])
         self.assertIn("другом языке", opened["error"])
         self.assertEqual(len(listed["problems"]), 1)
         self.assertIsInstance(self.session.state, Unlocked)
 
+    def test_transcribing_again_replaces_the_work(self):
+        self.transcribed((1, "Как вас зовут?"), (2, "Анна."))
+        self.assertTrue(self.api.interview_retext(0, 2, "Анна Петровна.")["ok"])
+
+        self.transcriber.result = transcription((1, "Как вас зовут? Анна."))
+        self.assertEqual(self.api.transcribe(1)["kind"], "refused")  # not by the way: it is asked for by name
+        self.assertTrue(self.api.transcribe_again(1)["ok"])
+        self.assertIsInstance(settled(self.session), Open)
+
+        self.assertEqual(self.texts(self.api.interview_view()), ["Как вас зовут? Анна."])
+        self.assertEqual(len(self.interview_files()), 1)
+
     def test_only_a_fully_anonymized_interview_is_exported(self):
         self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
-        self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
-        self.api.interview_create("", "Notes.")
+        self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."), notes="Notes.")
         # The name was found and nothing is decided about it.
         self.assertIn("1", self.api.export_interview()["error"])
         self.assertIn("1", self.api.save_anonymized_text()["error"])
@@ -228,8 +299,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_edits_from_the_window_are_saved_as_they_are_made(self):
         self.assertFalse(self.api.interview_retext(0, 1, "Да.")["ok"])  # nothing is open
-        self.transcriber.result = transcription((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
-        revision = self.api.interview_create()["state"]["transcript"]["revision"]
+        revision = self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."))["transcript"]["revision"]
 
         typed = self.api.interview_retext(revision, 2, "Меня зовут Анна Петровна.")
         self.assertTrue(typed["ok"], typed)
@@ -246,11 +316,13 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual((stale["ok"], stale["kind"], stale["revision"]), (False, "stale", latest))
         self.assertEqual(len(stale["changed"]), 3)
         # Turns by different speakers are not joined, and nothing changes.
-        refused = self.api.interview_merge(latest, 3)
+        with self.assertLogs("alumenans.session", "WARNING"):
+            refused = self.api.interview_merge(latest, 3)
         self.assertEqual((refused["ok"], refused["kind"]), (False, "refused"))
 
+        self.api.open_interview(self.key())
         self.assertEqual(
-            self.texts(self.api.interview_load()["state"]),
+            self.texts(self.api.interview_view()),
             ["Как вас зовут?", "Меня зовут", "Анна Петровна."],
         )
 
@@ -259,7 +331,8 @@ class AppApiTests(unittest.TestCase):
         result = transcription((1, "Где вы были?"), (2, "Я ходила в магазин, потом домой."))
         result["turns"][1]["words"][3].update(text="мгазин,", confidence=0.2)
         self.transcriber.result = result
-        self.api.interview_create()
+        self.api.transcribe(2)
+        settled(self.session)
 
         found = self.api.interview_check("Guide.", "Notes.")
         self.assertTrue(found["ok"], found)
@@ -273,13 +346,13 @@ class AppApiTests(unittest.TestCase):
             {"ok": True, "known": {"Морем": True, "мгазин": False}},
         )
         # The guide and notes the check used are the ones that are saved.
-        self.assertEqual(self.api.interview_load()["state"]["guide"], "Guide.")
+        self.assertEqual(self.api.interview_view()["guide"], "Guide.")
 
         # A flag the person dismissed stays away, also after a reopening.
         kept = self.api.interview_dismiss(0, [[7, 7]], "proofreading")
         self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
         self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
-        self.api.interview_load()
+        self.api.open_interview(self.key())
         self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
 
         replaced = self.api.interview_replace(1, [[[7, 7], "универмаг,"]])
@@ -288,8 +361,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual((after["revision"], after["flags"]), (2, []))
 
     def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):
-        self.transcriber.result = transcription((1, "Она задонатила фонду."))
-        self.api.interview_create()
+        self.transcribed((1, "Она задонатила фонду."))
 
         flags = self.api.interview_check()["flags"]
         self.assertEqual([(flag["reasons"], flag["text"]) for flag in flags], [(["lexicon"], "задонатила")])
@@ -299,15 +371,23 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(len(self.api.interview_check()["flags"]), 1)
 
     def test_choosing_another_recording_closes_the_interview(self):
-        self.transcriber.result = transcription((1, "Как вас зовут?"))
-        self.api.interview_create()
+        self.transcribed((1, "Как вас зовут?"))
         other = Path(self.temporary.name, "другое.m4a")
         other.touch()
+        listed(self.study)
 
-        self.assertTrue(self.api.choose_media(str(other))["ok"])
+        self.assertTrue(self.api.open_interview(self.key(other.name))["ok"])
 
         self.assertIsInstance(self.session.state, Chosen)
         self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
+
+    def test_the_window_is_told_the_session_again_only_when_it_moved(self):
+        told = self.api.progress(-1)
+        self.assertEqual((told["session"]["state"], told["session"]["recording"]["name"]), ("chosen", self.media.name))
+        self.assertEqual(told["transcription"], {"status": "idle"})
+        self.assertNotIn("session", self.api.progress(told["session"]["version"]))
+        self.session.enter(Unlocked(self.study))
+        self.assertEqual(self.api.progress(told["session"]["version"])["session"]["state"], "unlocked")
 
     def test_interface_is_shown_only_once_when_bridge_is_ready(self):
         shown = []
@@ -327,10 +407,11 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(ready, [True])
 
     def test_rejects_invalid_speaker_count(self):
-        response = self.api.start_transcription(12)
+        response = self.api.transcribe(12)
 
         self.assertFalse(response["ok"])
         self.assertIsNone(self.transcriber.started)
+        self.assertIsInstance(self.session.state, Chosen)
 
 
 class BundledDependencyTests(unittest.TestCase):
@@ -398,6 +479,7 @@ class StudyLockTests(unittest.TestCase):
         self.media.touch()
         self.transcriber = FakeTranscriber()
         self.api = AppApi(self.transcriber)
+        self.session = self.api._session
         # Opening a study remembers it; never in the real install folder.
         self.last_folder = Path(self.temporary.name, ".last-folder")
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", self.last_folder))
@@ -405,14 +487,20 @@ class StudyLockTests(unittest.TestCase):
         self.prepare = self.enterContext(patch("alumenans.models.prepare", return_value=None))
 
     def tearDown(self):
-        self.api._session.close()
+        self.session.close()
         self.temporary.cleanup()
+
+    def unlocked(self, reply, api=None):
+        """Whether the password was taken and the study is open once its models are there."""
+
+        session = (api or self.api)._session
+        return reply["ok"] and isinstance(settled(session), Unlocked)
 
     def test_without_a_study_nothing_about_a_recording_works(self):
         for reply in (
-            self.api.choose_media(str(self.media)),
-            self.api.start_transcription(2),
-            self.api.interview_open(str(self.folder / "x.interview.alumenans")),
+            self.api.choose_recording(),
+            self.api.transcribe(2),
+            self.api.open_interview("x"),
             self.api.study_add_word("отписка"),
         ):
             with self.subTest(reply=reply):
@@ -423,78 +511,113 @@ class StudyLockTests(unittest.TestCase):
         reply = self.api.study_open(str(self.folder))
 
         self.assertTrue(reply["ok"])
-        self.assertFalse(reply["exists"])
-        self.assertTrue(reply["locked"])
-        self.assertFalse(self.api.choose_media(str(self.media))["ok"])
+        told = reply["session"]
+        self.assertEqual((told["state"], told["folder"], told["exists"]), ("locked", str(self.folder), False))
+        self.assertEqual(told["languages"], ["en", "ru"])
+        self.assertFalse(self.api.open_interview("x")["ok"])
         self.assertEqual(list(self.folder.iterdir()), [self.media])
 
     def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
         self.api.study_open(str(self.folder))
         with patch("alumenans.operations.study.study_interviews", side_effect=AssertionError("read too early")):
             self.prepare.return_value = "No internet."
+            created = self.api.study_create("правильный пароль", "ru")
+            # The password was taken, and the window is told the models are coming.
+            self.assertEqual((created["ok"], created["session"]["state"]), (True, "preparing"))
             # Not opened, and locked again: nothing is half-unlocked.
-            self.assertEqual(self.api.study_create("правильный пароль", "ru"), {"ok": False, "kind": "refused", "error": "No internet."})
-        self.assertFalse(self.api.choose_media(str(self.media))["ok"])
+            self.assertEqual(settled(self.session), Locked(self.folder, "No internet."))
+        self.assertEqual(self.api.progress(-1)["session"]["problem"], "No internet.")
         self.assertEqual(self.prepare.call_args.args[0].code, "ru")
         self.prepare.return_value = None
-        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
+        self.assertTrue(self.unlocked(self.api.study_unlock("правильный пароль")))
+
+    def test_what_the_download_says_is_told_while_it_runs(self):
+        said = []
+
+        def prepare(language, progress):
+            progress("Downloading the model")
+            said.append(self.api.progress(-1))
+
+        self.prepare.side_effect = prepare
+        self.api.study_open(str(self.folder))
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
+
+        [during] = said
+        self.assertEqual((during["download"], during["session"]["state"]), ("Downloading the model", "preparing"))
+        # While the models come, the study is not open yet.
+        self.assertNotIn("study", during["session"])
+        after = self.api.progress(-1)
+        self.assertEqual((after["download"], after["session"]["study"]["recordings"][0]["name"]), ("", self.media.name))
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
-        created = self.api.study_create("правильный пароль", "ru")
-        self.assertTrue(created["ok"], created)
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         self.assertTrue(study_path_for(self.folder).is_file())
-        self.assertTrue(self.api.choose_media(str(self.media))["ok"])
+        [entry] = self.session.state.study.listing["recordings"]
+        self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
         reopened = AppApi(FakeTranscriber())
         try:
-            reopened.study_open(str(self.folder))
-            self.assertTrue(reopened.study_open(str(self.folder))["exists"])
+            self.assertTrue(reopened.study_open(str(self.folder))["session"]["exists"])
             wrong = reopened.study_unlock("не тот пароль")
             self.assertEqual((wrong["ok"], wrong["kind"]), (False, "wrong_password"))
-            self.assertFalse(reopened.choose_media(str(self.media))["ok"])
+            self.assertFalse(reopened.open_interview(entry["key"])["ok"])
 
-            right = reopened.study_unlock("правильный пароль")
-            self.assertTrue(right["ok"], right)
-            self.assertTrue(reopened.choose_media(str(self.media))["ok"])
+            self.assertTrue(self.unlocked(reopened.study_unlock("правильный пароль"), reopened))
+            self.assertTrue(reopened.open_interview(entry["key"])["ok"])
         finally:
             reopened._session.close()
 
     def test_a_new_study_is_in_the_language_it_was_created_with(self):
-        self.assertEqual(self.api.study_open(str(self.folder))["languages"], ["en", "ru"])
-        self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
+        self.api.study_open(str(self.folder))
+        with self.assertLogs("alumenans.session", "ERROR"):
+            self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
         self.assertFalse(study_path_for(self.folder).exists())
-        self.assertTrue(self.api.study_create("правильный пароль", "en")["ok"])
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "en")))
         self.assertEqual(self.prepare.call_args.args[0].code, "en")
         # And stays in it: the language is read from the study file.
         self.api.study_open(str(self.folder))
-        self.assertTrue(self.api.study_unlock("правильный пароль")["ok"])
+        self.assertTrue(self.unlocked(self.api.study_unlock("правильный пароль")))
         self.assertEqual(self.prepare.call_args.args[0].code, "en")
 
     def test_short_password_and_second_create_are_refused(self):
         self.api.study_open(str(self.folder))
         self.assertFalse(self.api.study_create("кратко", "ru")["ok"])
         self.assertFalse(study_path_for(self.folder).exists())
-        self.assertTrue(self.api.study_create("достаточно длинный", "ru")["ok"])
+        self.assertTrue(self.unlocked(self.api.study_create("достаточно длинный", "ru")))
         self.assertFalse(self.api.study_create("достаточно длинный", "ru")["ok"])
 
     def test_choosing_another_folder_locks_again(self):
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль", "ru")
-        self.api.choose_media(str(self.media))
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
+        [entry] = self.session.state.study.listing["recordings"]
+        self.api.open_interview(entry["key"])
         other = Path(self.temporary.name, "other")
         other.mkdir()
 
         self.api.study_open(str(other))
 
-        self.assertEqual(self.api._session.state, Locked(other))
-        self.assertFalse(self.api.start_transcription(2)["ok"])
+        self.assertEqual(self.session.state, Locked(other))
+        self.assertIsNone(self.session.recording())
+        self.assertFalse(self.api.transcribe(2)["ok"])
+
+    def test_no_other_folder_is_chosen_while_a_recording_is_transcribed(self):
+        self.api.study_open(str(self.folder))
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
+        study = self.session.state.study
+        self.session.enter(Transcribing(study, Recording.of([self.media]), "", ""))
+
+        refused = self.api.study_open(str(self.folder))
+
+        self.assertEqual((refused["ok"], refused["kind"]), (False, "refused"))
+        self.assertIn("транскрибац", refused["error"])
+        self.assertIsInstance(self.session.state, Transcribing)
 
     def test_the_last_study_is_offered_only_while_it_exists(self):
         self.assertEqual(self.api.last_study_folder()["folder"], "")
 
         self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль", "ru")
+        self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
 
         offered = self.api.last_study_folder()
         self.assertEqual(offered["folder"], str(self.folder))
@@ -502,17 +625,6 @@ class StudyLockTests(unittest.TestCase):
         # A remembered folder that no longer holds a study isn't offered.
         self.last_folder.write_text(self.temporary.name, encoding="utf-8")
         self.assertEqual(self.api.last_study_folder()["folder"], "")
-
-    def test_work_file_outside_the_study_is_refused(self):
-        self.api.study_open(str(self.folder))
-        self.api.study_create("правильный пароль", "ru")
-        stray = Path(self.temporary.name, "elsewhere.interview.alumenans")
-        stray.write_bytes(b"x" * 32)
-
-        reply = self.api.interview_open(str(stray))
-
-        self.assertFalse(reply["ok"])
-        self.assertIn("не в папке", reply["error"])
 
 
 if __name__ == "__main__":

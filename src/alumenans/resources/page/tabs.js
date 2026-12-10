@@ -1,17 +1,18 @@
 /* Switching between the three tabs. */
 
 import {$} from "./dom.js";
-import {ACTIVE_TRANSCRIPTION, TRANSCRIBER} from "./session.js";
+import {SESSION} from "./session.js";
 import {PROOF} from "./transcript.js";
 import {attachProofAudio, proofAudio} from "./player.js";
 import {ensureAnonymizerReady} from "./anonymization.js";
 
 export function switchMode(mode){
-  if (mode !== "transcriber" && ACTIVE_TRANSCRIPTION.has(TRANSCRIBER.status.status)){
+  if (mode !== "transcriber" && SESSION.view.state === "transcribing"){
     $("transcribeError").textContent = tr("transcribe.wait_or_stop");
     return false;
   }
-  if (mode === "proofreading" && !PROOF.turns.length && !TRANSCRIBER.result) return false;
+  // The other two tabs are of an interview: without one there is nothing in them.
+  if (mode !== "transcriber" && !PROOF.turns.length) return false;
   const transcriber = mode === "transcriber";
   const proofreading = mode === "proofreading";
   const anonymizer = mode === "anonymizer";
@@ -25,10 +26,8 @@ export function switchMode(mode){
   $("tabProofreading").setAttribute("aria-selected", String(proofreading));
   $("tabAnonymizer").setAttribute("aria-selected", String(anonymizer));
   if (proofreading){
-    attachProofAudio(
-      TRANSCRIBER.media ? TRANSCRIBER.media.audio_token : "",
-      TRANSCRIBER.media ? TRANSCRIBER.media.parts : []
-    );
+    const recording = SESSION.view.recording;
+    attachProofAudio(recording ? recording.audio_token : "", recording ? recording.parts : []);
   } else if (!proofAudio().paused){
     proofAudio().pause();
   }

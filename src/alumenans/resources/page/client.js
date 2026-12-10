@@ -1,5 +1,7 @@
 /* Calls to the application, and the local server's secret. */
 
+import {applySession} from "./session.js";
+
 /* The program's local server answers only this window: the secret of this
    launch comes in the window's address and goes with every request. Without
    it any program on the machine, or a web page, could ask for the open
@@ -44,6 +46,9 @@ async function call(operation, args){
     reportError(operation, error);
     throw error;
   }
+  /* Where the person is now, when the operation changed it or the page had
+     not heard: the session is drawn from it before the caller goes on. */
+  if (reply.session) applySession(reply.session);
   if (reply.ok) return reply;
   if (reply.kind !== "stale") reportError(operation, reply.error, "warning");
   throw new AppError(reply);

@@ -233,20 +233,6 @@ button.primary:hover:not(:disabled){background:#000}
   flex:1; margin:0; color:var(--ink-soft); font-size:13.5px; line-height:1.55;
 }
 .progress-foot{display:flex; justify-content:flex-end; padding-top:14px}
-.result-section{margin-top:38px; border-top:1px solid var(--rule); padding-top:28px}
-.result-head{display:flex; align-items:flex-start; gap:18px; margin-bottom:18px}
-.result-head h2{
-  margin:0 0 5px; font-family:var(--serif); font-size:23px;
-  font-weight:400; letter-spacing:0;
-}
-.result-meta{color:var(--ink-soft); font-size:12.5px}
-.result-actions{margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
-.transcript-output{
-  margin:0; padding:24px 26px; max-height:52vh; overflow:auto;
-  border:1px solid var(--rule); background:var(--paper-raised);
-  font-family:var(--serif); font-size:16.5px; line-height:1.7;
-  white-space:pre-wrap; word-break:break-word;
-}
 
 /* ---------- proofreading ---------- */
 .proofreading-workspace{min-height:0; overflow:hidden; background:var(--paper)}
@@ -334,16 +320,6 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-flag{padding:1px 0; border-bottom:2px solid}
 .proof-flag[data-reason=speech_model]{background:#C49B2B24; border-color:#9A7412}
 .proof-flag[data-reason=lexicon]{background:#B93A3114; border-color:var(--contact)}
-
-/* Unfinished work: a project file was found next to the recording. */
-.resume-section{
-  display:flex; align-items:center; gap:18px; padding:14px 16px;
-  border:1px solid var(--org-line); background:#35528A0F;
-}
-.resume-section[hidden]{display:none}
-.resume-copy{flex:1; min-width:0}
-.resume-title{font-size:13.5px; color:var(--ink)}
-.resume-meta{margin-top:3px; font:11.5px/1.4 var(--mono); color:var(--ink-soft)}
 
 /* Player: one thin line. Everything that could be moved from here to the right
    column and to the turns themselves has been moved — only the audio stays here. */
@@ -794,7 +770,5 @@ button.key-item:hover, .key-item.active{background:#31352a}
   .transcription-stages{grid-template-columns:1fr}
   .transcription-stage + .transcription-stage{padding-left:0; border-left:none; border-top:1px solid var(--rule-soft)}
   .listen-prompt{align-items:flex-start; flex-direction:column; gap:12px}
-  .result-head{flex-direction:column}
-  .result-actions{margin-left:0; justify-content:flex-start}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none !important}}

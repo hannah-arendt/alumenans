@@ -2,9 +2,8 @@
 
 import {$, esc, escAttr, formatClock} from "./dom.js";
 import {app} from "./client.js";
-import {switchMode} from "./tabs.js";
-import {PROJECT, STUDY_WORDS, renderStudyWords, renderTranscriber, saveContext} from "./session.js";
-import {EDITS, PROOF, flagText, placeFlags, sendEdit, takeTranscript} from "./transcript.js";
+import {STUDY_WORDS, renderStudyWords, saveContext} from "./session.js";
+import {EDITS, PROOF, flagText, placeFlags, sendEdit} from "./transcript.js";
 import {editorOfTurn, renderProofTurns} from "./turn.js";
 import {PLAYER, centerInProof, keepingScroll, playFrom, playRange} from "./player.js";
 import {renderProofBatch} from "./replace_everywhere.js";
@@ -277,25 +276,6 @@ export async function runProofreading(quiet = false){
 export function scheduleCheck(){
   clearTimeout(PROOF.checkTimer);
   PROOF.checkTimer = setTimeout(() => void runProofreading(true), 800);
-}
-
-export async function prepareProofreading(){
-  await PROJECT.creating;
-  const state = PROJECT.state;
-  if (!state){
-    $("transcribeError").textContent = PROJECT.error;
-    return;
-  }
-  resetProofreading();
-  PROOF.sourceName = state.recording || tr("result.default_name");
-  PROOF.duration = state.duration;
-  PROOF.guide = $("interviewGuide").value.trim();
-  PROOF.notes = $("interviewNotes").value.trim();
-  takeTranscript(state.transcript);
-  switchMode("proofreading");
-  renderProof();
-  await runProofreading();
-  renderTranscriber();
 }
 
 export function showProofTurn(index, issueId){

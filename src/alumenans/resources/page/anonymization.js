@@ -3,7 +3,7 @@
 import {$, esc, escAttr} from "./dom.js";
 import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
-import {PROJECT, STUDY} from "./session.js";
+import {PROGRESS, SESSION, watch} from "./session.js";
 import {EDITS, PROOF, sendEdit, undoIn} from "./transcript.js";
 import {turnArticle} from "./turn.js";
 import {syncProofGuide, syncProofNotes} from "./proofreading.js";
@@ -401,8 +401,7 @@ function renderAnonProgress(){
   const save = $("btnSaveTxt");
   save.disabled = !view || ANON.scanning || view.open.length > 0;
   save.title = view && view.open.length ? tr("anon.save_pending", {n: view.open.length}) : "";
-  $("btnSendToTeam").disabled = !PROJECT.ready || !view;
-  $("btnSendToTeam").hidden = !STUDY.team;
+  $("btnSendToTeam").disabled = SESSION.view.state !== "open" || !view;
   $("btnAdd").disabled = !anonSelection();
   $("btnUndoAnon").disabled = !PROOF.canUndo;
 }
@@ -415,7 +414,7 @@ function renderScan(){
   if (ANON.error){
     bar.className = "scan busy";
     bar.innerHTML = `<b>${esc(ANON.error)}</b>`;
-  } else if (SETUP.stage !== "done" && SETUP.stage !== "failed"){
+  } else if (!["done", "failed"].includes(PROGRESS.detectors.stage)){
     bar.className = "scan busy";
     bar.innerHTML = `<span class="spin"></span><b>${tr("scan.preparing")}</b>
       <span class="scan-note">${tr("scan.preparing_note")}</span>`;
@@ -447,7 +446,7 @@ export function renderAnon(){
    something the search depends on has changed. */
 export async function searchPersonalData(fresh = false){
   if (!PROOF.turns.length || ANON.scanning) return;
-  if (SETUP.stage !== "done" && SETUP.stage !== "failed") return;   // asked again once the models are there
+  if (!["done", "failed"].includes(PROGRESS.detectors.stage)) return;   // asked again once the detectors are there
   ANON.scanning = true;
   ANON.error = "";
   renderAnon();
@@ -477,49 +476,34 @@ export async function anonAct(call){
 export async function undoAnon(){ return undoIn("anonymization", tab => app.interview_undo(tab)); }
 export async function redoAnon(){ return undoIn("anonymization", tab => app.interview_redo(tab)); }
 
-export const SETUP = {stage:"idle", error:null, requested:false};
+/* The detectors of the study's language load in the background once
+   proofreading begins; until they have, the tab says so and does not search. */
 export function renderSetup(){
-  const ready = SETUP.stage === "done";
+  const {stage, error} = PROGRESS.detectors;
   const box = $("deep");
-  if (ready){ box.innerHTML = ""; box.style.display = "none"; return; }
+  if (stage === "done"){ box.innerHTML = ""; box.style.display = "none"; return; }
   box.style.display = "";
   const text = {
     idle:     [tr("setup.preparing"), tr("setup.idle")],
-    starting: [tr("setup.preparing"), tr("setup.starting")],
     models:   [tr("setup.loading"), tr("setup.models")],
     failed:   [tr("setup.failed"), tr("setup.failed_note")]
-  }[SETUP.stage] || [tr("setup.preparing"), ""];
-  box.innerHTML = `<div class="setup-row"><span class="spin${SETUP.stage==="failed"?" bad":""}"></span>
+  }[stage] || [tr("setup.preparing"), ""];
+  box.innerHTML = `<div class="setup-row"><span class="spin${stage==="failed"?" bad":""}"></span>
       <b>${text[0]}</b></div><p>${text[1]}</p>
-      ${SETUP.error ? `<p class="err">${esc(SETUP.error)}</p>` : ""}`;
+      ${error ? `<p class="err">${esc(error)}</p>` : ""}`;
 }
 
-async function pollStatus(){
-  try {
-    const state = await app.models_state();
-    const was = SETUP.stage;
-    SETUP.stage = state.setup || "starting";
-    SETUP.error = state.error || null;
-    renderSetup();
-    // The models have arrived: the text can be searched now.
-    const settled = SETUP.stage === "done" || SETUP.stage === "failed";
-    if (was !== SETUP.stage && settled && !$("anonymizerView").hidden) void searchPersonalData();
-    if (SETUP.stage !== "done" && SETUP.stage !== "failed") setTimeout(pollStatus, 800);
-  } catch (e) { $("deep").style.display = "none"; }
-}
-
+/* Asks for the detectors, unless they were asked for. They are those of a
+   study's language: another study starts from "idle" again by itself. */
 export async function ensureAnonymizerReady(){
-  if (SETUP.requested) return;
-  SETUP.requested = true;
-  SETUP.stage = "models";
-  renderSetup();
+  if (PROGRESS.detectors.stage !== "idle") return;
   try {
-    await app.load_detectors();
-    pollStatus();
-  } catch (error) {
-    SETUP.stage = "done";
-    renderSetup();
+    PROGRESS.detectors = (await app.load_detectors()).detectors;
+  } catch (error){
+    return;
   }
+  renderSetup();
+  watch();
 }
 
 export async function openAnonymizer(){

@@ -52,22 +52,9 @@ class WindowErrorTests(unittest.TestCase):
 
 class ApplicationErrorTests(unittest.TestCase):
     def test_a_request_that_raises_is_logged_with_its_traceback(self):
-        with tempfile.TemporaryDirectory() as folder:
-            media = Path(folder, "interview.m4a")
-            media.touch()
-            transcriber = MagicMock()
-            transcriber.status.return_value = {"result": {"turns": []}}
-            api = AppApi(transcriber)
-            study = Study.open(Path(folder), StudySecret(os.urandom(16), os.urandom(32)), "ru")
-            api._session.enter(Chosen(study, Recording.of([media])))
-            with patch(
-                "alumenans.storage.interview_store.InterviewStore.create",
-                side_effect=ValueError("boom"),
-            ):
-                with self.assertLogs("alumenans.session", "ERROR") as logged:
-                    reply = api.interview_create()
-            api._session.close()
-        self.assertEqual(reply, {"ok": False, "kind": "failed", "error": "boom"})
+        with self.assertLogs("alumenans.session", "ERROR") as logged:
+            reply = AppApi(None).set_ui_language("no such language")
+        self.assertEqual((reply["ok"], reply["kind"]), (False, "failed"))
         self.assertIn("Traceback", logged.output[0])
 
 

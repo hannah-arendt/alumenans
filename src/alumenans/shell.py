@@ -49,9 +49,6 @@ class Shell:
 
         return chosen_path(self.window.create_file_dialog(getattr(webview.FileDialog, kind.upper()), **options))
 
-    def transcribing(self) -> bool:
-        return self.transcriber.status()["status"] in {"running", "cancelling"}
-
     def show(self) -> None:
         """Shows the window, once: the page says when it is ready."""
 

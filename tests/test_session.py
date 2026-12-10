@@ -73,7 +73,7 @@ class DispatcherTests(unittest.TestCase):
             return {}
 
         @operation(Chosen, Open)
-        def transcribe(state):
+        def listen(state):
             return {}
 
         @operation(Locked)
@@ -82,7 +82,7 @@ class DispatcherTests(unittest.TestCase):
 
         self.session.enter(Unlocked(None))
         self.assertEqual(self.session.call("edit")["error"], "No interview is open.")
-        self.assertEqual(self.session.call("transcribe")["error"], "Choose an audio or video file first.")
+        self.assertEqual(self.session.call("listen")["error"], "Choose an audio or video file first.")
         self.assertEqual(self.session.call("unlock")["error"], "This cannot be done right now.")
 
     def test_a_transition_puts_the_session_in_another_state(self):
@@ -117,7 +117,7 @@ class DispatcherTests(unittest.TestCase):
             self.assertEqual(self.session.call("fail"), {"ok": False, "kind": "failed", "error": "boom"})
         self.assertEqual(self.session.state, NoStudy())
 
-    def test_a_move_in_two_steps_is_seen_in_between(self):
+    def test_what_a_transition_starts_begins_once_the_session_is_in_the_new_state(self):
         seen = []
 
         @operation()
@@ -126,16 +126,37 @@ class DispatcherTests(unittest.TestCase):
 
         @transition(Locked)
         def unlock(state):
-            def then():
-                seen.append(self.session.call("where")["state"])
-                return Moved(Unlocked(None), {"done": True})
+            return Moved(Preparing(None, None), {"begun": True}, lambda: seen.append(self.session.call("where")["state"]))
 
-            return Moved(Preparing(None, None), then=then)
+        @transition(Locked)
+        def fail_to_start(state):
+            return Moved(Preparing(None, None), then=lambda: Moved(state, {"ok": False, "error": "No."}))
 
-        self.session.enter(Locked(Path("here")))
-        self.assertEqual(self.session.call("unlock"), {"ok": True, "done": True})
+        locked = Locked(Path("here"))
+        self.session.enter(locked)
+        self.assertEqual(self.session.call("fail_to_start"), {"ok": False, "kind": "refused", "error": "No."})
+        self.assertIs(self.session.state, locked)
+        self.assertEqual(self.session.call("unlock"), {"ok": True, "begun": True})
         self.assertEqual(seen, ["Preparing"])
+
+    def test_a_thread_moves_the_session_on_only_from_the_state_it_started_in(self):
+        preparing = Preparing(None, None)
+        self.session.enter(preparing)
+        self.session.move(preparing, lambda: Unlocked(None))
         self.assertIsInstance(self.session.state, Unlocked)
+        # The person chose another folder meanwhile: what the thread was for is gone.
+        self.session.move(preparing, lambda: self.fail("not from here"))
+        self.assertIsInstance(self.session.state, Unlocked)
+
+    def test_the_window_is_told_the_session_when_an_operation_moved_it(self):
+        session = Session(view=lambda session: {"version": session.version, "state": type(session.state).__name__})
+
+        @transition(NoStudy)
+        def choose(state, folder: str = ""):
+            return Moved(Locked(Path(folder))) if folder else {"cancelled": True}
+
+        self.assertEqual(session.call("choose"), {"ok": True, "cancelled": True})
+        self.assertEqual(session.call("choose", "here"), {"ok": True, "session": {"version": 1, "state": "Locked"}})
 
     def test_arguments_arrive_as_the_types_the_operation_declares(self):
         @operation()
@@ -189,32 +210,6 @@ class ApiTests(unittest.TestCase):
         public = [name for name in dir(api) if not name.startswith("_")]
         self.assertEqual(public, sorted(OPERATIONS))
         self.assertGreater(len(public), 40)
-
-    def test_the_models_download_is_a_state_the_page_can_ask_about(self):
-        with tempfile.TemporaryDirectory() as folder, patch("alumenans.storage.cipher.KDF_ITERATIONS", 10), patch(
-            "alumenans.operations.study.LAST_FOLDER", Path(folder, ".last-folder")
-        ):
-            study_folder = Path(folder, "study")
-            study_folder.mkdir()
-            transcriber = MagicMock()
-            transcriber.status.return_value = {"status": "idle"}
-            api = AppApi(transcriber)
-            said = []
-
-            def prepare(language, progress):
-                progress("Downloading the model")
-                said.append(api.models_state()["message"])
-                said.append(api.study_words()["error"])
-                return None
-
-            with patch("alumenans.models.prepare", side_effect=prepare):
-                api.study_open(str(study_folder))
-                self.assertTrue(api.study_create("a long password", "ru")["ok"])
-            # While the models come, the study is not open yet.
-            self.assertEqual(said, ["Downloading the model", "Open the study with its password first."])
-            self.assertEqual(api.models_state()["message"], "")
-            self.assertEqual(api.study_words(), {"ok": True, "words": []})
-            api._session.close()
 
 
 class StudyTests(unittest.TestCase):

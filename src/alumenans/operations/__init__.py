@@ -2,4 +2,4 @@
 (`alumenans.session.operation`), and importing this package is what makes
 them known."""
 
-from alumenans.operations import application, interview, recording, study  # noqa: F401
+from alumenans.operations import application, interview, recording, study, view  # noqa: F401

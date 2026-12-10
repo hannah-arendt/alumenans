@@ -6,21 +6,34 @@ import {switchMode} from "./tabs.js";
 import {PROOF, takeTranscript} from "./transcript.js";
 import {attachProofAudio} from "./player.js";
 import {renderProof, resetProofreading, runProofreading} from "./proofreading.js";
-import {SETUP} from "./anonymization.js";
+import {renderSetup, searchPersonalData} from "./anonymization.js";
 import {askStudyPassword} from "./dialogs.js";
 
-export const TRANSCRIBER = {
-  bridgeReady:false,
-  media:null,
-  status:{status:"idle"},
-  result:null,
-  pollTimer:null,
-  clockTimer:null,
-  maxProgress:0,
-  projectStarted:false
+/* Where the person is in the program: no study, a locked one, an unlocked
+   one, a recording chosen, a recording being transcribed, an interview
+   open. The application holds that, and tells it as a view (`view.state`
+   and what goes with it) with every reply to something that changed it.
+   The page keeps the last view it was told and draws from it; it decides
+   nothing about the session itself. */
+export const SESSION = {
+  view:{version:-1, state:"none"},
+  // The interview file whose transcript the page holds, or is fetching.
+  interview:"",
+  // Whether the application can be asked yet.
+  bridge:false
 };
 
-export const ACTIVE_TRANSCRIPTION = new Set(["running", "cancelling"]);
+/* What changes without the page asking, as last heard: the transcription,
+   the download of a language's models, the loading of the detectors. */
+export const PROGRESS = {
+  transcription:{status:"idle"},
+  download:"",
+  detectors:{stage:"idle", error:null},
+  watching:false,
+  clock:null,
+  shown:0
+};
+
 const TRANSCRIPTION_STAGES = ["audio", "listening", "assembling"];
 /* Recognition and voice separation are computed at the same time, so in
    the interface they are one step: showing two lit up at once would lie
@@ -36,21 +49,104 @@ const STAGE_RANGE = {
   done:[1, 1]
 };
 
-/* The finished transcript goes only into the project file in the study folder.
-   Status polling renders the result many times, so the project is created once. */
-function startProjectOnce(result){
-  if (TRANSCRIBER.projectStarted || !result || !result.text) return;
-  TRANSCRIBER.projectStarted = true;
-  PROJECT.candidate = null;
-  renderResumePrompt();
-  PROJECT.creating = createProject();
+/* Takes the session as the application tells it, and draws it. The client
+   calls this for every reply that carries a view. */
+export function applySession(view){
+  const before = SESSION.view;
+  SESSION.view = view;
+  const name = current => current.recording ? current.recording.name : "";
+  if (view.study && !before.study){
+    // The guide belongs to the series: fill it in right away.
+    if (view.study.guide) $("interviewGuide").value = view.study.guide;
+    void loadStudyWords();
+  }
+  if (view.state === "open"){
+    if (view.interview !== SESSION.interview) void showInterview(view);
+  } else {
+    if (SESSION.interview){
+      /* The application has let go of the interview: the window must too, or
+         it would keep showing work it can no longer save. */
+      SESSION.interview = "";
+      resetProofreading();
+      attachProofAudio("");
+      switchMode("transcriber");
+    }
+    if (view.state === "chosen" && name(view) !== name(before)){
+      $("interviewNotes").value = "";
+      void loadNotesFor(name(view));
+    }
+  }
+  if (view.state !== before.state || view.problem) $("transcribeError").textContent = view.problem || "";
+  clearInterval(PROGRESS.clock);
+  PROGRESS.clock = view.state === "transcribing" ? setInterval(updateTranscriptionClock, 1000) : null;
+  if (view.state !== "transcribing") PROGRESS.shown = 0;
+  renderSession();
+  watch();
+}
+
+/* Fetches the interview the application has open and shows it for proofreading. */
+async function showInterview(view){
+  SESSION.interview = view.interview;
+  try {
+    const state = await app.interview_view();
+    if (SESSION.view.interview !== view.interview) return;   // the session moved on meanwhile
+    resetProofreading();
+    PROOF.sourceName = state.recording || (view.recording && view.recording.name) || "";
+    PROOF.duration = state.duration;
+    PROOF.guide = state.guide;
+    PROOF.notes = state.notes;
+    takeTranscript(state.transcript);
+    /* The guide and notes saved with an interview go into their fields.
+       Where no guide was saved, the field keeps the study's. */
+    if (state.guide) $("interviewGuide").value = state.guide;
+    $("interviewNotes").value = state.notes || "";
+    switchMode("proofreading");
+    renderProof();
+    renderSession();
+    void runProofreading();
+  } catch (error){
+    SESSION.interview = "";
+    $("transcribeError").textContent = error.message || String(error);
+  }
+}
+
+/* One timer asks the application how far things have come, and only while
+   something is under way that ends by itself. */
+export function watch(){
+  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state)
+    || PROGRESS.detectors.stage === "models";
+  if (PROGRESS.watching || !underWay) return;
+  PROGRESS.watching = true;
+  setTimeout(async () => {
+    await hear();
+    PROGRESS.watching = false;
+    watch();
+  }, 600);
+}
+
+/* Asks once. If the session has moved since the page last heard, the reply
+   carries its view, and the client applies it. */
+export async function hear(){
+  let reply;
+  try {
+    reply = await app.progress(SESSION.view.version);
+  } catch (error){
+    return;
+  }
+  const loading = PROGRESS.detectors.stage;
+  PROGRESS.transcription = reply.transcription;
+  PROGRESS.download = reply.download;
+  PROGRESS.detectors = reply.detectors;
+  renderSession();
+  renderSetup();
+  // The detectors have arrived: the text can be searched now.
+  const settled = ["done", "failed"].includes(PROGRESS.detectors.stage);
+  if (loading !== PROGRESS.detectors.stage && settled && !$("anonymizerView").hidden) void searchPersonalData();
 }
 
 function overallTranscriptionProgress(status){
   let candidate;
-  if (status.status === "done"){
-    candidate = 1;
-  } else if (Number.isFinite(status.overall_fraction)){
+  if (Number.isFinite(status.overall_fraction)){
     candidate = Math.max(0, Math.min(1, status.overall_fraction));
   } else {
     const range = STAGE_RANGE[status.stage] || STAGE_RANGE.starting;
@@ -59,286 +155,27 @@ function overallTranscriptionProgress(status){
       : 0;
     candidate = range[0] + (range[1] - range[0]) * local;
   }
-  TRANSCRIBER.maxProgress = Math.max(TRANSCRIBER.maxProgress, candidate);
-  return TRANSCRIBER.maxProgress;
+  PROGRESS.shown = Math.max(PROGRESS.shown, candidate);
+  return PROGRESS.shown;
 }
 
 function renderTranscriptionStages(status){
   const stage = STAGE_ALIAS[status.stage] || status.stage;
   const current = TRANSCRIPTION_STAGES.indexOf(stage);
   document.querySelectorAll(".transcription-stage").forEach((element, index) => {
-    element.classList.toggle("done", status.status === "done" || (current >= 0 && index < current));
-    element.classList.toggle(
-      "active",
-      ACTIVE_TRANSCRIPTION.has(status.status) && index === current
-    );
+    element.classList.toggle("done", current >= 0 && index < current);
+    element.classList.toggle("active", index === current);
   });
 }
 
 function updateTranscriptionClock(){
-  const started = Number(TRANSCRIBER.status.started_at);
+  const started = Number(PROGRESS.transcription.started_at);
   $("transcriptionElapsed").textContent = started
     ? formatClock(Date.now() / 1000 - started)
     : "00:00";
 }
 
-export function renderTranscriber(){
-  const status = TRANSCRIBER.status || {status:"idle"};
-  const active = ACTIVE_TRANSCRIPTION.has(status.status);
-  const media = TRANSCRIBER.media;
-  const result = TRANSCRIBER.result || status.result;
-
-  $("mediaEmpty").hidden = !!media;
-  $("mediaSelected").hidden = !media;
-  if (media){
-    $("mediaName").textContent = media.name;
-    $("mediaMeta").textContent = [
-      media.extension,
-      formatBytes(media.size),
-      Number.isFinite(media.duration) ? formatClock(media.duration) : ""
-    ].filter(Boolean).join(" · ");
-  }
-
-  /* A recording is chosen into an open study: its work is saved, encrypted,
-     only there. */
-  $("btnChooseMedia").disabled = !TRANSCRIBER.bridgeReady || active || !STUDY.unlocked;
-  if (!media){
-    const hint = STUDY.unlocked ? "media.formats" : "media.study_first";
-    $("mediaEmpty").dataset.i18n = hint;
-    $("mediaEmpty").textContent = tr(hint);
-  }
-  $("btnTranscribe").disabled = !TRANSCRIBER.bridgeReady || !media || active;
-  $("speakerCount").disabled = active;
-  $("tabProofreading").disabled = active || (!result && !PROOF.turns.length);
-  $("tabAnonymizer").disabled = active;
-
-  const showProgress = ["running", "cancelling", "cancelled", "error"].includes(status.status);
-  $("transcriptionProgress").hidden = !showProgress;
-  $("transcriptionResult").hidden = status.status !== "done" || !result;
-  $("btnCancelTranscription").disabled = !active || status.status === "cancelling";
-
-  if (showProgress){
-    const titles = {
-      running:tr("transcribe.running"),
-      cancelling:tr("transcribe.cancelling"),
-      cancelled:tr("transcribe.cancelled"),
-      error:tr("transcribe.failed")
-    };
-    $("transcriptionHeading").textContent = titles[status.status] || tr("tab.transcriber");
-    $("transcriptionMessage").textContent = status.error || status.message || "";
-    const overall = overallTranscriptionProgress(status);
-    $("transcriptionFill").style.width = `${Math.round(overall * 100)}%`;
-    $("transcriptionFill").parentElement.setAttribute("aria-valuenow", String(Math.round(overall * 100)));
-    renderTranscriptionStages(status);
-    updateTranscriptionClock();
-  }
-
-  const showListen = status.status === "running" && !!media;
-  $("listenPrompt").hidden = !showListen;
-
-  if (status.status === "done" && result){
-    TRANSCRIBER.result = result;
-    startProjectOnce(result);
-    const speakers = new Set((result.turns || []).map(turn => turn.speaker)).size;
-    $("resultName").textContent = result.source_name || (media && media.name) || tr("result.default_name");
-    $("resultMeta").textContent =
-      `${formatClock(result.duration)} · ${tr("result.speakers", {n: speakers})} · ${tr("result.turns", {n: (result.turns || []).length})}`;
-    $("transcriptOutput").textContent = result.text || "";
-  }
-}
-
-export function stopTranscriptionTimers(){
-  clearTimeout(TRANSCRIBER.pollTimer);
-  clearInterval(TRANSCRIBER.clockTimer);
-  TRANSCRIBER.pollTimer = null;
-  TRANSCRIBER.clockTimer = null;
-}
-
-export async function pollTranscription(){
-  try {
-    TRANSCRIBER.status = await app.get_transcription_status();
-    if (TRANSCRIBER.status.result) TRANSCRIBER.result = TRANSCRIBER.status.result;
-    renderTranscriber();
-    if (ACTIVE_TRANSCRIPTION.has(TRANSCRIBER.status.status)){
-      TRANSCRIBER.pollTimer = setTimeout(pollTranscription, 600);
-      if (!TRANSCRIBER.clockTimer){
-        TRANSCRIBER.clockTimer = setInterval(updateTranscriptionClock, 1000);
-      }
-    } else {
-      stopTranscriptionTimers();
-    }
-  } catch (error) {
-    stopTranscriptionTimers();
-    $("transcribeError").textContent = error.message || String(error);
-  }
-}
-
-export async function chooseMedia(){
-  $("transcribeError").textContent = "";
-  try {
-    const selected = await app.choose_media();
-    if (selected.cancelled) return;
-    TRANSCRIBER.media = selected;
-    TRANSCRIBER.result = null;
-    TRANSCRIBER.status = {status:"idle"};
-    TRANSCRIBER.maxProgress = 0;
-    TRANSCRIBER.projectStarted = false;
-    PROJECT.ready = false;
-    PROJECT.state = null;
-    PROJECT.creating = null;
-    PROJECT.path = selected.project || "";
-    PROJECT.error = "";
-    resetProofreading();
-    attachProofAudio(selected.audio_token || "", selected.parts || []);
-    renderTranscriber();
-    await lookForSavedProject();
-  } catch (error) {
-    $("transcribeError").textContent = error.message || String(error);
-  }
-}
-
-export async function startTranscription(){
-  $("transcribeError").textContent = "";
-  try {
-    const speakerCount = Number($("speakerCount").value);
-    await app.start_transcription(speakerCount);
-    resetProofreading();
-    TRANSCRIBER.result = null;
-    TRANSCRIBER.maxProgress = 0;
-    TRANSCRIBER.projectStarted = false;
-    TRANSCRIBER.status = {
-      status:"running", stage:"starting", message:tr("transcribe.starting"),
-      fraction:0, overall_fraction:0, started_at:Date.now() / 1000
-    };
-    renderTranscriber();
-    stopTranscriptionTimers();
-    pollTranscription();
-  } catch (error) {
-    $("transcribeError").textContent = error.message || String(error);
-  }
-}
-
-export async function resetTranscription(){
-  try { await app.reset_transcription(); } catch (error) {}
-  stopTranscriptionTimers();
-  TRANSCRIBER.media = null;
-  TRANSCRIBER.result = null;
-  TRANSCRIBER.status = {status:"idle"};
-  TRANSCRIBER.maxProgress = 0;
-  TRANSCRIBER.projectStarted = false;
-  PROJECT.ready = false;
-  PROJECT.state = null;
-  PROJECT.creating = null;
-  PROJECT.path = "";
-  PROJECT.candidate = null;
-  renderResumePrompt();
-  attachProofAudio("");
-  resetProofreading();
-  $("interviewGuide").value = "";
-  $("interviewNotes").value = "";
-  $("transcribeError").textContent = "";
-  renderTranscriber();
-}
-
-/* The work on an interview lives in its file, which the application keeps:
-   the window asks for it and shows it. */
-export const PROJECT = {
-  ready:false,
-  path:"",
-  state:null,
-  creating:null,
-  error:"",
-  candidate:null
-};
-
-async function createProject(){
-  try {
-    const saved = await app.interview_create($("interviewGuide").value.trim(),
-      $("interviewNotes").value.trim()
-    );
-    PROJECT.ready = true;
-    PROJECT.state = saved.state || null;
-    PROJECT.path = saved.path || "";
-    PROJECT.error = "";
-  } catch (error){
-    PROJECT.ready = false;
-    PROJECT.state = null;
-    PROJECT.error = error.message || String(error);
-  }
-}
-
-/* The guide and notes the person wrote for this interview are saved as
-   soon as the window notices they changed. */
-export function saveContext(){
-  if (PROJECT.ready) void app.interview_save_context(PROOF.guide, PROOF.notes).catch(() => {});
-}
-
-export function renderResumePrompt(){
-  const state = PROJECT.candidate;
-  $("resumeSection").hidden = !state;
-  if (!state) return;
-  $("resumeMeta").textContent = trn("count.turns", state.transcript.order.length);
-}
-
-async function lookForSavedProject(){
-  PROJECT.candidate = null;
-  renderResumePrompt();
-  try {
-    const found = await app.interview_load();
-    if (found.state){
-      PROJECT.candidate = found.state;
-      PROJECT.path = found.path || "";
-      showSavedContext(found.state);
-    }
-  } catch (error){
-    PROJECT.candidate = null;
-  }
-  renderResumePrompt();
-}
-
-/* The guide and notes saved with an interview go into their fields as soon
-   as the interview is found. Where nothing was saved, the field keeps what
-   the study's documents put there. */
-function showSavedContext(state){
-  if (state.guide) $("interviewGuide").value = state.guide;
-  if (state.notes) $("interviewNotes").value = state.notes;
-}
-
-export function resumeSavedProject(){
-  const state = PROJECT.candidate;
-  if (!state) return;
-  resetProofreading();
-  PROOF.sourceName = state.recording || (TRANSCRIBER.media && TRANSCRIBER.media.name) || "";
-  PROOF.duration = state.duration;
-  PROOF.guide = state.guide;
-  PROOF.notes = state.notes;
-  takeTranscript(state.transcript);
-  showSavedContext(state);
-  PROJECT.ready = true;
-  PROJECT.state = state;
-  PROJECT.candidate = null;
-  renderResumePrompt();
-  TRANSCRIBER.result = {
-    source_name:PROOF.sourceName,
-    duration:PROOF.duration,
-    turns:PROOF.turns,
-    text:""
-  };
-  switchMode("proofreading");
-  renderProof();
-  renderTranscriber();
-  void runProofreading();
-}
-
-/* Twenty interviews are one piece of work, not twenty different ones. What they
-   usually share is the guide, the programme and the "do not anonymise" list; the program
-   learns about this from the folder that the person picks once.
-   By team convention the file name already contains the series code, the
-   interviewer's initials, the number and the pseudonym, so there is no need to ask
-   for all that separately — reading it is enough. */
-export const STUDY = {folder:"", title:"", recordings:[], problems:[], chosen:"", documents:[], team:false, unlocked:false};
-
-/* What the program knows about an interview by looking at its project file.
+/* What the program knows about an interview by looking at its file.
    A recording in the folder is only the start of the work, not the work itself: an
    interview whose audio file has already been deleted stays in the list and opens. */
 function describeRecording(recording){
@@ -355,26 +192,172 @@ function describeRecording(recording){
   return parts.join(" · ");
 }
 
-export function renderStudy(){
-  $("studyTitle").textContent = STUDY.title
-    ? tr("study.titled", {title: STUDY.title})
-    : (STUDY.folder ? tr("study.untitled") : tr("study.none"));
-  const recordingCount = STUDY.recordings.length;
-  $("studyMeta").textContent = STUDY.folder
-    ? [STUDY.folder, recordingCount ? trn("count.interviews", recordingCount) : tr("study.no_interviews")]
-        .filter(Boolean).join(" · ")
-    : tr("study.choose_hint");
+/* Draws the first tab from the session and the progress last heard. */
+export function renderSession(){
+  const view = SESSION.view;
+  const study = view.study;
+  const recording = view.recording;
+  const transcribing = view.state === "transcribing";
+  const status = PROGRESS.transcription;
 
-  $("studyProblems").hidden = !STUDY.problems.length;
-  $("studyProblems").innerHTML = STUDY.problems.map(esc).join("<br>");
+  /* Twenty interviews are one piece of work, not twenty different ones: the
+     program learns what they share from the folder the person picks once. */
+  $("studyTitle").textContent = study && study.title
+    ? tr("study.titled", {title: study.title})
+    : (view.folder ? tr("study.untitled") : tr("study.none"));
+  const interviews = study ? study.recordings : [];
+  if (view.state === "preparing"){
+    /* The first time a language is used its models are downloaded, and
+       that takes a while: the window says what is being fetched. */
+    $("studyMeta").textContent = PROGRESS.download || tr("study.preparing");
+  } else if (view.folder){
+    $("studyMeta").textContent = [
+      view.folder,
+      study ? (interviews.length ? trn("count.interviews", interviews.length) : tr("study.no_interviews")) : ""
+    ].filter(Boolean).join(" · ");
+  } else {
+    $("studyMeta").textContent = tr("study.choose_hint");
+  }
+  const problems = study ? study.problems : [];
+  $("studyProblems").hidden = !problems.length;
+  $("studyProblems").innerHTML = problems.map(esc).join("<br>");
+  $("studyList").hidden = !interviews.length;
+  $("studyList").innerHTML = interviews.map((item, index) => {
+    const on = (recording && item.name === recording.name) || (view.interview && item.project === view.interview);
+    return `
+    <button class="study-item ${on ? "on" : ""}" data-recording="${index}" ${transcribing ? "disabled" : ""}>
+      ${esc(item.label)}
+      <small>${esc(describeRecording(item))}</small>
+    </button>`;
+  }).join("");
+  renderStudyVersion(study && study.version);
+  renderLastStudy();
+  $("btnStudyFolder").disabled = !SESSION.bridge || transcribing;
 
-  $("studyList").hidden = !recordingCount;
-  $("studyList").innerHTML = STUDY.recordings.map((recording, index) => `
-    <button class="study-item ${recording.name === STUDY.chosen ? "on" : ""}"
-            data-recording="${index}">
-      ${esc(recording.label)}
-      <small>${esc(describeRecording(recording))}</small>
-    </button>`).join("");
+  $("mediaEmpty").hidden = !!recording;
+  $("mediaSelected").hidden = !recording;
+  if (recording){
+    $("mediaName").textContent = recording.name;
+    $("mediaMeta").textContent = [
+      recording.extension,
+      formatBytes(recording.size),
+      Number.isFinite(recording.duration) ? formatClock(recording.duration) : ""
+    ].filter(Boolean).join(" · ");
+  } else {
+    /* A recording is chosen into an open study: its work is saved, encrypted,
+       only there. */
+    const hint = study ? "media.formats" : "media.study_first";
+    $("mediaEmpty").dataset.i18n = hint;
+    $("mediaEmpty").textContent = tr(hint);
+  }
+  $("btnChooseMedia").disabled = !SESSION.bridge || !study || transcribing;
+  /* A recording whose interview is open can be transcribed again, which
+     replaces the work: the button says so, and asks first. */
+  const again = view.state === "open" ? "transcribe.again" : "transcribe.start";
+  $("btnTranscribe").dataset.i18n = again;
+  $("btnTranscribe").textContent = tr(again);
+  $("btnTranscribe").disabled = !SESSION.bridge || !recording || transcribing;
+  $("speakerCount").disabled = transcribing;
+  $("tabProofreading").disabled = view.state !== "open";
+  $("tabAnonymizer").disabled = view.state !== "open";
+
+  $("transcriptionProgress").hidden = !transcribing;
+  $("listenPrompt").hidden = !transcribing;
+  $("btnCancelTranscription").disabled = !transcribing || status.status === "cancelling";
+  if (transcribing){
+    $("transcriptionHeading").textContent =
+      tr(status.status === "cancelling" ? "transcribe.cancelling" : "transcribe.running");
+    $("transcriptionMessage").textContent = status.message || "";
+    const overall = overallTranscriptionProgress(status);
+    $("transcriptionFill").style.width = `${Math.round(overall * 100)}%`;
+    $("transcriptionFill").parentElement.setAttribute("aria-valuenow", String(Math.round(overall * 100)));
+    renderTranscriptionStages(status);
+    updateTranscriptionClock();
+  }
+}
+
+/* What the buttons of the tab ask for. Each asks the application and leaves
+   the rest to the view that comes back; what goes wrong is said by the tab. */
+async function asking(what){
+  $("transcribeError").textContent = "";
+  try {
+    return await what();
+  } catch (error){
+    $("transcribeError").textContent = error.message || String(error);
+    return null;
+  }
+}
+
+/* folder: a known study folder; empty asks for one in the folder picker.
+   Every file of the study is encrypted with one password: set when the
+   study is started, asked once per session to open it. */
+export function openStudyFolder(folder = ""){
+  return asking(async () => {
+    const chosen = await app.study_open(folder);
+    if (chosen.cancelled) return;
+    let complaint = "";
+    while (SESSION.view.state === "locked"){
+      const view = SESSION.view;
+      const mode = view.exists ? "unlock" : "new";
+      /* A new study is asked which language its interviews are recorded in,
+         named in the language of the interface. The one the interface is in
+         is offered first. */
+      const names = new Intl.DisplayNames([UI_LANG], {type:"language"});
+      const named = code => names.of(code).replace(/^./u, first => first.toLocaleUpperCase(UI_LANG));
+      $("studyLanguage").replaceChildren(...view.languages.map(code => new Option(named(code), code)));
+      if (view.languages.includes(UI_LANG)) $("studyLanguage").value = UI_LANG;
+      const password = await askStudyPassword(mode, complaint);
+      if (!password) return;
+      try {
+        await (mode === "new"
+          ? app.study_create(password, $("studyLanguage").value)
+          : app.study_unlock(password));
+      } catch (error){
+        // A wrong password is asked for again; anything else ends the attempt.
+        if (error.kind !== "wrong_password") throw error;
+        complaint = error.message || tr("study.password_wrong");
+      }
+    }
+  });
+}
+
+/* An interview of the study, by its place in the list: its work opens if
+   there is any, and otherwise its recording is chosen. */
+export function openInterview(index){
+  const item = SESSION.view.study && SESSION.view.study.recordings[index];
+  if (item) void asking(() => app.open_interview(item.key));
+}
+
+/* A recording that is not in the study's folder, through the file picker. */
+export function chooseRecording(){
+  return asking(() => app.choose_recording());
+}
+
+export function startTranscription(){
+  return asking(async () => {
+    const asked = [
+      Number($("speakerCount").value), $("interviewGuide").value.trim(), $("interviewNotes").value.trim()
+    ];
+    if (SESSION.view.state !== "open"){
+      await app.transcribe(...asked);
+    } else if (confirm(tr("transcribe.again_warning"))){
+      await app.transcribe_again(...asked);
+    }
+    await hear();
+  });
+}
+
+export function cancelTranscription(){
+  return asking(async () => {
+    await app.cancel_transcription();
+    await hear();
+  });
+}
+
+/* The guide and notes the person wrote for this interview are saved as
+   soon as the window notices they changed. */
+export function saveContext(){
+  if (SESSION.view.state === "open") void app.interview_save_context(PROOF.guide, PROOF.notes).catch(() => {});
 }
 
 /* Notes belong to a specific conversation and are filled in once it has been
@@ -396,7 +379,7 @@ export const LAST_STUDY = {folder:""};
 
 function renderLastStudy(){
   const button = $("btnLastStudy");
-  button.hidden = !LAST_STUDY.folder || STUDY.unlocked;
+  button.hidden = !LAST_STUDY.folder || !!SESSION.view.study || SESSION.view.state === "preparing";
   button.title = LAST_STUDY.folder;
 }
 
@@ -410,118 +393,7 @@ export async function loadLastStudy(){
   renderLastStudy();
 }
 
-/* folder: a known study folder; empty asks for one in the folder picker. */
-export async function openStudyFolder(folder = ""){
-  try {
-    const chosen = await app.study_open(folder);
-    if (chosen.cancelled) return;
-    /* The program has let go of the previous study and its recording: the
-       window must too, or it would keep showing work it can no longer save. */
-    STUDY.unlocked = false;
-    /* The detectors are those of a study's language: loaded anew for this one. */
-    SETUP.requested = false;
-    SETUP.stage = "idle";
-    STUDY.folder = chosen.folder;
-    STUDY.title = "";
-    STUDY.recordings = [];
-    STUDY.problems = [];
-    STUDY.documents = [];
-    await resetTranscription();
-    renderStudy();
-    renderLastStudy();
-    /* Every file of the study is encrypted with one password: set when the
-       study is started, asked once per session to open it. */
-    const mode = chosen.exists ? "unlock" : "new";
-    /* A new study is asked which language its interviews are recorded in,
-       named in the language of the interface. The one the interface is in
-       is offered first. */
-    const names = new Intl.DisplayNames([UI_LANG], {type:"language"});
-    const named = code => names.of(code).replace(/^./u, first => first.toLocaleUpperCase(UI_LANG));
-    $("studyLanguage").replaceChildren(...chosen.languages.map(code => new Option(named(code), code)));
-    if (chosen.languages.includes(UI_LANG)) $("studyLanguage").value = UI_LANG;
-    let found = null;
-    let complaint = "";
-    while (!found){
-      const password = await askStudyPassword(mode, complaint);
-      if (!password) return;
-      /* The first time a language is used its models are downloaded, and
-         that takes a while: the window says what is being fetched. */
-      const watching = setInterval(async () => {
-        const state = await app.models_state().catch(() => null);
-        if (state && state.message) $("studyMeta").textContent = state.message;
-      }, 800);
-      try {
-        found = await (mode === "new"
-          ? app.study_create(password, $("studyLanguage").value)
-          : app.study_unlock(password)
-        ).finally(() => clearInterval(watching));
-      } catch (error){
-        // A wrong password is asked for again; anything else ends the attempt.
-        if (error.kind !== "wrong_password") throw error;
-        complaint = error.message || tr("study.password_wrong");
-      }
-    }
-    STUDY.unlocked = true;
-    LAST_STUDY.folder = found.folder;
-    renderLastStudy();
-    STUDY.folder = found.folder;
-    STUDY.title = found.title || "";
-    STUDY.recordings = found.recordings || [];
-    STUDY.problems = found.problems || [];
-    STUDY.documents = found.documents || [];
-    // The guide and programme belong to the series: fill them in right away.
-    if (found.guide) $("interviewGuide").value = found.guide;
-    renderStudy();
-    renderStudyVersion(found.version);
-    renderTranscriber();
-    void loadStudyWords();
-  } catch (error){
-    $("transcribeError").textContent = error.message || String(error);
-  }
-}
-
-export async function useRecording(index){
-  const recording = STUDY.recordings[index];
-  if (!recording) return;
-  $("transcribeError").textContent = "";
-  try {
-    if (!recording.audio){
-      /* The audio file is gone but the work exists — open it without the audio. */
-      if (!recording.project) throw new Error(tr("study.nothing_for_interview"));
-      const opened = await app.interview_open(recording.project);
-      STUDY.chosen = recording.name;
-    void loadNotesFor(recording.name);
-      void loadNotesFor(recording.name);
-      TRANSCRIBER.media = null;
-      PROJECT.path = opened.path || "";
-      PROJECT.candidate = opened.state || null;
-      attachProofAudio("");
-      renderStudy();
-      renderTranscriber();
-      renderResumePrompt();
-      if (PROJECT.candidate) resumeSavedProject();
-      return;
-    }
-    const selected = await app.choose_media(recording.paths[0], recording.paths);
-    STUDY.chosen = recording.name;
-    TRANSCRIBER.media = selected;
-    TRANSCRIBER.result = null;
-    TRANSCRIBER.status = {status:"idle"};
-    TRANSCRIBER.maxProgress = 0;
-    TRANSCRIBER.projectStarted = false;
-    PROJECT.ready = false;
-    PROJECT.state = null;
-    PROJECT.creating = null;
-    resetProofreading();
-    attachProofAudio(selected.audio_token || "", selected.parts || []);
-    renderStudy();
-    renderTranscriber();
-    await lookForSavedProject();
-  } catch (error){
-    $("transcribeError").textContent = error.message || String(error);
-  }
-}
-
+/* The words the study remembers. */
 export const STUDY_WORDS = {list:[]};
 
 export function renderStudyWords(){
@@ -554,7 +426,6 @@ function renderStudyVersion(studyVersion){
   /* The teamwork buttons are shown only to those who started the work
      from a study file from the lead. Whoever just needs a transcript of their own
      interview doesn't need to know they exist. */
-  STUDY.team = hasTeam;
   $("btnSendToTeam").hidden = !hasTeam;
   if (!hasTeam) return;
   const parts = [tr("study.version", {version: studyVersion.version})];

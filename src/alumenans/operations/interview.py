@@ -17,18 +17,7 @@ from alumenans.lexicon import in_dictionary, study_lexicon
 from alumenans.open_interview import OpenFindings, OpenInterview
 from alumenans.operations.application import researcher_name
 from alumenans.proofreading import check, shown
-from alumenans.session import (
-    WITH_STUDY,
-    Chosen,
-    Moved,
-    Open,
-    Refused,
-    State,
-    Study,
-    Unlocked,
-    operation,
-    transition,
-)
+from alumenans.session import WITH_STUDY, Chosen, Open, Recording, Refused, Study, Transcribing, Unlocked, operation
 from alumenans.storage.exchange import build_export, export_name
 from alumenans.storage.interview_store import (
     INTERVIEW_SUFFIX,
@@ -45,101 +34,61 @@ log = logging.getLogger(__name__)
 # -- opening -------------------------------------------------------------------
 
 
-def _opened(study: Study, path, transcription=None) -> tuple[OpenInterview, dict] | None:
-    """The interview in the file at `path`, ready to be worked on, and what
-    the window shows of it; None if the file holds no interview. With
-    `transcription`, a transcription result and the interview's details,
-    the file is started anew from them."""
+def opened(study: Study, path: Path) -> OpenInterview | None:
+    """The interview in the file at `path`, ready to be worked on; None if
+    the file holds no interview."""
 
     store = InterviewStore(path, study.secret)
     try:
-        if transcription is not None:
-            result, details = transcription
-            machine = from_machine_turns(result.get("turns") or [])
-            store.create(machine, details)
-            interview = Interview(transcript=machine)
-        else:
-            interview = store.load()
-            details = store.details()
-            if details is not None and details.language != study.language.code:
-                raise InterviewFileError(t("project.other_language"))
+        interview = store.load()
+        details = store.details()
+        if details is not None and details.language != study.language.code:
+            raise InterviewFileError(t("project.other_language"))
         if interview is None:
             store.close()
             return None
     except BaseException:
         store.close()
         raise
-    opened = OpenInterview(store, interview, study.language)
-    return opened, {
+    return OpenInterview(store, interview, study.language)
+
+
+def created(study: Study, recording: Recording, result: dict, guide: str, notes: str) -> OpenInterview:
+    """The interview that a finished transcription of the recording makes,
+    in its file in the study's folder. Work that the file held is replaced."""
+
+    store = InterviewStore(interview_path_for(recording.first, study.folder), study.secret)
+    try:
+        machine = from_machine_turns(result.get("turns") or [])
+        store.create(
+            machine,
+            Details(
+                recording=str(result.get("source_name") or ""),
+                duration=float(result.get("duration") or 0.0),
+                guide=guide,
+                notes=notes,
+                language=study.language.code,
+            ),
+        )
+    except BaseException:
+        store.close()
+        raise
+    return OpenInterview(store, Interview(transcript=machine), study.language)
+
+
+@operation(Open)
+def interview_view(state: Open):
+    """The whole open interview, and what is known about it besides. The
+    window asks when it sees an interview open that it does not hold."""
+
+    details = state.interview.details()
+    return {
         "recording": details.recording,
         "duration": details.duration,
         "guide": details.guide,
         "notes": details.notes,
-        "transcript": opened.view(),
+        "transcript": state.interview.view(),
     }
-
-
-@transition(Chosen, Open)
-def interview_create(state: Chosen | Open, guide: str = "", notes: str = "", *, shell):
-    """Starts the work on the chosen recording from the transcription
-    that has just finished."""
-
-    result = shell.transcriber.status().get("result")
-    if state.recording is None or not result:
-        raise Refused(t("api.no_source_audio"))
-    path = interview_path_for(state.recording.first, state.study.folder)
-    details = Details(
-        recording=str(result.get("source_name") or ""),
-        duration=float(result.get("duration") or 0.0),
-        guide=guide,
-        notes=notes,
-        language=state.study.language.code,
-    )
-    interview, view = _opened(state.study, path, (result, details))
-    return Moved(Open(state.study, interview, state.recording), {"state": view, "path": str(path)})
-
-
-@transition()
-def interview_load(state: State):
-    """Opens the work saved for the chosen recording, if there is any."""
-
-    recording = getattr(state, "recording", None)
-    if recording is None:
-        # An interview open without its recording is closed, as any is.
-        return Moved(Unlocked(state.study), {"state": None}) if isinstance(state, Open) else {"state": None}
-    path = interview_path_for(recording.first, state.study.folder)
-    if not path.is_file():
-        return Moved(Chosen(state.study, recording), {"state": None})
-    opened = _opened(state.study, path)
-    if opened is None:
-        return Moved(Chosen(state.study, recording), {"state": None, "path": str(path)})
-    interview, view = opened
-    return Moved(Open(state.study, interview, recording), {"state": view, "path": str(path)})
-
-
-@transition(*WITH_STUDY)
-def interview_open(state: Unlocked | Chosen | Open, path: str = "", *, shell):
-    """Opens the work on an interview whose recording no longer exists.
-
-    A recording is deleted as soon as the interview has been processed.
-    The transcript and the anonymization key outlive it, and the person
-    must be able to get to them without the audio."""
-
-    target = Path(path).expanduser()
-    if not target.is_file():
-        raise Refused(t("api.work_file_not_found"))
-    # The secret belongs to the study: a file from elsewhere won't open
-    # with it, and would be saved outside the study.
-    if target.parent.resolve() != Path(state.study.folder).resolve():
-        raise Refused(t("api.work_outside_study"))
-    if shell.transcribing():
-        raise Refused(t("api.stop_transcription_first"))
-    shell.transcriber.reset()
-    opened = _opened(state.study, target)
-    if opened is None:
-        return Moved(Unlocked(state.study), {"state": None, "path": str(target), "audio": False})
-    interview, view = opened
-    return Moved(Open(state.study, interview, None), {"state": view, "path": str(target), "audio": False})
 
 
 @operation(Open)
@@ -234,7 +183,7 @@ def interview_check(state: Open, guide: str = "", notes: str = ""):
 
 
 @operation(*WITH_STUDY)
-def known_words(state: Unlocked | Chosen | Open, words: list[str]):
+def known_words(state: Unlocked | Chosen | Transcribing | Open, words: list[str]):
     """For each of the words, whether the dictionary of the study's
     language has it. Replacing throughout the text asks: it has to tell
     a name from an ordinary word that is spelled the same."""
