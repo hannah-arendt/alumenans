@@ -177,7 +177,8 @@ class InstallerContentsTests(unittest.TestCase):
 class ResourceTests(unittest.TestCase):
     def test_interface_and_dictionary_live_in_the_package(self):
         for path in (
-            RESOURCES / "app.html",
+            RESOURCES / "page" / "index.html",
+            RESOURCES / "page" / "main.js",
             RESOURCES / "ALumenans_logo.ico",
             RESOURCES / "ALumenans_logo.png",
             PACKAGE_DIR / "languages" / "ru" / "public-names.txt",

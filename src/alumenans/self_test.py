@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -55,7 +56,7 @@ def _check_imports() -> str:
 def _check_resources() -> str:
     from alumenans.paths import RESOURCES
 
-    for name in ("app.html", "i18n.js", "ALumenans_logo.ico"):
+    for name in ("page/index.html", "page/main.js", "page/i18n.js", "ALumenans_logo.ico"):
         if not (RESOURCES / name).is_file():
             raise AssertionError(f"missing {RESOURCES / name}")
     return str(RESOURCES)
@@ -94,11 +95,11 @@ def _check_languages() -> str:
 
 
 def _check_http() -> str:
-    from http.server import ThreadingHTTPServer
+    from alumenans.session import Session
 
     from alumenans import server as http
 
-    server = ThreadingHTTPServer(("127.0.0.1", http.free_port()), http.Handler)
+    server = http.Server(http.free_port(), Session())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Never go through a proxy for loopback, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -109,22 +110,29 @@ def _check_http() -> str:
         if b"<html" not in screen.lower():
             raise AssertionError("GET / did not return the screen")
         # The screen's text lives in a separate script; without it every label is a bare key.
-        with opener.open(base + "/i18n.js", timeout=30) as response:
+        with opener.open(base + "/page/i18n.js", timeout=30) as response:
             if b"const I18N" not in response.read():
-                raise AssertionError("GET /i18n.js did not return the interface catalog")
-        health = urllib.request.Request(
-            base + "/health", headers={http.SESSION_HEADER: http.SESSION_SECRET}
-        )
-        with opener.open(health, timeout=30) as response:
-            json.loads(response.read())
-        # Without the launch's secret the server must refuse.
-        try:
-            opener.open(base + "/health", timeout=30).close()
-        except urllib.error.HTTPError as error:
-            if error.code != 403:
-                raise
-        else:
-            raise AssertionError("GET /health answered without the session secret")
+                raise AssertionError("GET /page/i18n.js did not return the interface catalog")
+        # The page's script is modules: one that is missing, or is not served
+        # as a script, leaves a window in which nothing answers.
+        with opener.open(base + "/page/main.js", timeout=30) as response:
+            modules = re.findall(r'from "\./([\w.]+)"', response.read().decode("utf-8"))
+        if not modules:
+            raise AssertionError("GET /page/main.js imports nothing")
+        for name in modules:
+            with opener.open(f"{base}/page/{name}", timeout=30) as response:
+                if not response.headers["Content-Type"].startswith("text/javascript"):
+                    raise AssertionError(f"GET /page/{name} is not served as a script")
+        # The recording is given only with the launch's secret: 403 without
+        # it, and with it 404 here, where no recording is chosen.
+        for headers, expected in (({}, 403), ({http.SESSION_HEADER: http.SESSION_SECRET}, 404)):
+            try:
+                opener.open(urllib.request.Request(base + "/audio", headers=headers), timeout=30).close()
+            except urllib.error.HTTPError as error:
+                if error.code != expected:
+                    raise
+            else:
+                raise AssertionError("GET /audio answered with no recording chosen")
     finally:
         server.shutdown()
         server.server_close()

@@ -6,7 +6,8 @@ import re
 import unittest
 
 from alumenans import file_names, languages, lexicon, models
-from alumenans.paths import PACKAGE_DIR, RESOURCES
+from alumenans.i18n import screen_sources
+from alumenans.paths import PACKAGE_DIR
 from alumenans.text import key
 
 # The lines of the page's script that still hold text of a language: the
@@ -96,8 +97,9 @@ class QuarantineTests(unittest.TestCase):
                     self.assertEqual(_strings_with_foreign_letters(path.read_text(encoding="utf-8")), [])
 
     def test_the_page_s_script_is_ascii(self):
-        page = (RESOURCES / "app.html").read_text(encoding="utf-8")
-        script = "\n".join(re.findall(r"<script>(.*?)</script>", page, flags=re.S))
+        script = "\n".join(
+            text for name, text in screen_sources().items() if name.endswith(".js") and name != "i18n.js"
+        )
         # Comments may quote what they like.
         script = re.sub(r"/\*.*?\*/", lambda found: "\n" * found.group().count("\n"), script, flags=re.S)
         lines = [line for line in script.splitlines() if _foreign(re.sub(r"(^|\s)//.*", "", line))]

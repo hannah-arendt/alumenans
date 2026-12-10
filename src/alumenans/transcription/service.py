@@ -88,6 +88,8 @@ class TranscriptionManager:
         self._cancel_file: Path | None = None
         self._cancel_requested = False
         self._generation = 0
+        # Told how the running job ended: see `start`.
+        self._finished = None
         self._state = self._idle_state()
 
     @staticmethod
@@ -116,8 +118,12 @@ class TranscriptionManager:
         source_path,
         language: str,
         speaker_count: int = 2,
+        finished=None,
     ) -> dict:
         # `language` is the code of the language of the recording.
+        # `finished`, if given, is called once when the job ends, on the
+        # manager's thread, with its status ("done", "cancelled" or "error"),
+        # the result and the error.
         # An interrupted interview arrives as several files. For everything
         # else it is one recording: one transcript, one set of speakers,
         # continuous time.
@@ -142,6 +148,7 @@ class TranscriptionManager:
             generation = self._generation
             self._cancel_requested = False
             self._cancel_file = None
+            self._finished = finished
             self._state = {
                 "status": "running",
                 "stage": "starting",
@@ -254,6 +261,9 @@ class TranscriptionManager:
             self._state["finished_at"] = time.time()
             self._process = None
             self._cancel_file = None
+            finished, self._finished = self._finished, None
+        if finished is not None:
+            finished(status, result, error)
 
     def _run(
         self,

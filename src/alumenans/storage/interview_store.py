@@ -297,6 +297,19 @@ class InterviewStore:
         ).fetchone()
         return None if row is None else Details(*row)
 
+    def remember_recording(self, files) -> None:
+        """Where the recording's files are on this computer. A recording need
+        not be in the study's folder, and the interview has to find it again
+        to be listened to. Kept beside the schema's version, as a fact that a
+        file may lack: nothing depends on it."""
+
+        connection = self.connect()
+        with connection:
+            connection.execute(
+                "INSERT OR REPLACE INTO meta VALUES ('recording_files', ?)",
+                (json.dumps([str(file) for file in files]),),
+            )
+
     def save_context(self, guide: str, notes: str) -> None:
         """What the person wrote for this interview: its guide and notes."""
 
@@ -475,7 +488,15 @@ def summarize(path: str | Path, secret: StudySecret) -> dict | None:
             "turns": turns,
             "edited": edited,
             "key_entries": key_entries,
+            "recording_files": _recording_files(connection),
         }
+
+
+def _recording_files(connection: sqlite3.Connection) -> list[str]:
+    """Where the recording was when it was last used with the interview."""
+
+    row = connection.execute("SELECT value FROM meta WHERE key = 'recording_files'").fetchone()
+    return [] if row is None else json.loads(row[0])
 
 
 def _schema_version(connection: sqlite3.Connection) -> str | None:

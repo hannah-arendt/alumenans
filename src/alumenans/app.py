@@ -18,7 +18,6 @@ models are loaded.
 import os
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from alumenans import i18n
@@ -40,7 +39,7 @@ from alumenans.launch import (
 )
 from alumenans import logs
 from alumenans.server import (
-    Handler,
+    Server,
     SCREEN,
     SESSION_PARAMETER,
     SESSION_SECRET,
@@ -89,7 +88,7 @@ def open_window(url, api, *, hidden=False):
             # work at all: there was nothing to select.
             text_select=True,
         )
-        api.bind_window(window)
+        api._shell.window = window
         webview.start(icon=str(ICON) if ICON.exists() else None)
         return None
     except Exception as error:
@@ -147,15 +146,14 @@ def main():
         show_error(t("launch.prepare_failed") + NL2 + error + hint)
         return 1
 
-    port = free_port()
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-
     transcriber = TranscriptionManager()
     api = AppApi(
         transcriber,
         ready_callback=lambda: signal_setup_window_close(setup_handle),
     )
+    port = free_port()
+    server = Server(port, api._session)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     window_error = open_window(
         f"http://127.0.0.1:{port}/?lang={i18n.get_language()}&{SESSION_PARAMETER}={SESSION_SECRET}",
         api,

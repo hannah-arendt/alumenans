@@ -242,6 +242,13 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.save(edited, start)
         self.store.save_key_archive(b"PK-encrypted", 3)
         self.store.close()
+        # A file that was never told where its recording is knows of none.
+        self.assertEqual(summarize(self.path, self.secret)["recording_files"], [])
+        self.store.remember_recording([Path("elsewhere", "recording.mp3")])
+        # Starting anew from another transcription keeps it: it is of the same recording.
+        self.store.create(machine, DETAILS)
+        self.store.save(edited, start)
+        self.store.close()
         self.assertEqual(
             summarize(self.path, self.secret),
             {
@@ -252,6 +259,7 @@ class InterviewStoreTests(unittest.TestCase):
                 "turns": 4,
                 "edited": 1,
                 "key_entries": 3,
+                "recording_files": [str(Path("elsewhere", "recording.mp3"))],
             },
         )
         with self.assertRaises(cipher.CipherError):

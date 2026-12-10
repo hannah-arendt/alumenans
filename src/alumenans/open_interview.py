@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import replace
+from pathlib import Path
 from typing import Callable, Sequence
 
 from alumenans.document import interview as actions
@@ -38,7 +39,7 @@ from alumenans.document.transcript import (
     changed_turns,
 )
 from alumenans.languages import PSEUDONYM_KEYS, Language
-from alumenans.storage.interview_store import InterviewStore
+from alumenans.storage.interview_store import Details, InterviewStore
 from alumenans.text import letters
 
 
@@ -88,6 +89,30 @@ class OpenInterview:
     @property
     def value(self) -> Interview:
         return self._value
+
+    # -- the file --------------------------------------------------------------
+
+    @property
+    def path(self) -> Path:
+        return self._store.path
+
+    def details(self) -> Details | None:
+        with self._lock:
+            return self._store.details()
+
+    def save_context(self, guide: str, notes: str) -> None:
+        """Saves the guide and the notes the person wrote for this interview."""
+
+        with self._lock:
+            self._store.save_context(guide, notes)
+
+    def keep_key_archive(self, archive: bytes, entries: int) -> None:
+        with self._lock:
+            self._store.save_key_archive(archive, entries)
+
+    def close(self) -> None:
+        with self._lock:
+            self._store.close()
 
     @property
     def transcript(self) -> Transcript:
@@ -461,6 +486,6 @@ def _span_in_turn(transcript: Transcript, span: Span) -> tuple[Turn, int, int]:
     first = transcript.positions.get(span[0])
     last = transcript.positions.get(span[1])
     if first is None or last is None or first[0] != last[0] or last[1] < first[1]:
-        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn")
+        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn", reason="edit.across_turns")
     return transcript.turns[first[0]], first[1], last[1] - first[1] + 1
 

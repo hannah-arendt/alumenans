@@ -179,10 +179,9 @@ sets `pythonpath = src`. No test needs the models or the network.
 
 Some suites test things you might not expect to have tests:
 
-- **`test_ui_contract.py`** and the `test_anonymization_*`, `test_proof_*`
-  and `test_speaker_*` suites assert exact JS snippets and labels in
-  `app.html`. Change a UI string or handler and the test must change
-  with it.
+- **`test_page.py`** reads the page's files as text: every import between its
+  modules names something exported, and every call `app.<name>(...)` is to an
+  operation the application has, with a number of arguments it takes.
 - **`test_packaging.py`** checks four things:
   - every third-party import is pinned in `pyproject.toml`;
   - every entry in `REQUIRED_MODULES` is declared there;
@@ -262,13 +261,13 @@ in installed builds, add a check there.
 ```
 ┌──────────────────────── app process (python -m alumenans) ───────────────────────┐
 │                                                                                  │
-│  pywebview window ── shows ──▶ resources/app.html  (the entire UI)        │
+│  pywebview window ── shows ──▶ resources/page/     (the entire UI)        │
 │        │                              │                                          │
 │        │ window.pywebview.api         │ fetch() to 127.0.0.1                     │
 │        ▼                              ▼                                          │
 │     AppApi (stateful)           Handler on ThreadingHTTPServer (stateless)       │
 │     media, jobs, projects,      /analyze /inflect /known-words                   │
-│     study, export               /health, audio ranges                            │
+│     study, export               the page's files, audio ranges                   │
 │        │                              │                                          │
 │        │                              └─▶ anonymization: GLiNER, Natasha,        │
 │        │                                  pymorphy3, dictionary, heuristics      │
@@ -288,15 +287,24 @@ download, setup window); `server.py` holds the HTTP `Handler`; `api.py` holds
 `AppApi`.
 
 `main()` starts a `ThreadingHTTPServer` on 127.0.0.1 and a pywebview window
-that shows `resources/app.html`. That one HTML file holds the whole
-UI: the transcription, proofreading and anonymization tabs. It reaches
-Python in two ways:
+that shows the page in `resources/page/`: `index.html` (the markup),
+`style.css` and the script, cut into modules that `main.js` loads. The
+page holds the whole UI: the transcription, proofreading and
+anonymization tabs. It reaches Python in two ways:
 
 - **HTTP endpoints on `Handler`**, for stateless text analysis and for
   serving audio with byte ranges.
 - **`AppApi`**, exposed as `window.pywebview.api`, for stateful operations:
   picking media, transcription jobs, project and study files, and saving
   `.txt` and encrypted pseudonymization-key archives.
+
+What the page can ask for is the set of functions in `operations/` marked
+`@operation` or `@transition`; `AppApi` has one method for each and nothing
+else. Where the person is (no study, a locked one, an unlocked one, a
+recording chosen, an interview open) is one value, the state of the
+`Session` in `session.py`. Each operation names the states it can run in,
+and `Session.call` checks that, runs it, replaces the state if the
+operation says so, and turns whatever it raised into the reply.
 
 **Launch sequence:**
 
@@ -369,15 +377,17 @@ src/alumenans/            the package
   app.py                  entry point: starts the server and the pywebview window
   launch.py               build check, model download, setup window
   server.py               HTTP Handler: the screen, audio, text analysis
-  api.py                  AppApi: what the window can ask of Python
-  current_audio.py        the recording that is open now
+  api.py                  AppApi: the object the page calls, one method per operation
+  session.py              the session as one value: its states, and the one function that runs an operation
+  operations/             what the window can ask of Python, each naming the states it runs in
+  shell.py                the window's dialogs and the transcription manager, for operations
   detection/              personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   dependencies.py         modules a build must contain
   self_test.py            --self-test checks
   transcription/          worker process, its manager, model-free core logic
   storage/                SQLite project/study stores, exchange, encrypted zip
-  resources/              app.html (UI), names dictionary, icons
+  resources/              page/ (the UI: markup, style sheet, script modules), icons
 tests/                    unittest suite
 tools/                    evaluate.py (metrics), startup_check.py (diagnostics)
 packaging/
@@ -403,8 +413,8 @@ packaging/
     `alumenans/locales/ru.py` and `en.py`;
   - the screen: `tr("key", {params})` / `trn("key", n)` in JS, and
     `data-i18n="key"` (or `data-i18n-title`, `-placeholder`, `-aria-label`)
-    in the markup, with the text in `const I18N` in `resources/i18n.js`,
-    which `app.html` loads before its own script.
+    in the markup, with the text in `const I18N` in `resources/page/i18n.js`,
+    which the page loads before its modules.
 
   Add each new key to every language; `tests/test_i18n.py` checks that the
   keys and placeholders match. What goes into the user's documents follows

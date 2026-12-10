@@ -62,7 +62,8 @@ class BuildTests(unittest.TestCase):
             "__main__.py",
             "app.py",
             "transcription/worker.py",
-            "resources/app.html",
+            "resources/page/index.html",
+            "resources/page/main.js",
             "languages/ru/public-names.txt",
         ):
             with self.subTest(wanted=wanted):

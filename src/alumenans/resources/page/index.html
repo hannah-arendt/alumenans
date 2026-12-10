@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALumenans</title>
+<link rel="icon" type="image/png" href="/ALumenans_logo.png">
+<link rel="stylesheet" href="/page/style.css">
+</head>
+<body>
+
+<div class="bar appbar">
+  <div class="mark">
+    <em data-i18n="app.tagline"></em>
+  </div>
+  <div class="mode-tabs" role="tablist" data-i18n-aria-label="app.modes">
+    <button class="mode-tab active" id="tabTranscriber" role="tab" aria-selected="true" data-i18n="tab.transcriber"></button>
+    <button class="mode-tab" id="tabProofreading" role="tab" aria-selected="false" disabled data-i18n="tab.proofreading"></button>
+    <button class="mode-tab" id="tabAnonymizer" role="tab" aria-selected="false" data-i18n="tab.anonymizer"></button>
+  </div>
+  <div class="bar-spacer"></div>
+  <select class="ui-language" id="uiLanguage" data-i18n-aria-label="app.language"
+          data-i18n-title="app.language"></select>
+</div>
+
+<main class="workspace transcriber-workspace" id="transcriberView">
+  <div class="transcriber-main">
+    <section class="study-bar">
+      <div class="study-copy">
+        <div class="study-title" id="studyTitle" data-i18n="study.none"></div>
+        <div class="study-meta" id="studyMeta" data-i18n="study.choose_hint"></div>
+      </div>
+      <div class="study-version" id="studyVersion" hidden></div>
+      <input id="researcherName" data-i18n-placeholder="study.initials" autocomplete="off">
+      <button id="btnLastStudy" data-i18n="study.reopen_last" hidden></button>
+      <button id="btnStudyFolder" data-i18n="study.folder_button"></button>
+    </section>
+
+    <div class="study-problems" id="studyProblems" hidden></div>
+    <div class="study-list" id="studyList" hidden></div>
+
+
+    <section class="media-section" aria-labelledby="mediaLabel">
+      <div class="media-copy">
+        <div class="section-label" id="mediaLabel" data-i18n="media.source_file"></div>
+        <div class="media-empty" id="mediaEmpty" data-i18n="media.formats"></div>
+        <div id="mediaSelected" hidden>
+          <div class="media-name" id="mediaName"></div>
+          <div class="media-meta" id="mediaMeta"></div>
+        </div>
+      </div>
+      <button id="btnChooseMedia" data-i18n="media.choose"></button>
+    </section>
+
+    <section class="speaker-section">
+      <div class="speaker-count-control">
+        <label for="speakerCount" data-i18n="speakers.question"></label>
+        <select id="speakerCount">
+          <option value="1" data-i18n="speakers.people" data-i18n-n="1"></option>
+          <option value="2" selected data-i18n="speakers.people" data-i18n-n="2"></option>
+          <option value="3" data-i18n="speakers.people" data-i18n-n="3"></option>
+          <option value="4" data-i18n="speakers.people" data-i18n-n="4"></option>
+          <option value="5" data-i18n="speakers.people" data-i18n-n="5"></option>
+          <option value="6" data-i18n="speakers.people" data-i18n-n="6"></option>
+          <option value="7" data-i18n="speakers.people" data-i18n-n="7"></option>
+          <option value="8" data-i18n="speakers.people" data-i18n-n="8"></option>
+          <option value="9" data-i18n="speakers.people" data-i18n-n="9"></option>
+          <option value="10" data-i18n="speakers.people" data-i18n-n="10"></option>
+        </select>
+      </div>
+    </section>
+
+    <div class="interview-context-row">
+      <section class="interview-context">
+        <div class="context-label-row">
+          <label for="interviewGuide" data-i18n="guide.label"></label>
+          <button type="button" id="btnLoadGuide">.txt</button>
+        </div>
+        <textarea id="interviewGuide"
+                  data-i18n-placeholder="guide.placeholder"></textarea>
+      </section>
+
+
+      <section class="interview-context">
+        <div class="context-label-row">
+          <label for="interviewNotes" data-i18n="notes.label"></label>
+          <button type="button" id="btnLoadNotes">.txt</button>
+        </div>
+        <textarea id="interviewNotes"
+                  data-i18n-placeholder="notes.placeholder"></textarea>
+      </section>
+    </div>
+
+    <div class="transcribe-actions">
+      <span class="transcribe-error" id="transcribeError" role="alert"></span>
+      <button class="primary" id="btnTranscribe" disabled data-i18n="transcribe.start"></button>
+    </div>
+
+    <section class="progress-section" id="transcriptionProgress" hidden aria-live="polite">
+      <div class="progress-head">
+        <div class="progress-copy">
+          <h2 id="transcriptionHeading" data-i18n="transcribe.running"></h2>
+          <p class="progress-message" id="transcriptionMessage"></p>
+        </div>
+        <div class="elapsed" id="transcriptionElapsed">00:00</div>
+      </div>
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-fill" id="transcriptionFill"></div>
+      </div>
+      <div class="transcription-stages">
+        <div class="transcription-stage" data-stage="audio" data-i18n="transcribe.stage.audio"></div>
+        <div class="transcription-stage" data-stage="listening" data-i18n="transcribe.stage.listening"></div>
+        <div class="transcription-stage" data-stage="assembling" data-i18n="transcribe.stage.assembling"></div>
+      </div>
+      <div class="listen-prompt" id="listenPrompt" hidden>
+        <p data-i18n="transcribe.duration_note"></p>
+      </div>
+      <div class="progress-foot">
+        <button id="btnCancelTranscription" data-i18n="transcribe.stop"></button>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<section class="workspace proofreading-workspace" id="proofreadingView" hidden>
+  <div class="proof-layout">
+    <main class="proof-main">
+      <div class="proof-main-inner">
+        <div class="proof-sticky">
+          <header class="proof-head">
+            <div class="proof-head-copy">
+              <div class="proof-meta" id="proofMeta"></div>
+            </div>
+            <div class="proof-status" id="proofStatus" aria-live="polite"></div>
+          </header>
+
+
+          <div class="proof-player" id="proofPlayer" hidden>
+          <audio id="proofAudio" preload="metadata"></audio>
+          <button class="proof-player-play" id="btnProofPlay" data-i18n="player.play"></button>
+          <button id="btnProofRepeat" disabled data-i18n="player.repeat"></button>
+          <div class="proof-player-time" id="proofPlayerTime">00:00 / 00:00</div>
+          <input class="proof-player-track" id="proofPlayerTrack" type="range"
+                 min="0" max="1000" value="0" step="1" data-i18n-aria-label="player.position">
+          <div class="proof-player-rates" id="proofPlayerRates">
+            <button data-rate="1" class="on">1×</button>
+            <button data-rate="1.5">1,5×</button>
+            <button data-rate="2">2×</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="proof-turns" id="proofTurns"></div>
+      </div>
+    </main>
+
+    <aside class="proof-rail">
+      <header class="proof-rail-head">
+        <div class="proof-rail-head-row">
+          <div>
+            <h2 class="proof-rail-title" data-i18n="proof.rail_title"></h2>
+            <div class="proof-review-progress" id="proofReviewProgress"></div>
+          </div>
+          <div class="proof-review-nav">
+            <button id="btnPreviousProofIssue" data-i18n-aria-label="proof.previous"
+                    data-i18n-title="proof.previous">←</button>
+            <button id="btnNextProofIssue" data-i18n-aria-label="proof.next"
+                    data-i18n-title="proof.next">→</button>
+          </div>
+        </div>
+        <div class="proof-summary">
+          <div><b id="proofResolvedCount">0</b><span data-i18n="proof.checked"></span></div>
+          <div><b id="proofIssueCount">0</b><span data-i18n="proof.left"></span></div>
+        </div>
+        <div class="proof-head-actions">
+          <button class="proof-undo" id="btnUndoProof" disabled
+                  data-i18n-aria-label="common.undo" data-i18n-title="common.undo_shortcut">
+            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+              <path d="M6.5 6.5H12a4.5 4.5 0 0 1 0 9H7"
+                    fill="none" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round"/>
+              <path d="M9 3.5 5.5 6.5 9 9.5"
+                    fill="none" stroke="currentColor" stroke-width="1.7"
+                    stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <button class="proof-refresh" id="btnRecheckProof" data-i18n="proof.recheck"></button>
+        </div>
+      </header>
+
+      <div class="proof-rail-scroll">
+        <section class="proof-review-panel">
+          <div id="proofIssues"></div>
+        </section>
+
+        <details class="proof-panel-details">
+          <summary>
+            <span data-i18n="proof.topics"></span>
+            <span class="proof-panel-count" id="proofTopicCount">0</span>
+          </summary>
+          <div class="proof-details-body">
+            <div id="proofTopics"></div>
+          </div>
+        </details>
+      </div>
+
+      <section class="proof-study-words" id="proofStudyWords" hidden>
+        <div class="context-label-row"><label data-i18n="words.study_dictionary"></label></div>
+        <div class="study-words-list" id="studyWordsList"></div>
+      </section>
+
+      <div class="proof-rail-foot">
+        <button class="primary" id="btnProofToAnonymizer" data-i18n="proof.to_anonymizer"></button>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<section class="workspace anonymizer-view" id="anonymizerView" hidden>
+  <div class="bar context-bar">
+    <button id="btnAdd" disabled data-i18n-title="anon.add_hint" data-i18n="anon.add"></button>
+    <button class="proof-undo" id="btnUndoAnon" disabled
+            data-i18n-aria-label="common.undo" data-i18n-title="common.undo_shortcut">
+      <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+        <path d="M6.5 6.5H12a4.5 4.5 0 0 1 0 9H7"
+              fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round"/>
+        <path d="M9 3.5 5.5 6.5 9 9.5"
+              fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
+    <div class="src" id="srcName"></div>
+    <div class="bar-spacer"></div>
+    <div class="counter" id="progress"></div>
+    <button id="btnSaveTxt" class="primary" disabled data-i18n="anon.save"></button>
+    <button id="btnSendToTeam" disabled hidden data-i18n="anon.send_to_team"></button>
+  </div>
+
+  <div class="stage">
+    <div class="sheet" id="sheet">
+      <div class="sheet-inner">
+        <div class="scan" id="scan"></div>
+        <div class="proof-turns" id="anonTurns"></div>
+      </div>
+    </div>
+
+    <div class="rail">
+      <div class="rail-scroll">
+        <div class="block" id="speakerBlock" hidden>
+          <h3 data-i18n="anon.speakers"></h3>
+          <p class="rail-note" data-i18n="anon.speakers_hint"></p>
+          <div id="speakerRoles"></div>
+        </div>
+        <div class="block">
+          <h3 data-i18n="anon.found"></h3>
+          <div id="cats"></div>
+        </div>
+        <div class="deep" id="deep"></div>
+        <div id="editor"></div>
+      </div>
+
+      <div class="key">
+        <div class="key-head">
+          <h3 data-i18n="key.title"></h3>
+          <p class="key-warn" data-i18n="key.warning"></p>
+        </div>
+        <div class="key-list" id="keyList">
+          <div class="key-empty" data-i18n="key.empty"></div>
+        </div>
+        <div class="key-foot">
+          <button id="btnSaveKey" disabled data-i18n="key.save"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div id="anonMenu" class="anon-menu" hidden></div>
+
+<dialog id="keyPassword" class="pass-dialog">
+  <form method="dialog">
+    <h3 data-i18n="key.password_title"></h3>
+    <p class="pass-note" data-i18n="key.password_note"></p>
+    <label><span data-i18n="key.password"></span> <input type="password" id="passFirst" autocomplete="new-password"></label>
+    <label><span data-i18n="key.password_again"></span> <input type="password" id="passAgain" autocomplete="new-password"></label>
+    <p class="pass-error" id="passError" hidden></p>
+    <p class="pass-note" data-i18n="key.plaintext_note"></p>
+    <div class="pass-buttons">
+      <button type="button" value="cancel" id="passCancel" data-i18n="common.cancel"></button>
+      <button value="ok" id="passOk" data-i18n="common.save"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="studyPassword" class="pass-dialog">
+  <form method="dialog">
+    <h3 id="studyPassTitle"></h3>
+    <p class="pass-note" id="studyPassNote"></p>
+    <label><span data-i18n="key.password"></span> <input type="password" id="studyPassFirst" autocomplete="current-password"></label>
+    <label id="studyPassAgainRow"><span data-i18n="key.password_again"></span> <input type="password" id="studyPassAgain" autocomplete="new-password"></label>
+    <label id="studyLanguageRow"><span data-i18n="study.language"></span> <select id="studyLanguage"></select></label>
+    <p class="pass-error" id="studyPassError" hidden></p>
+    <div class="pass-buttons">
+      <button type="button" value="cancel" id="studyPassCancel" data-i18n="common.cancel"></button>
+      <button value="ok" id="studyPassOk"></button>
+    </div>
+  </form>
+</dialog>
+
+<input type="file" id="guideFile" accept=".txt,text/plain" style="display:none">
+<input type="file" id="notesFile" accept=".txt,text/plain" style="display:none">
+
+<script src="/page/i18n.js"></script>
+<script type="module" src="/page/main.js"></script>
+</body>
+</html>

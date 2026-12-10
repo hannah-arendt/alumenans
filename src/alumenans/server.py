@@ -1,4 +1,4 @@
-"""The local HTTP server: the screen and the open recording.
+"""The local HTTP server: the screen and the session's recording.
 
 Listens on 127.0.0.1 only and answers only the program's own window."""
 
@@ -8,17 +8,17 @@ import re
 import secrets
 import socket
 import urllib.parse
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from alumenans.current_audio import AUDIO_STATE
 from alumenans.i18n import t
-from alumenans.paths import RESOURCES
+from alumenans.paths import PAGE, RESOURCES
 
-SCREEN = RESOURCES / "app.html"
+SCREEN = PAGE / "index.html"
 
 
-I18N_SCRIPT = RESOURCES / "i18n.js"
+# What the page folder is served as, by ending. Nothing else in it is served.
+PAGE_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
 
 LOGO = RESOURCES / "ALumenans_logo.png"
@@ -82,8 +82,19 @@ SESSION_HEADER = "X-ALumenans-Session"
 SESSION_PARAMETER = "session"
 
 
-# What the window needs before it knows the secret: the page and its files.
-PUBLIC_PATHS = frozenset({"/", "/index.html", "/i18n.js", "/ALumenans_logo.png", "/logo.png"})
+# What the window needs before it knows the secret: the page, its logo, and
+# the files of the page folder (`page_file`).
+PUBLIC_PATHS = frozenset({"/", "/index.html", "/ALumenans_logo.png", "/logo.png"})
+
+
+def page_file(path: str) -> Path | None:
+    """The file of the page folder that an address like /page/main.js names."""
+
+    name = path.removeprefix("/page/")
+    file = PAGE / name
+    if path != "/page/" + name or "/" in name or file.suffix not in PAGE_TYPES or not file.is_file():
+        return None
+    return file
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -109,6 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         )
         if self.headers.get("Host", "") == f"127.0.0.1:{port}" and (
             address.path in PUBLIC_PATHS
+            or page_file(address.path)
             or secrets.compare_digest(given.encode("utf-8"), SESSION_SECRET.encode("utf-8"))
         ):
             return True
@@ -119,7 +131,8 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def _send_audio(self, head_only=False):
-        paths = AUDIO_STATE.get("paths") or []
+        recording = self.server.session.recording()
+        paths = recording.paths if recording else ()
         query = urllib.parse.urlparse(self.path).query
         try:
             relative = int(urllib.parse.parse_qs(query).get("part", ["0"])[0])
@@ -195,11 +208,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, SCREEN.read_bytes(), "text/html; charset=utf-8")
             except OSError:
                 self._send(500, t("http.no_screen"), "text/plain; charset=utf-8")
-        elif self.path.split("?", 1)[0] == "/i18n.js":
-            try:
-                self._send(200, I18N_SCRIPT.read_bytes(), "text/javascript; charset=utf-8")
-            except OSError:
-                self._send(404, b"", "text/javascript; charset=utf-8")
+        elif file := page_file(self.path.split("?", 1)[0]):
+            self._send(200, file.read_bytes(), PAGE_TYPES[file.suffix])
         elif self.path in ("/ALumenans_logo.png", "/logo.png"):
             try:
                 self._send(200, LOGO.read_bytes(), "image/png")
@@ -207,8 +217,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, b"", "image/png")
         elif self.path.split("?", 1)[0] == "/audio":
             self._send_audio()
-        elif self.path == "/health":
-            self._send(200, json.dumps({"ok": True}))
         else:
             self._send(404, json.dumps({"error": t("http.not_found")}))
 
@@ -230,6 +238,15 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         self._send(404, json.dumps({"error": t("http.not_found")}))
+
+
+class Server(ThreadingHTTPServer):
+    """The local server of one session: the recording it gives out is the
+    one the session holds, the one the person chose in this window."""
+
+    def __init__(self, port, session):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.session = session
 
 
 def free_port():
