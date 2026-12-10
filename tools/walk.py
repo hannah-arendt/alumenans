@@ -155,7 +155,7 @@ const second = transcript.PROOF.turns[1];
 const box = turns.editorOfTurn(second.id);
 note("(the flags)", transcript.PROOF.issues.map(flag => [flag.text, flag.score, flag.suggestion]));
 note("every flag is marked at once, also in the turn with the caret",
-     [flags() > 1, marked("flag-faint") + marked("flag-plain") + marked("flag-strong") === flags()]);
+     [flags() > 1, marked("flag-faint") + marked("flag-plain") === flags()]);
 turns.focusTurn(second.id, 7);
 await wait(300);
 note("the caret in a word puts the position and the audio at that word",
@@ -165,13 +165,13 @@ window.requestAnimationFrame = frame => setTimeout(frame, 16);
 player.togglePlayback();
 await wait(2500);
 note("while the audio plays, the position moves with it and the caret is hidden",
-     [$("proofAudio").paused, player.PLAYER.current > 3, $("btnProofPlay").textContent,
+     [$("proofAudio").paused, player.PLAYER.current > 3, $("btnProofPlay").classList.contains("playing"),
       $("proofTurns").classList.contains("playing")]);
 player.pause();
 await wait(300);
 note("a pause puts the caret at the word that was sounding",
      [$("proofAudio").paused, turns.selectedWords().first === player.PLAYER.words[player.PLAYER.current].index,
-      $("btnProofPlay").textContent]);
+      $("btnProofPlay").classList.contains("playing")]);
 
 const chosen = document.createRange();
 chosen.setStart(box.firstChild, 6);    // inside "morning"
@@ -182,7 +182,8 @@ await wait(300);
 note("a selection is what is played over and over, as whole words", [player.PLAYER.loop, player.playerTime()]);
 player.togglePlayback();
 await wait(3200);                      // the two words last two and a half seconds
-note("and it starts over at its end", [$("proofAudio").paused, player.playerTime() < 13, player.PLAYER.loop]);
+note("and it starts over at its end, with the position never past it",
+     [$("proofAudio").paused, player.playerTime() < 13, player.PLAYER.current <= 4]);
 player.pause();
 note("a pause leaves the selection", [window.getSelection().isCollapsed, $("proofAudio").paused]);
 window.getSelection().collapseToStart();
@@ -199,10 +200,32 @@ $("proofMenu").querySelector('[data-flag-action="keep"]').click();
 await until("the flag to go", () => flags() === before - 1);
 note("keeping the word takes its flag away", [$("proofMenu").hidden, flags() === before - 1]);
 
+// A flag goes as soon as its word is typed in, and comes back with the check.
+const left = flags();
+turns.focusTurn(second.id, 7);         // inside "morning", which is flagged
+document.execCommand("insertText", false, "x");
+note("a flag goes when its word is typed in", flags() === left - 1);
+await until("the check", () => flags() === left, 6000);
+note("and the check flags what the word reads now", transcript.PROOF.issues.some(flag => flag.text === "moxrning"));
+await transcript.undoProof();
+
+// A speaker's name, given in the rail, stands at the speaker's turns.
+const name = $("speakerNames").querySelector('[data-speaker="2"]');
+name.value = "Anna";
+name.dispatchEvent(new Event("change", {bubbles:true}));
+await until("the name", () => transcript.PROOF.names.get(2) === "Anna");
+await wait(200);
+const chip = box.closest(".proof-turn").querySelector("select.proof-speaker");
+note("a speaker's name stands at the turns, in the speaker's colour",
+     [chip.selectedOptions[0].textContent.trim(), chip.classList.contains("speaker-2")]);
+
 // Typing, and undo by the shortcut with the caret in the text.
 turns.focusTurn(second.id, 0);
 document.execCommand("insertText", false, "Well, ");
 await until("the save", () => transcript.PROOF.turns[1].text.startsWith("Well, "), 5000);
+turns.focusTurn(second.id, 13);        // inside "morning", one word further along than it was
+await wait(300);
+note("after typing, a word still sounds where it did", [player.PLAYER.current, player.playerTime()]);
 const undo = () => document.dispatchEvent(new KeyboardEvent("keydown", {code:"KeyZ", key:"z", metaKey:true, bubbles:true, cancelable:true}));
 undo();
 await until("the undo", () => !transcript.PROOF.turns[1].text.startsWith("Well, "), 5000);
@@ -267,14 +290,18 @@ EXPECTED = {
     "and the list knows its work": [["Interview_01.m4a", 2], ["Interview_02.wav", 2], ["Slow_03.m4a", 0]],
     "every flag is marked at once, also in the turn with the caret": [True, True],
     "the caret in a word puts the position and the audio at that word": [True, 3, 11, 1],
-    "while the audio plays, the position moves with it and the caret is hidden": [False, True, "Pause", True],
-    "a pause puts the caret at the word that was sounding": [True, True, "Listen"],
+    "while the audio plays, the position moves with it and the caret is hidden": [False, True, True, True],
+    "a pause puts the caret at the word that was sounding": [True, True, False],
     "a selection is what is played over and over, as whole words": [[3, 4], 11],
-    "and it starts over at its end": [False, True, [3, 4]],
+    "and it starts over at its end, with the position never past it": [False, True, True],
     "a pause leaves the selection": [False, True],
     "and a caret ends it": None,
     "a right-click on a flagged word opens its menu": [False, ["Keep as it is", "Remember the word"]],
     "keeping the word takes its flag away": [True, True],
+    "a flag goes when its word is typed in": True,
+    "and the check flags what the word reads now": True,
+    "a speaker's name stands at the turns, in the speaker's colour": ["Anna", True],
+    "after typing, a word still sounds where it did": [4, 11],
     "undo in the text is the application's, and the turn with the caret is rewritten": [
         "Good morning to you.", "Good morning to you.", True,
     ],

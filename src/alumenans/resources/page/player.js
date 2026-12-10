@@ -11,8 +11,6 @@ import {editorOfTurn, focusTurn, selectedWords} from "./turn.js";
    it is the word the caret is at, and the audio waits at that word's
    start. Playback starts only when the person asks, and stops when they
    touch the text. A selection is played over and over. */
-const PLAY_TAIL = 0.18;        // don't cut off the last sound
-
 export const PLAYER = {
   available:false,
   token:"",
@@ -229,19 +227,17 @@ function caretToCurrent(){
   const turn = PROOF.turns[word.turn];
   const editor = editorOfTurn(turn.id);
   const span = editor ? wordSpans(editor.textContent)[word.index] : null;
-  if (span) focusTurn(turn.id, span[0]);
+  // The page does not move: the word that sounds is kept on the screen already.
+  if (span) focusTurn(turn.id, span[0], false);
 }
 
 export function renderPlayerState(){
   const audio = proofAudio();
   const duration = playerDuration();
   const now = playerTime();
-  // Written only when it changes: a button whose text is replaced between
-  // the press and the release of the mouse gets no click.
-  const label = audio.paused ? tr("player.play") : tr("player.pause");
-  const button = $("btnProofPlay");
-  if (button.textContent !== label) button.textContent = label;
-  // While it plays the caret is hidden: the mark is what moves.
+  // While it plays the button shows a pause, and the caret is hidden: the
+  // mark is what moves.
+  $("btnProofPlay").classList.toggle("playing", !audio.paused);
   $("proofTurns").classList.toggle("playing", !audio.paused);
   $("proofPlayerTime").textContent =
     `${formatClock(now)} / ${formatClock(duration)}`;
@@ -255,7 +251,7 @@ function playerFrame(){
   const audio = proofAudio();
   if (!audio.paused){
     const last = PLAYER.loop ? PLAYER.words[PLAYER.loop[1]] : null;
-    if (last && playerTime() >= last.end + PLAY_TAIL) seekPlayer(PLAYER.words[PLAYER.loop[0]].start, true);
+    if (last && playerTime() >= last.end) seekPlayer(PLAYER.words[PLAYER.loop[0]].start, true);
     const index = wordIndexAt(playerTime());
     if (index !== PLAYER.current){
       PLAYER.current = index;

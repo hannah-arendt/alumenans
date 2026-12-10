@@ -309,7 +309,7 @@ class OpenInterview:
             lambda interview: actions.name_speaker(
                 interview, speaker, name, next_pseudonym(interview, PERSON, self._language)
             ),
-            tab=ANONYMIZATION,
+            tab=PROOFREADING,
         )
 
     def anonymized(self) -> Interview:
@@ -374,9 +374,10 @@ class OpenInterview:
     def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
         again, and the order of all turns, which also says which are gone.
-        What is small is sent whole: the topic marks as (turn, title), what
-        stands in front of each speaker's turns as (speaker, label), and
-        what the anonymization tab shows."""
+        What is small is sent whole: the topic marks as (turn, title), the
+        names the person gave the speakers as (speaker, name), what stands
+        in front of each speaker's turns in the anonymized text as
+        (speaker, label), and what the anonymization tab shows."""
 
         interview = self._value
         transcript = interview.transcript
@@ -386,6 +387,7 @@ class OpenInterview:
             "order": [turn.id for turn in transcript.turns],
             "changed": [_for_page(transcript.turn(turn_id)) for turn_id in changed],
             "topics": sorted(interview.topics.items()),
+            "names": sorted((speaker, named.name) for speaker, named in interview.speakers.items()),
             "labels": sorted(
                 (speaker, rendering.speaker_label(interview, speaker, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}

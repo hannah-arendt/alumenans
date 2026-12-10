@@ -39,7 +39,6 @@ import {
 } from "./proofreading.js";
 import {
   CATEGORY_NAMES,
-  anonAct,
   anonSelection,
   categoryName,
   hideAnonMenu,
@@ -51,6 +50,7 @@ import {
   selectInAnon,
   undoAnon
 } from "./anonymization.js";
+import {forgetEditedFlags} from "./marks.js";
 import {askPassword} from "./dialogs.js";
 import {renderLanguageSwitch, switchUiLanguage} from "./language.js";
 
@@ -101,6 +101,7 @@ $("proofTurns").addEventListener("input", event => {
   const editor = event.target.closest(".proof-turn-text");
   if (!editor) return;
   TYPING.unsaved = editor;
+  forgetEditedFlags(editor);
   clearTimeout(TYPING.timer);
   TYPING.timer = setTimeout(() => void saveTurn(editor, false), 1000);
 });
@@ -231,17 +232,11 @@ document.addEventListener("keydown", event => {
   });
 });
 
-/* Esc plays and pauses, in the text too: it types nothing. Space does
-   where nothing is being typed. */
+/* Esc plays and pauses, in the text too: it types nothing. */
 document.addEventListener("keydown", event => {
-  if ($("proofreadingView").hidden) return;
-  if (event.key === "Escape"){
-    event.preventDefault();
-    if ($("proofMenu").hidden) togglePlayback(); else hideFlagMenu();
-  } else if ((event.key === " " || event.code === "Space") && !isTypingTarget(document.activeElement)){
-    event.preventDefault();
-    togglePlayback();
-  }
+  if ($("proofreadingView").hidden || event.key !== "Escape") return;
+  event.preventDefault();
+  if ($("proofMenu").hidden) togglePlayback(); else hideFlagMenu();
 });
 document.addEventListener("mousedown", event => {
   if (!$("proofMenu").contains(event.target)) hideFlagMenu();
@@ -358,10 +353,13 @@ $("keyList").addEventListener("click", event => {
   const row = event.target.closest("[data-entity]");
   if (row) selectInAnon({entity:Number(row.dataset.entity)});
 });
-$("speakerRoles").addEventListener("change", event => {
-  const input = event.target.closest("[data-speaker]");
-  if (!input) return;
-  void anonAct(revision => app.interview_name_speaker(revision, Number(input.dataset.speaker), input.value.trim()));
+$("speakerNames").addEventListener("change", event => {
+  const field = event.target.closest("[data-speaker]");
+  if (!field) return;
+  // A name leaves the text as it was checked.
+  void sendEdit(revision => app.interview_name_speaker(revision, Number(field.dataset.speaker), field.value.trim()),
+                {check:false})
+    .then(() => keepingScroll(renderProof));
 });
 
 document.addEventListener("selectionchange", () => {

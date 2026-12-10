@@ -4,9 +4,17 @@ import {$, esc, formatClock} from "./dom.js";
 import {app} from "./client.js";
 import {STUDY_WORDS, renderStudyWords, saveContext} from "./session.js";
 import {PROOF, placeFlags, sendEdit} from "./transcript.js";
-import {caretOffset, editorOfTurn, focusTurn, renderProofTurns, saveTyping} from "./turn.js";
+import {
+  TYPING,
+  caretOffset,
+  editorOfTurn,
+  focusTurn,
+  renderProofTurns,
+  saveTyping,
+  speakerColour
+} from "./turn.js";
 import {centerInProof, keepingScroll} from "./player.js";
-import {drawFlags, wordAt, wordSpans} from "./marks.js";
+import {drawFlags, forgetFlags, wordAt, wordSpans} from "./marks.js";
 import {ANON} from "./anonymization.js";
 
 export function resetProofreading(){
@@ -16,6 +24,7 @@ export function resetProofreading(){
   PROOF.guide = "";
   PROOF.turns = [];
   PROOF.labels = new Map();
+  PROOF.names = new Map();
   ANON.view = null;
   ANON.selected = null;
   ANON.error = "";
@@ -88,6 +97,27 @@ export function renderProof(){
   renderProofTurns();
   bindTopicTitles();
   renderProofTopics();
+  renderSpeakerNames();
+}
+
+/* The names of the speakers, for the person to give. The fields are made
+   anew only when the speakers are others: a field someone is typing in is
+   not taken from under them. */
+export function renderSpeakerNames(){
+  const box = $("speakerNames");
+  const speakers = [...new Set(PROOF.turns.map(turn => turn.speaker))].sort((a, b) => a - b);
+  if (box.dataset.speakers !== speakers.join(" ") || box.dataset.language !== UI_LANG){
+    box.dataset.speakers = speakers.join(" ");
+    box.dataset.language = UI_LANG;
+    box.innerHTML = speakers.map(number => `
+      <label class="speaker-row">
+        <span class="speaker-label ${speakerColour(number)}">${tr("speaker.n", {n: number})}</span>
+        <input type="text" data-speaker="${number}" autocomplete="off" spellcheck="false">
+      </label>`).join("");
+  }
+  box.querySelectorAll("[data-speaker]").forEach(field => {
+    if (field !== document.activeElement) field.value = PROOF.names.get(Number(field.dataset.speaker)) || "";
+  });
 }
 
 /* Asks the application which words to flag. `quiet` is the check that
@@ -102,8 +132,9 @@ export async function runProofreading(quiet = false){
   }
   try {
     const found = await app.interview_check();
-    if (found.revision !== PROOF.revision){
-      // The transcript was edited while it was being checked.
+    if (found.revision !== PROOF.revision || TYPING.unsaved){
+      // The transcript was edited while it was being checked, or is being
+      // typed in: the flags would be of other words than those on the screen.
       scheduleCheck();
       return;
     }
@@ -138,10 +169,10 @@ export function showProofTurn(index){
    application remembers that: the flag does not come back while its words
    read the same. */
 export async function keepFlag(flag){
-  const reply = await sendEdit(
-    revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
-  if (reply.ok) PROOF.issues = PROOF.issues.filter(item => item !== flag);
-  drawFlags();
+  // The mark goes at once. If the application does not take the decision,
+  // the next check brings the flag back.
+  forgetFlags([flag]);
+  await sendEdit(revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
 }
 
 /* Writes the flag's suggestion in place of the flagged words. */

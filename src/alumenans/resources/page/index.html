@@ -139,8 +139,11 @@
 
           <div class="proof-player" id="proofPlayer" hidden>
           <audio id="proofAudio" preload="metadata"></audio>
-          <button class="proof-player-play" id="btnProofPlay" data-i18n="player.play"
-                  data-i18n-title="player.shortcut"></button>
+          <button class="proof-player-play" id="btnProofPlay"
+                  data-i18n-title="player.shortcut" data-i18n-aria-label="player.shortcut">
+            <svg class="icon-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5L10 6l-7.5 4.5z"/></svg>
+            <svg class="icon-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z"/></svg>
+          </button>
           <div class="proof-player-time" id="proofPlayerTime">00:00 / 00:00</div>
           <input class="proof-player-track" id="proofPlayerTrack" type="range"
                  min="0" max="1000" value="0" step="1" data-i18n-aria-label="player.position">
@@ -158,6 +161,14 @@
 
     <aside class="proof-rail">
       <div class="proof-rail-scroll">
+        <details class="proof-panel-details" open>
+          <summary data-i18n="proof.speakers"></summary>
+          <div class="proof-details-body">
+            <p class="rail-note" data-i18n="proof.speakers_hint"></p>
+            <div id="speakerNames"></div>
+          </div>
+        </details>
+
         <details class="proof-panel-details">
           <summary>
             <span data-i18n="proof.topics"></span>
@@ -199,11 +210,6 @@
 
     <div class="rail">
       <div class="rail-scroll">
-        <div class="block" id="speakerBlock" hidden>
-          <h3 data-i18n="anon.speakers"></h3>
-          <p class="rail-note" data-i18n="anon.speakers_hint"></p>
-          <div id="speakerRoles"></div>
-        </div>
         <div class="block">
           <h3 data-i18n="anon.found"></h3>
           <div id="cats"></div>

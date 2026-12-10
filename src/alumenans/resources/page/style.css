@@ -284,6 +284,14 @@ button.primary:hover:not(:disabled){background:#000}
   padding:0; border:none; background:none; cursor:pointer;
   font:600 11.5px/1.3 var(--mono); color:var(--ink-soft);
 }
+select.proof-speaker{max-width:100%; text-overflow:ellipsis}
+/* Each speaker has a colour, on both tabs and where the names are given. */
+.speaker-1{color:var(--org)}
+.speaker-2{color:var(--person)}
+.speaker-3{color:var(--place)}
+.speaker-4{color:var(--age)}
+.speaker-5{color:var(--date)}
+.speaker-6{color:var(--money)}
 .proof-time{margin-top:4px; font:11px/1.3 var(--mono); color:var(--ink-faint)}
 .proof-topic-toggle{margin-top:9px; padding:4px 7px; font-size:11px}
 .proof-topic-toggle.on{
@@ -320,12 +328,11 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-turn.sounding .proof-turn-text{box-shadow:inset 3px 0 var(--org)}
 /* While audio plays the mark moves and the caret stands still, unseen. */
 .proof-turns.playing .proof-turn-text{caret-color:transparent}
-/* A flag is a line under the words; the surer the program is that they
-   are wrong, the heavier the line. An engine draws a line's kind inside a
+/* A flag is a line under the words: dotted, or solid where the program is
+   surer that they are wrong. An engine draws a line's kind inside a
    highlight but not its thickness. */
 ::highlight(flag-faint){text-decoration:underline dotted var(--contact)}
 ::highlight(flag-plain){text-decoration:underline solid var(--contact)}
-::highlight(flag-strong){text-decoration:underline wavy var(--contact)}
 .proof-menu-suggestion{font-family:var(--serif) !important; font-size:15px !important; font-weight:600}
 
 /* Player: one thin line. Everything that could be moved from here to the right
@@ -335,7 +342,13 @@ button.primary:hover:not(:disabled){background:#000}
 }
 .proof-player[hidden]{display:none}
 .proof-player button{padding:3px 9px; font-size:12px}
-.proof-player-play{min-width:72px; font-weight:600}
+.proof-player .proof-player-play{
+  width:28px; height:28px; padding:0; flex:none;
+  display:inline-flex; align-items:center; justify-content:center;
+}
+.proof-player-play svg{width:12px; height:12px; fill:currentColor}
+.proof-player-play .icon-pause, .proof-player-play.playing .icon-play{display:none}
+.proof-player-play.playing .icon-pause{display:block}
 .proof-player-time{
   font:11.5px/1.3 var(--mono); color:var(--ink-soft); min-width:92px;
 }
@@ -491,7 +504,7 @@ button.primary:hover:not(:disabled){background:#000}
 .deep p{margin:8px 0 0; font-size:11.5px; color:var(--ink-faint); line-height:1.5}
 .deep .err{color:var(--contact); word-break:break-word}
 .speaker-row{display:grid; grid-template-columns:1fr; gap:5px; margin-top:10px}
-.speaker-label{font-family:var(--mono); font-size:11.5px; color:var(--ink-soft)}
+.speaker-label{font-family:var(--mono); font-size:11.5px}
 .speaker-row input{
   width:100%; min-width:0; padding:7px 9px; border:1px solid #b9bdb2;
   border-radius:2px; background:#fff; color:var(--ink); font:13px var(--sans);

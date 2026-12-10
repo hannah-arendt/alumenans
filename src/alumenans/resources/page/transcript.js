@@ -15,6 +15,8 @@ export const PROOF = {
   guide:"",
   turns:[],
   labels:new Map(),
+  // The name the person gave each speaker.
+  names:new Map(),
   // The flags of the last check, each with where its words are now.
   issues:[],
   checkTimer:null,
@@ -27,8 +29,9 @@ export const PROOF = {
 
 /* Takes the interview, or a change to it, as the application reports it:
    the turns that are new or different, the order of all turns, the turns
-   at which a topic begins, each with its title, what stands in front of
-   each speaker's turns, and what the anonymization tab shows. */
+   at which a topic begins, each with its title, the speakers' names, what
+   stands in front of each speaker's turns in the anonymized text, and what
+   the anonymization tab shows. */
 export function takeTranscript(change){
   const turns = new Map(PROOF.turns.map(turn => [turn.id, turn]));
   for (const turn of change.changed){
@@ -44,6 +47,7 @@ export function takeTranscript(change){
   PROOF.canUndo = change.can_undo;
   PROOF.canRedo = change.can_redo;
   PROOF.labels = new Map(change.labels);
+  PROOF.names = new Map(change.names);
   // Null when the text has changed since it was searched for personal data.
   ANON.view = change.anonymization;
   placeFlags();
@@ -118,6 +122,12 @@ export async function undoIn(tab, step){
 
 export function undoProof(){ return undoIn("proofreading", tab => app.interview_undo(tab)); }
 export function redoProof(){ return undoIn("proofreading", tab => app.interview_redo(tab)); }
+
+/* What a speaker is called in proofreading: the name the person gave, or
+   a number. */
+export function speakerName(speaker){
+  return PROOF.names.get(speaker) || tr("speaker.n", {n: speaker});
+}
 
 export function knownSpeakers(){
   const seen = new Set(PROOF.turns.map(turn => Number(turn.speaker) || 1));

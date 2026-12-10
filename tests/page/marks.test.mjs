@@ -32,6 +32,6 @@ test("a selection is the words it holds a letter of", () => {
   assert.equal(wordsBetween(spans, 2, 4), null);
 });
 
-test("a flag looks heavier the surer the program is", () => {
-  assert.deepEqual([0.25, 0.5, 0.9].map(flagLook), ["flag-faint", "flag-plain", "flag-strong"]);
+test("a flag is dotted at the lowest score and solid above it", () => {
+  assert.deepEqual([0.25, 0.5, 0.9].map(flagLook), ["flag-faint", "flag-plain", "flag-plain"]);
 });

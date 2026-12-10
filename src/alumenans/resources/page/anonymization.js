@@ -375,20 +375,6 @@ function renderRegistry(){
   $("btnSaveKey").disabled = !entities.some(entity => entity.pseudonym);
 }
 
-/* The speakers' real names. A name is an entity like any other: what
-   stands in front of the speaker's turns is its pseudonym. */
-function renderAnonSpeakers(){
-  const speakers = [...new Set(PROOF.turns.map(turn => turn.speaker))].sort((a, b) => a - b);
-  $("speakerBlock").hidden = !speakers.length;
-  const names = new Map((ANON.view ? ANON.view.speakers : []).map(item => [item.speaker, item.name]));
-  $("speakerRoles").innerHTML = speakers.map(number => `
-    <label class="speaker-row">
-      <span class="speaker-label">${tr("speaker.n", {n: number})}</span>
-      <input type="text" data-speaker="${number}" value="${escAttr(names.get(number) || "")}"
-             autocomplete="off" spellcheck="false" ${ANON.view ? "" : "disabled"}>
-    </label>`).join("");
-}
-
 /* The anonymized text is the only text that leaves the program, so it
    cannot be saved while a finding is undecided. The application checks
    that too; here the button says why. */
@@ -435,7 +421,6 @@ export function renderAnon(){
   renderAnonCats();
   renderAnonCard();
   renderRegistry();
-  renderAnonSpeakers();
   renderAnonProgress();
   renderScan();
 }

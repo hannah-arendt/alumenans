@@ -2,7 +2,7 @@
 
 import {$, esc, escAttr, formatClock} from "./dom.js";
 import {app} from "./client.js";
-import {EDITS, PROOF, knownSpeakers, sendEdit} from "./transcript.js";
+import {EDITS, PROOF, knownSpeakers, sendEdit, speakerName} from "./transcript.js";
 import {followCaret, indexWords, keepingScroll} from "./player.js";
 import {drawFlags, pointAt, wordAt, wordSpans, wordsBetween} from "./marks.js";
 import {renderProof} from "./proofreading.js";
@@ -65,11 +65,12 @@ export function selectedWords(){
   return {turn, first:Math.min(first, count - 1), last:Math.min(last, count - 1)};
 }
 
-/* Puts the caret into a turn, `offset` characters in. */
-export function focusTurn(turnId, offset){
+/* Puts the caret into a turn, `offset` characters in; the page scrolls to
+   it unless `scroll` says not to. */
+export function focusTurn(turnId, offset, scroll = true){
   const editor = editorOfTurn(turnId);
   if (!editor) return;
-  editor.focus();
+  editor.focus({preventScroll:!scroll});
   const caret = document.createRange();
   caret.setStart(...pointAt(editor, offset));
   caret.collapse(true);
@@ -99,7 +100,12 @@ export function saveTurn(editor, leaving){
   if (TYPING.unsaved === editor) TYPING.unsaved = null;
   if (!turn || text === turn.text || (!text && !leaving)) return EDITS;
   return sendEdit(revision => app.interview_retext(revision, turn.id, text)).then(reply => {
-    drawFlags();
+    // More may have been typed meanwhile: then the words on the screen are
+    // not those the flags are counted by, and the marks stay as they are.
+    if (!TYPING.unsaved) drawFlags();
+    // The turn's words are other words now, and so is the one the caret is at.
+    indexWords();
+    followCaret();
     return reply;
   });
 }
@@ -173,6 +179,11 @@ export function fixQuotes(text){
     .replace(/(\S)["'](?=$|[\s.,;:!?)\]}»—-])/g, "$1»");
 }
 
+/* Each speaker has a colour, so that who speaks is seen without reading. */
+export function speakerColour(speaker){
+  return `speaker-${(speaker - 1) % 6 + 1}`;
+}
+
 /* A turn, as both tabs draw it: who speaks and when to the left, the text
    to the right, and above it the time where a topic begins. In
    proofreading everything can be changed. With `readOnly`, which gives the
@@ -180,13 +191,13 @@ export function fixQuotes(text){
 export function turnArticle(turn, index, readOnly){
   const topic = !!turn.topic_start;
   const meta = readOnly
-    ? `<div class="proof-speaker">${esc(readOnly.label)}</div>
+    ? `<div class="proof-speaker ${speakerColour(turn.speaker)}">${esc(readOnly.label)}</div>
           <div class="proof-time">${formatClock(turn.start)}</div>`
-    : `<select class="proof-speaker" data-speaker-turn
+    : `<select class="proof-speaker ${speakerColour(turn.speaker)}" data-speaker-turn
                   aria-label="${escAttr(tr("proof.whose_turn"))}">
             ${knownSpeakers().map(number => `<option value="${number}"
               ${number === turn.speaker ? "selected" : ""}
-              >${tr("speaker.n", {n: number})}</option>`).join("")}
+              >${esc(speakerName(number))}</option>`).join("")}
           </select>
           <div class="proof-time">${formatClock(turn.start)}</div>
           <button class="proof-topic-toggle ${topic ? "on" : ""}"

@@ -61,21 +61,48 @@ function paint(name, ranges){
   else CSS.highlights.delete(name);
 }
 
-/* How a flag looks says how sure the program is that the words are wrong,
-   in three steps; why it thinks so is in the flag's menu. */
-const FLAG_LOOKS = ["flag-faint", "flag-plain", "flag-strong"];
+/* How a flag looks says how sure the program is that the words are wrong:
+   a dotted line for an unknown word nobody doubted, a solid one where the
+   speech model doubted it too. Why the program thinks so is in the flag's
+   menu. */
+const FLAG_LOOKS = ["flag-faint", "flag-plain"];
 
 export function flagLook(score){
-  return FLAG_LOOKS[score < 0.3 ? 0 : score < 0.7 ? 1 : 2];
+  return FLAG_LOOKS[score < 0.3 ? 0 : 1];
+}
+
+/* The flags that are marked, each with the range of its words. */
+const DRAWN = new Map();
+
+function paintFlags(){
+  for (const look of FLAG_LOOKS){
+    paint(look, [...DRAWN].filter(([flag]) => flagLook(flag.score) === look).map(([, range]) => range));
+  }
 }
 
 export function drawFlags(){
-  const ranges = new Map(FLAG_LOOKS.map(look => [look, []]));
+  DRAWN.clear();
   for (const flag of PROOF.issues){
     const range = wordRange(PROOF.turns[flag.turn_index], flag.first, flag.last);
-    if (range) ranges.get(flagLook(flag.score)).push(range);
+    if (range) DRAWN.set(flag, range);
   }
-  for (const [look, found] of ranges) paint(look, found);
+  paintFlags();
+}
+
+/* A flag goes at once, without waiting for the application. */
+export function forgetFlags(gone){
+  PROOF.issues = PROOF.issues.filter(flag => !gone.includes(flag));
+  for (const flag of gone) DRAWN.delete(flag);
+  paintFlags();
+}
+
+/* The person has typed in a turn. A flag whose words no longer read what
+   it was about goes: the next check says what the new words deserve. */
+export function forgetEditedFlags(editor){
+  forgetFlags([...DRAWN]
+    .filter(([flag, range]) => !range.startContainer.isConnected
+      || (editor.contains(range.startContainer) && !range.toString().includes(flag.text)))
+    .map(([flag]) => flag));
 }
 
 /* Marks the word the person is at, or none; gives the range marked. */

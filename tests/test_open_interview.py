@@ -360,6 +360,8 @@ class OpenInterviewTests(unittest.TestCase):
         interview.anonymization()
         named = interview.name_speaker(0, 1, "Зарема")
         self.assertEqual(named["labels"], [(1, "Персона 1"), (2, "Спикер 2")])
+        # Proofreading shows the name itself.
+        self.assertEqual(named["names"], [(1, "Зарема")])
         view = named["anonymization"]
         self.assertEqual(view["speakers"], [{"speaker": 1, "name": "Зарема", "entity": 1}])
         # The same name in the text is suggested for the speaker's entity.
