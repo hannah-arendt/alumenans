@@ -163,14 +163,14 @@ export function joinTurns(index){
 }
 
 /* Two hyphens in a row are a typed dash. */
-function fixDashes(text){
+export function fixDashes(text){
   return String(text).replace(/(^|[^-])--(?!-)/g, "$1—");
 }
 
 /* Straight quotes on the keyboard are the same on both sides, but in Russian
    text they differ. The opening one is the one preceded by a space or the start
    of a line; everything else is a closing one. */
-function fixQuotes(text){
+export function fixQuotes(text){
   return String(text)
     .replace(/(^|[\s([{«—-])["'](?=\S)/g, "$1«")
     .replace(/(\S)["'](?=$|[\s.,;:!?)\]}»—-])/g, "$1»");

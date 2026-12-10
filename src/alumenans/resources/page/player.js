@@ -67,7 +67,7 @@ export function playerDuration(){
     : (PROOF.duration || 0);
 }
 
-function playerTime(){
+export function playerTime(){
   const part = PLAYER.parts[PLAYER.part];
   return (part ? part.start : 0) + (proofAudio().currentTime || 0);
 }
@@ -122,7 +122,7 @@ export function attachProofAudio(token, parts){
   }
 }
 
-function wordIndexAt(seconds){
+export function wordIndexAt(seconds){
   const times = PLAYER.times;
   if (!times.length || seconds < times[0]) return -1;
   let low = 0, high = times.length - 1, found = -1;
