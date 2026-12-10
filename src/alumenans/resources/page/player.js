@@ -1,18 +1,16 @@
-/* The audio, and which word is playing. */
+/* The audio, and the position: the one word the person is at. */
 
-import {$, formatClock} from "./dom.js";
+import {$, formatClock, isTypingTarget} from "./dom.js";
 import {SESSION} from "./client.js";
 import {PROOF} from "./transcript.js";
+import {drawPosition, wordSpans} from "./marks.js";
+import {editorOfTurn, focusTurn, selectedWords} from "./turn.js";
 
-/* We have both the recording and the time of every word. So instead of asking
-   a person to correct a word they can't hear, we can let them hear that
-   word: a click puts playback at exactly the right second. */
-/* A single word torn out of the flow is almost unrecognisable by ear: the ear
-   recognises a word by what came before it. So the marks stay per-word —
-   otherwise you can't hit the right spot in a forty-minute monologue — but what
-   plays is always a meaningful segment. Which one, the person chooses. */
-export const PHRASE_GAP = 1.2;        // a pause after which a phrase is considered new
-export const PHRASE_LIMIT = 22;       // cap on phrase length, seconds
+/* There is one position, and the text and the audio share it. While the
+   audio plays, the position is the word that sounds. While it does not,
+   it is the word the caret is at, and the audio waits at that word's
+   start. Playback starts only when the person asks, and stops when they
+   touch the text. A selection is played over and over. */
 const PLAY_TAIL = 0.18;        // don't cut off the last sound
 
 export const PLAYER = {
@@ -20,24 +18,34 @@ export const PLAYER = {
   token:"",
   parts:[],
   part:0,
-  times:[],
-  nodes:[],
-  current:-1,
   rate:1,
   frame:0,
-  stopAt:null,
-  lastRange:null
+  // Every word of the interview in order: its turn's index, its index in
+  // the turn, when it starts and ends. `times` are the starts, and
+  // `firstOf` is where each turn's words begin.
+  words:[],
+  times:[],
+  firstOf:[],
+  // The position, as an index into `words`; -1 before the first word.
+  current:-1,
+  // The first and the last word of what is played over and over, or null.
+  loop:null
 };
 
 export function proofAudio(){
   return $("proofAudio");
 }
 
-export function indexPlayableWords(){
-  PLAYER.nodes = [...document.querySelectorAll("#proofTurns .pw")];
-  PLAYER.times = PLAYER.nodes.map(node => Number(node.dataset.t) || 0);
-  PLAYER.current = -1;
-  $("btnProofRepeat").disabled = !PLAYER.lastRange;
+export function indexWords(){
+  PLAYER.words = [];
+  PLAYER.firstOf = [];
+  PROOF.turns.forEach((turn, turnIndex) => {
+    PLAYER.firstOf.push(PLAYER.words.length);
+    turn.words.forEach((word, index) => {
+      PLAYER.words.push({turn:turnIndex, index, start:word.start, end:word.end});
+    });
+  });
+  PLAYER.times = PLAYER.words.map(word => word.start);
 }
 
 /* An interrupted interview lies in several files, but the conversation in them is one.
@@ -161,41 +169,80 @@ export function centerInProof(node){
   container.scrollTop += offset - container.clientHeight / 2;
 }
 
-function scrollWordIntoView(node){
+/* The position mark follows the audio only when it has left the screen:
+   otherwise the text jerks under the eyes of a person who is reading. */
+function keepInView(range){
   const container = proofScroller();
-  if (!container) return;
-  const bounds = node.getBoundingClientRect();
+  if (!container || !range) return;
+  const bounds = range.getBoundingClientRect();
   const frame = container.getBoundingClientRect();
   if (bounds.top >= frame.top + 70 && bounds.bottom <= frame.bottom - 70) return;
-  centerInProof(node);
+  container.scrollTop += bounds.top - frame.top - container.clientHeight / 2;
 }
 
-export function highlightCurrentWord(){
-  const audio = proofAudio();
-  const index = wordIndexAt(playerTime());
-  if (index === PLAYER.current) return;
-  const previous = PLAYER.nodes[PLAYER.current];
-  if (previous){
-    previous.classList.remove("now");
-    const turn = previous.closest(".proof-turn");
-    if (turn) turn.classList.remove("sounding");
-  }
-  PLAYER.current = index;
-  const node = PLAYER.nodes[index];
-  if (!node) return;
-  node.classList.add("now");
-  const turn = node.closest(".proof-turn");
+/* Marks the word of the position, and its turn. Gives the range marked. */
+function drawCurrent(){
+  const word = PLAYER.available ? PLAYER.words[PLAYER.current] : null;
+  const range = drawPosition(word ? PROOF.turns[word.turn] : null, word ? word.index : -1);
+  const editor = word ? editorOfTurn(PROOF.turns[word.turn].id) : null;
+  const turn = editor ? editor.closest(".proof-turn") : null;
+  document.querySelectorAll(".proof-turn.sounding").forEach(other => {
+    if (other !== turn) other.classList.remove("sounding");
+  });
   if (turn) turn.classList.add("sounding");
-  // Follow the audio only if it has left the screen: otherwise the text jerks
-  // under the hands of a person who is reading at that moment.
-  scrollWordIntoView(node);
+  return range;
+}
+
+/* The position is where the caret is: called when the caret has moved and
+   when the turns were drawn again. Without a caret in a turn, it is where
+   the audio is. */
+export function followCaret(){
+  if (!PLAYER.available) return;
+  if (!proofAudio().paused){
+    // The turns were drawn again while the audio plays: the caret has not moved.
+    drawCurrent();
+    return;
+  }
+  const chosen = selectedWords();
+  if (chosen){
+    const first = PLAYER.firstOf[chosen.turn] + chosen.first;
+    const last = PLAYER.firstOf[chosen.turn] + chosen.last;
+    PLAYER.loop = window.getSelection().isCollapsed ? null : [first, last];
+    if (first !== PLAYER.current){
+      PLAYER.current = first;
+      seekPlayer(PLAYER.words[first].start);
+      renderPlayerState();
+    }
+  } else {
+    PLAYER.loop = null;
+    PLAYER.current = wordIndexAt(playerTime());
+  }
+  drawCurrent();
+}
+
+/* Puts the caret at the start of the position's word, unless the person
+   is typing in some other field. */
+function caretToCurrent(){
+  const word = PLAYER.words[PLAYER.current];
+  const active = document.activeElement;
+  if (!word || (isTypingTarget(active) && !active.closest("#proofTurns .proof-turn-text"))) return;
+  const turn = PROOF.turns[word.turn];
+  const editor = editorOfTurn(turn.id);
+  const span = editor ? wordSpans(editor.textContent)[word.index] : null;
+  if (span) focusTurn(turn.id, span[0]);
 }
 
 export function renderPlayerState(){
   const audio = proofAudio();
   const duration = playerDuration();
   const now = playerTime();
-  $("btnProofPlay").textContent = audio.paused ? tr("player.play") : tr("player.pause");
+  // Written only when it changes: a button whose text is replaced between
+  // the press and the release of the mouse gets no click.
+  const label = audio.paused ? tr("player.play") : tr("player.pause");
+  const button = $("btnProofPlay");
+  if (button.textContent !== label) button.textContent = label;
+  // While it plays the caret is hidden: the mark is what moves.
+  $("proofTurns").classList.toggle("playing", !audio.paused);
   $("proofPlayerTime").textContent =
     `${formatClock(now)} / ${formatClock(duration)}`;
   const track = $("proofPlayerTrack");
@@ -206,11 +253,15 @@ export function renderPlayerState(){
 
 function playerFrame(){
   const audio = proofAudio();
-  if (PLAYER.stopAt !== null && playerTime() >= PLAYER.stopAt){
-    audio.pause();
-    PLAYER.stopAt = null;
+  if (!audio.paused){
+    const last = PLAYER.loop ? PLAYER.words[PLAYER.loop[1]] : null;
+    if (last && playerTime() >= last.end + PLAY_TAIL) seekPlayer(PLAYER.words[PLAYER.loop[0]].start, true);
+    const index = wordIndexAt(playerTime());
+    if (index !== PLAYER.current){
+      PLAYER.current = index;
+      keepInView(drawCurrent());
+    }
   }
-  highlightCurrentWord();
   renderPlayerState();
   PLAYER.frame = audio.paused ? 0 : requestAnimationFrame(playerFrame);
 }
@@ -220,56 +271,50 @@ export function startPlayerFrames(){
   PLAYER.frame = requestAnimationFrame(playerFrame);
 }
 
-export function playRange(from, until){
+/* Plays from the start of the position's word, so that a word cut by a
+   pause is heard whole; in a silence after the word, from where the audio
+   is. A selection is played from its first word. */
+export function play(){
   if (!PLAYER.available) return;
   const audio = proofAudio();
-  const start = Math.max(0, Number(from) || 0);
-  const stop = Number(until);
-  PLAYER.stopAt = Number.isFinite(stop) && stop > start ? stop + PLAY_TAIL : null;
-  PLAYER.lastRange = [start, PLAYER.stopAt === null ? null : stop];
-  $("btnProofRepeat").disabled = false;
+  const word = PLAYER.words[PLAYER.loop ? PLAYER.loop[0] : PLAYER.current];
+  if (word && (PLAYER.loop || playerTime() <= word.end)) seekPlayer(word.start, true);
   audio.playbackRate = PLAYER.rate;
-  seekPlayer(start, true);
   const started = audio.play();
   if (started && typeof started.catch === "function") started.catch(() => {});
   startPlayerFrames();
 }
 
-export function playFrom(seconds){
-  playRange(seconds, null);
-}
-
-export function playProofTurn(index){
-  const turn = PROOF.turns[index];
-  if (!PLAYER.available || !turn) return;
-  playRange(turn.start, turn.end);
-}
-
-export function repeatLastRange(){
-  if (!PLAYER.lastRange) return;
-  playRange(PLAYER.lastRange[0], PLAYER.lastRange[1]);
-}
-
-export function toggleProofPlayback(){
-  if (!PLAYER.available) return;
-  const audio = proofAudio();
-  if (audio.paused){
-    // Resume keeps listening onward: the person has already heard the segment and wants
-    // the continuation, not a repeat of the same phrase.
-    PLAYER.stopAt = null;
-    audio.playbackRate = PLAYER.rate;
-    const started = audio.play();
-    if (started && typeof started.catch === "function") started.catch(() => {});
-    startPlayerFrames();
-  } else {
-    audio.pause();
-  }
+/* Stops, and the caret goes to the word that was sounding. A selection
+   that was being played stays as it is. */
+export function pause(){
+  proofAudio().pause();
+  if (!PLAYER.loop) caretToCurrent();
   renderPlayerState();
 }
 
-export function nudgeProofPlayback(seconds){
+export function togglePlayback(){
   if (!PLAYER.available) return;
-  seekPlayer(playerTime() + seconds);
-  highlightCurrentWord();
+  if (proofAudio().paused) play(); else pause();
+}
+
+/* The person drags the track: the position is the word that sounds
+   there. The caret follows when they let go (`settled`), not while the
+   track is in their hand. */
+export function moveAlongTrack(seconds, settled){
+  proofAudio().pause();
+  seekPlayer(seconds);
+  PLAYER.loop = null;
+  PLAYER.current = wordIndexAt(seconds);
+  keepInView(drawCurrent());
+  if (settled) caretToCurrent();
   renderPlayerState();
+}
+
+/* A part has ended. A selection starts over; otherwise the conversation
+   goes on in the next file. */
+export function partEnded(){
+  const nextPart = PLAYER.parts[PLAYER.part + 1];
+  if (PLAYER.loop) seekPlayer(PLAYER.words[PLAYER.loop[0]].start, true);
+  else if (nextPart) seekPlayer(nextPart.start, true);
 }

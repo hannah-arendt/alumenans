@@ -357,30 +357,24 @@ class AppApiTests(unittest.TestCase):
         self.api.transcribe(2)
         settled(self.session)
 
-        found = self.api.interview_check("Guide.", "Notes.")
+        found = self.api.interview_check()
         self.assertTrue(found["ok"], found)
         self.assertEqual(found["revision"], 0)
         self.assertEqual(found["flags"], [{
             "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
             "reasons": ["lexicon", "speech_model"], "suggestion": None,
         }])
-        self.assertEqual(
-            self.api.known_words(["Морем", "мгазин"]),
-            {"ok": True, "known": {"Морем": True, "мгазин": False}},
-        )
-        # The guide and notes the check used are the ones that are saved.
-        self.assertEqual(self.api.interview_view()["guide"], "Guide.")
 
         # A flag the person dismissed stays away, also after a reopening.
         kept = self.api.interview_dismiss(0, [[7, 7]], "proofreading")
         self.assertEqual((kept["ok"], kept["revision"], kept["changed"]), (True, 1, []))
-        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+        self.assertEqual(self.api.interview_check()["flags"], [])
         self.api.open_interview(self.key())
-        self.assertEqual(self.api.interview_check("Guide.", "Notes.")["flags"], [])
+        self.assertEqual(self.api.interview_check()["flags"], [])
 
         replaced = self.api.interview_replace(1, [[[7, 7], "универмаг,"]])
         self.assertTrue(replaced["ok"], replaced)
-        after = self.api.interview_check("Guide.", "Notes.")
+        after = self.api.interview_check()
         self.assertEqual((after["revision"], after["flags"]), (2, []))
 
     def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):

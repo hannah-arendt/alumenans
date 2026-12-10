@@ -72,7 +72,6 @@ class PythonCatalogTests(unittest.TestCase):
             used.update(re.findall(r'\bt\(\s*"([a-z0-9_.]+)"', source))
             # What an edit that does not fit tells the person.
             used.update(re.findall(r'reason(?:: str)? ?= ?"(edit\.\w+)"', source))
-            used.update(re.findall(r'^\s*"(proof\.similar_in_\w+)"', source, re.M))
         self.assertTrue(used)
         self.assertEqual(sorted(used - set(python_ru.MESSAGES)), [])
 

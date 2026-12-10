@@ -4,9 +4,9 @@ import {$, esc, escAttr} from "./dom.js";
 import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {PROGRESS, SESSION, watch} from "./session.js";
-import {EDITS, PROOF, sendEdit, undoIn} from "./transcript.js";
-import {turnArticle} from "./turn.js";
-import {syncProofGuide, syncProofNotes} from "./proofreading.js";
+import {PROOF, sendEdit, undoIn} from "./transcript.js";
+import {saveTyping, turnArticle} from "./turn.js";
+import {saveNotesAndGuide} from "./proofreading.js";
 
 const CATS = {
   person : {get name(){ return tr("cat.person"); }, color:"var(--person)"},
@@ -403,7 +403,6 @@ function renderAnonProgress(){
   save.title = view && view.open.length ? tr("anon.save_pending", {n: view.open.length}) : "";
   $("btnSendToTeam").disabled = SESSION.view.state !== "open" || !view;
   $("btnAdd").disabled = !anonSelection();
-  $("btnUndoAnon").disabled = !PROOF.canUndo;
 }
 
 /* While the search is running, this must be visible: otherwise a person
@@ -507,11 +506,8 @@ export async function ensureAnonymizerReady(){
 }
 
 export async function openAnonymizer(){
-  await EDITS;   // what was being typed is saved first
-  if (PROOF.turns.length){
-    syncProofNotes();
-    syncProofGuide();
-  }
+  await saveTyping();   // what was being typed is saved first
+  if (PROOF.turns.length) saveNotesAndGuide();
   if (!switchMode("anonymizer")) return;
   renderAnon();
   if (!ANON.view) await searchPersonalData();

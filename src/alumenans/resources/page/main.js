@@ -15,44 +15,28 @@ import {
   renderSession,
   startTranscription
 } from "./session.js";
-import {EDITS, PROOF, redoProof, sendEdit, undoProof} from "./transcript.js";
-import {TYPING, caretOffset, joinTurns, saveTurn, splitTurnAtCaret} from "./turn.js";
+import {PROOF, redoProof, sendEdit, undoProof} from "./transcript.js";
+import {TYPING, caretOffset, joinTurns, saveTurn, saveTyping, splitTurnAtCaret} from "./turn.js";
 import {
   PLAYER,
-  highlightCurrentWord,
+  followCaret,
   keepingScroll,
-  nudgeProofPlayback,
-  playProofTurn,
+  moveAlongTrack,
+  partEnded,
+  pause,
   playerDuration,
   proofAudio,
   renderPlayerState,
-  repeatLastRange,
-  seekPlayer,
   startPlayerFrames,
-  toggleProofPlayback
+  togglePlayback
 } from "./player.js";
 import {
-  activeProofIssue,
-  focusProofIssue,
-  keepProofIssue,
-  listenToProofIssue,
-  moveProofIssue,
-  rememberProofWord,
+  hideFlagMenu,
+  openFlagMenu,
   renderProof,
-  replaceProofIssue,
-  runProofreading,
-  selectProofIssue,
   showProofTurn,
-  syncProofGuide,
-  syncProofNotes,
   turnIndexOf
 } from "./proofreading.js";
-import {
-  applyProofBatch,
-  batchSelectedCount,
-  openProofBatch,
-  renderProofBatch
-} from "./replace_everywhere.js";
 import {
   CATEGORY_NAMES,
   anonAct,
@@ -80,14 +64,6 @@ $("btnChooseMedia").onclick = chooseRecording;
 $("btnTranscribe").onclick = startTranscription;
 $("btnCancelTranscription").onclick = cancelTranscription;
 
-$("btnRecheckProof").onclick = async () => {
-  await EDITS;   // what was being typed is saved first
-  syncProofNotes();
-  syncProofGuide();
-  await runProofreading();
-};
-$("btnPreviousProofIssue").onclick = () => moveProofIssue(-1);
-$("btnNextProofIssue").onclick = () => moveProofIssue(1);
 $("btnStudyFolder").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);
 /* Cancel is a plain button, not the form's submit: that leaves OK as the
@@ -109,21 +85,29 @@ for (const field of ["interviewGuide"]){
   });
 }
 $("btnProofToAnonymizer").onclick = openAnonymizer;
-$("btnUndoProof").onclick = () => { undoProof(); };
 
-$("proofTurns").addEventListener("focusin", event => {
-  const editor = event.target.closest(".proof-turn-text");
-  if (!editor) return;
-  // A new visit to the turn: for undo, everything typed in it is one step.
-  delete editor.dataset.saved;
-  editor.querySelectorAll("mark").forEach(mark => mark.replaceWith(document.createTextNode(mark.textContent)));
-  editor.normalize();
+/* While audio plays, a touch of the text stops it first: a person cannot
+   attend to two places in the text at once. A click leaves the caret
+   where it was put; a key finds it at the word that was sounding. */
+$("proofTurns").addEventListener("mousedown", event => {
+  if (event.target.closest(".proof-turn-text")) proofAudio().pause();
 });
+$("proofTurns").addEventListener("keydown", event => {
+  if (!event.target.closest(".proof-turn-text") || proofAudio().paused) return;
+  if (["Escape", "Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+  pause();
+}, true);
 $("proofTurns").addEventListener("input", event => {
   const editor = event.target.closest(".proof-turn-text");
   if (!editor) return;
+  TYPING.unsaved = editor;
   clearTimeout(TYPING.timer);
   TYPING.timer = setTimeout(() => void saveTurn(editor, false), 1000);
+});
+/* Undo is the application's, also for what was typed: the engine's own
+   knows nothing of the edits that were not typed. */
+$("proofTurns").addEventListener("beforeinput", event => {
+  if (event.inputType === "historyUndo" || event.inputType === "historyRedo") event.preventDefault();
 });
 /* Only the words are pasted, never the formatting they came with. */
 $("proofTurns").addEventListener("paste", event => {
@@ -135,7 +119,6 @@ $("proofTurns").addEventListener("paste", event => {
 $("proofTurns").addEventListener("focusout", event => {
   const editor = event.target.closest(".proof-turn-text");
   if (!editor) return;
-  clearTimeout(TYPING.timer);
   if (editor === TYPING.skip) return;
   void saveTurn(editor, true).then(() => keepingScroll(renderProof));
 });
@@ -171,7 +154,9 @@ $("proofTurns").addEventListener("change", event => {
     .then(() => keepingScroll(renderProof));
 });
 
-$("btnProofPlay").onclick = toggleProofPlayback;
+/* The button does not take the caret out of the text. */
+$("btnProofPlay").addEventListener("mousedown", event => event.preventDefault());
+$("btnProofPlay").onclick = togglePlayback;
 $("proofPlayerRates").addEventListener("click", event => {
   const button = event.target.closest("[data-rate]");
   if (!button) return;
@@ -181,20 +166,13 @@ $("proofPlayerRates").addEventListener("click", event => {
     item.classList.toggle("on", item === button);
   });
 });
-$("btnProofRepeat").onclick = repeatLastRange;
-$("proofPlayerTrack").addEventListener("input", event => {
-  const duration = playerDuration();
-  if (!duration) return;
-  seekPlayer(duration * (Number(event.target.value) || 0) / 1000);
-  highlightCurrentWord();
-  renderPlayerState();
-});
-/* The part has ended but the conversation hasn't: move to the next one and keep playing. */
-proofAudio().addEventListener("ended", () => {
-  const nextPart = PLAYER.parts[PLAYER.part + 1];
-  if (!nextPart || PLAYER.stopAt !== null) return;
-  seekPlayer(nextPart.start, true);
-});
+for (const [name, settled] of [["input", false], ["change", true]]){
+  $("proofPlayerTrack").addEventListener(name, event => {
+    const duration = playerDuration();
+    if (duration) moveAlongTrack(duration * (Number(event.target.value) || 0) / 1000, settled);
+  });
+}
+proofAudio().addEventListener("ended", partEnded);
 proofAudio().addEventListener("play", startPlayerFrames);
 proofAudio().addEventListener("pause", renderPlayerState);
 proofAudio().addEventListener("loadedmetadata", renderPlayerState);
@@ -202,6 +180,12 @@ proofAudio().addEventListener("error", () => {
   if (!PLAYER.available) return;
   PLAYER.available = false;
   $("proofPlayer").hidden = true;
+});
+/* The caret has moved, and the position with it. While audio plays the
+   caret stands still, so every move is the person's and came after the
+   pause. */
+document.addEventListener("selectionchange", () => {
+  if (!$("proofreadingView").hidden && proofAudio().paused) followCaret();
 });
 
 /* Undo and redo. Our own, not the browser's: the browser only knows about
@@ -237,34 +221,32 @@ document.addEventListener("keydown", event => {
   const isUndo = isKey("KeyZ", "z") && !event.shiftKey;
   const isRedo = isKey("KeyY", "y") || (isKey("KeyZ", "z") && event.shiftKey);
   if (!isUndo && !isRedo) return;
-  // While the cursor is inside a turn, the person is editing letters, and undoing
-  // them is the browser's job — it remembers every keystroke, while we only remember whole
-  // actions. Intercepting here would mean swallowing the undo and giving
-  // nothing in return.
-  const inTextField = document.activeElement
-    && document.activeElement.closest
-    && document.activeElement.closest(".proof-turn-text");
-  if (inTextField) return;
-  if (isUndo && !PROOF.canUndo) return;
-  if (isRedo && !PROOF.canRedo) return;
+  // In a field outside the turns (a topic's title) the engine does the editing.
+  const active = document.activeElement;
+  if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   event.preventDefault();
-  if (isUndo) void undoProof(); else void redoProof();
+  void saveTyping().then(() => {
+    if (isUndo && PROOF.canUndo) return undoProof();
+    if (isRedo && PROOF.canRedo) return redoProof();
+  });
 });
 
+/* Esc plays and pauses, in the text too: it types nothing. Space does
+   where nothing is being typed. */
 document.addEventListener("keydown", event => {
-  if (!PLAYER.available || $("proofreadingView").hidden) return;
-  if (isTypingTarget(document.activeElement)) return;
-  if (event.key === " " || event.code === "Space"){
+  if ($("proofreadingView").hidden) return;
+  if (event.key === "Escape"){
     event.preventDefault();
-    toggleProofPlayback();
-  } else if (event.key === "ArrowLeft"){
+    if ($("proofMenu").hidden) togglePlayback(); else hideFlagMenu();
+  } else if ((event.key === " " || event.code === "Space") && !isTypingTarget(document.activeElement)){
     event.preventDefault();
-    nudgeProofPlayback(-5);
-  } else if (event.key === "ArrowRight"){
-    event.preventDefault();
-    nudgeProofPlayback(5);
+    togglePlayback();
   }
 });
+document.addEventListener("mousedown", event => {
+  if (!$("proofMenu").contains(event.target)) hideFlagMenu();
+});
+$("proofTurns").addEventListener("contextmenu", openFlagMenu);
 
 /* Two hyphens in a row while typing are a dash. We catch the second hyphen before
    it gets into the text: otherwise we would have to fix what's already written and
@@ -289,21 +271,6 @@ $("proofTurns").addEventListener("beforeinput", event => {
 });
 
 $("proofTurns").addEventListener("click", event => {
-  if (event.target.closest("[data-pause-turn]")){
-    proofAudio().pause();
-    renderPlayerState();
-    return;
-  }
-  const listen = event.target.closest("[data-listen-turn]");
-  if (listen){
-    playProofTurn(turnIndexOf(listen));
-    return;
-  }
-  const mark = event.target.closest("[data-proof-issue]");
-  if (mark){
-    selectProofIssue(mark.dataset.proofIssue);
-    return;
-  }
   const button = event.target.closest("[data-topic-toggle]");
   if (!button) return;
   const turn = PROOF.turns[turnIndexOf(button)];
@@ -314,64 +281,6 @@ $("proofTurns").addEventListener("click", event => {
     ? app.interview_remove_topic(revision, turn.id)
     : app.interview_set_topic(revision, turn.id, "")
   ).then(() => keepingScroll(renderProof));
-});
-$("proofIssues").addEventListener("click", event => {
-  const button = event.target.closest("[data-proof-action]");
-  if (!button) return;
-  const issue = PROOF.issues.find(item => item.id === button.dataset.proofId);
-  if (!issue) return;
-  if (button.dataset.proofAction === "listen"){
-    focusProofIssue(issue);
-    listenToProofIssue(issue);
-  } else if (button.dataset.proofAction === "everywhere"){
-    openProofBatch(issue);
-  } else if (button.dataset.proofAction === "delete"){
-    replaceProofIssue(issue, "");
-  } else if (button.dataset.proofAction === "replace"){
-    const input = $("proofReplacementInput");
-    const replacement = input ? input.value.trim() : "";
-    if (!replacement){
-      if (input){
-        input.setCustomValidity(tr("proof.enter_replacement"));
-        input.reportValidity();
-        input.setCustomValidity("");
-      }
-      return;
-    }
-    replaceProofIssue(issue, replacement);
-  } else if (button.dataset.proofAction === "ignore"){
-    keepProofIssue(issue);
-  } else if (button.dataset.proofAction === "remember"){
-    rememberProofWord(issue);
-  }
-});
-$("proofIssues").addEventListener("input", event => {
-  if (event.target.id === "proofReplacementInput"){
-    const issue = activeProofIssue();
-    if (issue) PROOF.replacementDrafts.set(issue.id, event.target.value);
-    return;
-  }
-  const box = event.target.closest("[data-batch-index]");
-  if (!box || !PROOF.batch) return;
-  const group = PROOF.batch.groups[Number(box.dataset.batchIndex)];
-  if (!group) return;
-  group.checked = !!box.checked;
-  box.closest(".proof-batch-row").classList.toggle("on", group.checked);
-  const apply = document.querySelector('[data-batch-action="apply"]');
-  const selected = batchSelectedCount();
-  if (apply){
-    apply.disabled = !selected;
-    apply.textContent = tr("proof.replace_checked", {n: selected});
-  }
-});
-$("proofIssues").addEventListener("click", event => {
-  const button = event.target.closest("[data-batch-action]");
-  if (!button) return;
-  if (button.dataset.batchAction === "apply") applyProofBatch();
-  else {
-    PROOF.batch = null;
-    renderProofBatch();
-  }
 });
 $("proofTopics").addEventListener("click", event => {
   const row = event.target.closest("[data-show-turn]");
@@ -486,7 +395,6 @@ document.addEventListener("keydown", event => {
 });
 
 $("btnAdd").onclick = () => void markSelection("other");
-$("btnUndoAnon").onclick = () => { void undoAnon(); };
 
 /* The anonymized text is written by the application, from the decisions it
    holds. It refuses while a finding is undecided. */

@@ -238,7 +238,7 @@ button.primary:hover:not(:disabled){background:#000}
 .proofreading-workspace{min-height:0; overflow:hidden; background:var(--paper)}
 .proof-layout{
   height:100%; min-height:0; display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(390px,430px);
+  grid-template-columns:minmax(0,1fr) 260px;
 }
 .proof-main{min-width:0; overflow-y:auto; padding:0 42px 110px}
 .proof-main-inner{width:100%; max-width:860px; margin:0 auto}
@@ -280,9 +280,6 @@ button.primary:hover:not(:disabled){background:#000}
   padding:18px 0; border-bottom:1px solid var(--rule-soft);
 }
 .proof-turn-meta{padding-top:7px; min-width:0}
-/* Listen and pause sit below the timecode on a separate line: on one line
-   with it they don't fit and get cramped. */
-.proof-turn-sound{display:flex; gap:4px; margin-top:6px}
 .proof-speaker{
   padding:0; border:none; background:none; cursor:pointer;
   font:600 11.5px/1.3 var(--mono); color:var(--ink-soft);
@@ -311,15 +308,25 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-turn-text:focus{
   outline:2px solid var(--org); outline-offset:1px; background:#fff;
 }
-.proof-turn.focused .proof-turn-text{box-shadow:inset 3px 0 var(--org)}
 /* A turn that is shown and not edited: the colour of the page, no frame. */
 .proof-turn.read-only .proof-turn-text{
   min-height:0; padding:7px 0; background:transparent; border-color:transparent;
 }
 .proof-turn.read-only .proof-speaker{cursor:default; word-break:break-word}
-.proof-flag{padding:1px 0; border-bottom:2px solid}
-.proof-flag[data-reason=speech_model]{background:#C49B2B24; border-color:#9A7412}
-.proof-flag[data-reason=lexicon]{background:#B93A3114; border-color:var(--contact)}
+/* The marks on the words. They are painted over ranges of the text, which
+   the script names; the text holds no element for them.
+   The position: the word that sounds, or the one the caret is at. */
+::highlight(position){background:#35528A33}
+.proof-turn.sounding .proof-turn-text{box-shadow:inset 3px 0 var(--org)}
+/* While audio plays the mark moves and the caret stands still, unseen. */
+.proof-turns.playing .proof-turn-text{caret-color:transparent}
+/* A flag is a line under the words; the surer the program is that they
+   are wrong, the heavier the line. An engine draws a line's kind inside a
+   highlight but not its thickness. */
+::highlight(flag-faint){text-decoration:underline dotted var(--contact)}
+::highlight(flag-plain){text-decoration:underline solid var(--contact)}
+::highlight(flag-strong){text-decoration:underline wavy var(--contact)}
+.proof-menu-suggestion{font-family:var(--serif) !important; font-size:15px !important; font-weight:600}
 
 /* Player: one thin line. Everything that could be moved from here to the right
    column and to the turns themselves has been moved — only the audio stays here. */
@@ -344,18 +351,6 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-player-rates button.on{
   color:var(--org); border-color:var(--org); background:#E7EAF2;
 }
-/* The word is highlighted but not clickable: the buttons start the audio. */
-.pw{border-radius:2px}
-.pw.now{background:#C49B2B3A; box-shadow:0 1px 0 #9A7412}
-.proof-turn.sounding .proof-turn-text{box-shadow:inset 3px 0 #9A7412}
-/* The button on each turn is a play icon without a label: there are as many
-   of them in the column as there are turns, and text repeated twenty times
-   gets in the way of reading the text itself. */
-.proof-listen-turn{
-  margin-top:6px; padding:0; width:22px; height:22px;
-  display:inline-flex; align-items:center; justify-content:center;
-}
-.proof-listen-turn svg{width:10px; height:10px; fill:currentColor}
 .proof-merge-turn{margin-top:5px; padding:4px 7px; font-size:11px; text-align:left}
 .proof-speaker-pick{
   width:100%; padding:2px 4px; border:1px solid transparent; border-radius:2px;
@@ -365,105 +360,16 @@ button.primary:hover:not(:disabled){background:#000}
 .proof-speaker-pick:hover{border-color:var(--rule); background:var(--paper-raised)}
 .proof-speaker-pick:focus{outline:2px solid var(--org); outline-offset:1px}
 
-/* Replace throughout the text: a list of forms with context; the person decides. */
-.proof-batch{
-  margin-top:10px; border:1px solid var(--org-line); background:#35528A0A;
-}
-.proof-batch-head{
-  padding:9px 11px; font-size:12px; color:var(--ink);
-  border-bottom:1px solid var(--rule-soft);
-}
-.proof-batch-empty{padding:11px; font-size:12px; color:var(--ink-soft)}
-.proof-batch-list{max-height:250px; overflow-y:auto}
-.proof-batch-row{
-  display:grid; grid-template-columns:auto auto auto 1fr; gap:4px 8px;
-  align-items:baseline; padding:7px 11px; cursor:pointer;
-  border-bottom:1px solid var(--rule-soft);
-}
-.proof-batch-row:hover{background:#35528A12}
-.proof-batch-form{font:600 13px/1.3 var(--serif); color:var(--ink)}
-.proof-batch-count{
-  font:10.5px/1.3 var(--mono); color:var(--ink-soft);
-  border:1px solid var(--rule); padding:0 4px;
-}
-.proof-batch-warn{
-  font:10.5px/1.3 var(--mono); color:var(--contact);
-  border:1px solid var(--contact-line); padding:0 4px;
-}
-.proof-batch-sample{
-  grid-column:2 / -1; font:11.5px/1.45 var(--serif); color:var(--ink-soft);
-}
-.proof-batch-row:not(.on) .proof-batch-form,
-.proof-batch-row:not(.on) .proof-batch-sample{color:var(--ink-faint)}
-.proof-batch-actions{
-  display:flex; justify-content:flex-end; gap:8px; padding:9px 11px;
-  border-top:1px solid var(--rule-soft);
-}
-
 .proof-rail{
   height:100%; min-width:0; min-height:0; overflow:hidden;
   border-left:1px solid var(--rule); background:var(--paper-raised);
   display:flex; flex-direction:column;
 }
-.proof-rail-head{
-  flex:none; padding:18px 20px 16px; border-bottom:1px solid var(--rule);
-  background:var(--paper-raised);
-}
-.proof-rail-head-row{display:flex; align-items:flex-start; gap:14px}
-.proof-rail-title{
-  margin:0; font:400 20px/1.25 var(--serif); letter-spacing:0;
-}
-.proof-review-progress{margin-top:4px; color:var(--ink-soft); font-size:12px}
-.proof-review-nav{display:flex; gap:5px; margin-left:auto}
-.proof-review-nav button{
-  width:32px; height:32px; padding:0; font-size:18px; line-height:1;
-}
-.proof-head-actions{display:flex; gap:8px; align-items:stretch; margin-top:14px}
-.proof-refresh{flex:1}
-.proof-undo{
-  display:flex; align-items:center; justify-content:center;
-  width:38px; padding:0; flex:none;
-}
-.proof-undo:disabled{opacity:.35; cursor:default}
-.proof-summary{
-  display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
-  margin-top:14px; background:var(--rule);
-}
-.proof-summary div{padding:11px 8px; background:var(--paper-raised); text-align:center}
-.proof-summary b{display:block; font:600 16px/1.2 var(--mono)}
-.proof-summary span{display:block; margin-top:3px; color:var(--ink-faint); font-size:10.5px}
 .proof-rail-scroll{
   min-height:0; overflow-y:auto; overscroll-behavior:contain;
   scrollbar-gutter:stable; flex:1;
 }
-.proof-review-panel{padding:20px; border-bottom:1px solid var(--rule)}
 .proof-issues-empty{color:var(--ink-soft); font-size:12.5px; line-height:1.55}
-.proof-review-stale{
-  padding:14px; border:1px solid #C8AD65; background:#FBF7E9;
-  color:#5F4A13; font-size:12.5px; line-height:1.5;
-}
-.proof-issue-head{display:flex; align-items:center; gap:8px; margin-bottom:5px}
-.proof-issue-kind{
-  color:var(--ink-faint); font-size:10.5px; font-weight:700; text-transform:uppercase;
-}
-.proof-issue-time{margin-left:auto; color:var(--ink-faint); font:10.5px var(--mono)}
-.proof-issue-text{
-  margin:0 0 10px; padding:10px 11px; border-left:3px solid var(--org);
-  background:#fff; font:15px/1.45 var(--serif); word-break:break-word;
-}
-.proof-issue-message{margin:0 0 14px; color:var(--ink-soft); font-size:12px; line-height:1.5}
-.proof-replacement{display:block; margin-bottom:12px}
-.proof-replacement span{
-  display:block; margin-bottom:5px; color:var(--ink-soft); font-size:11.5px;
-}
-.proof-replacement input{
-  width:100%; padding:8px 9px; border:1px solid var(--rule);
-  border-radius:2px; background:#fff; color:var(--ink); font:14px var(--sans);
-}
-.proof-replacement input:focus{outline:2px solid var(--org); outline-offset:1px}
-.proof-issue-actions{display:grid; grid-template-columns:repeat(3,1fr); gap:7px}
-.proof-issue-actions button{min-width:0; padding:7px 8px; font-size:11.5px}
-.proof-issue-actions .proof-show{grid-column:1 / -1}
 .proof-panel-details{border-bottom:1px solid var(--rule)}
 .proof-panel-details summary{
   padding:15px 20px; cursor:pointer; color:var(--ink-soft);
@@ -485,12 +391,6 @@ button.primary:hover:not(:disabled){background:#000}
   display:block; margin-top:3px; color:var(--ink-soft); font-size:11.5px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-.proof-rail-foot{
-  flex:none; display:flex; gap:8px; padding:14px 20px;
-  border-top:1px solid var(--rule); background:var(--paper-raised);
-}
-.proof-rail-foot button{flex:1}
-
 /* ---------- layout ---------- */
 .stage{flex:1; display:flex; min-height:0}
 
@@ -708,7 +608,6 @@ div.occurrence{cursor:default}
 }
 .anon-menu button:hover{background:var(--paper)}
 .study-version{font-size:11px; opacity:.6; font-family:var(--mono); margin-right:8px}
-.proof-study-words{padding:10px 0}
 .study-words-list{display:flex; flex-wrap:wrap; gap:6px}
 .study-word{
   display:inline-flex; align-items:center; gap:4px; font-size:11.5px;
@@ -740,7 +639,7 @@ button.key-item:hover, .key-item.active{background:#31352a}
 
 @media (max-width:1000px){
   .transcriber-main{padding:36px 28px 70px}
-  .proof-layout{grid-template-columns:minmax(0,1fr) 360px}
+  .proof-layout{grid-template-columns:minmax(0,1fr) 220px}
   .proof-main{padding:32px 28px 90px}
   .proof-head{flex-direction:column; gap:14px}
   .proof-actions{justify-content:flex-start}

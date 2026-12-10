@@ -4,6 +4,7 @@ import {$} from "./dom.js";
 import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {keepingScroll} from "./player.js";
+import {changeEnd, focusTurn} from "./turn.js";
 import {renderProof, scheduleCheck} from "./proofreading.js";
 import {ANON, openAnonymizer, renderAnon, searchPersonalData} from "./anonymization.js";
 
@@ -14,19 +15,13 @@ export const PROOF = {
   guide:"",
   turns:[],
   labels:new Map(),
+  // The flags of the last check, each with where its words are now.
   issues:[],
-  stats:{issues:0},
   checkTimer:null,
-  replacementDrafts:new Map(),
   revision:0,
   canUndo:false,
   canRedo:false,
-  batch:null,
-  activeIssueId:"",
-  reviewTotal:0,
-  reviewedCount:0,
   loading:false,
-  dirty:false,
   error:""
 };
 
@@ -68,18 +63,11 @@ export function placeFlags(){
     if (!first || !last || first[0] !== last[0] || last[1] < first[1]) return false;
     const turn = PROOF.turns[first[0]];
     issue.turn_index = first[0];
-    issue.turn_id = turn.id;
     issue.first = first[1];
     issue.last = last[1];
-    issue.time = turn.words[first[1]].start;
-    return flagText(issue).includes(issue.text);
+    const words = turn.words.slice(first[1], last[1] + 1).map(word => word.text).join(" ");
+    return words.includes(issue.text);
   });
-}
-
-/* The words a flag is on, as text. */
-export function flagText(issue){
-  return PROOF.turns[issue.turn_index].words
-    .slice(issue.first, issue.last + 1).map(word => word.text).join(" ");
 }
 
 /* Every edit is made by the application, which holds the transcript: the
@@ -112,12 +100,17 @@ export function sendEdit(call, {check = true} = {}){
 /* Undo and redo are the application's: it keeps the earlier interviews, and
    one history serves both tabs. A step made in the other tab is not taken
    back blindly: the application replies with the tab to show, and the next
-   press undoes it there. */
+   press undoes it there. In proofreading the caret goes to where the text
+   changed. */
 export async function undoIn(tab, step){
+  const texts = new Map(PROOF.turns.map(turn => [turn.id, turn.text]));
   const reply = await sendEdit(() => step(tab));
   if (reply.switch === "anonymization") await openAnonymizer();
   else if (reply.switch === "proofreading") switchMode("proofreading");
   keepingScroll(renderProof);
+  const changed = reply.ok && !$("proofreadingView").hidden
+    ? PROOF.turns.find(turn => reply.changed.some(item => item.id === turn.id)) : null;
+  if (changed) focusTurn(changed.id, changeEnd(texts.get(changed.id) || "", changed.text));
   renderAnon();
   if (!$("anonymizerView").hidden && !ANON.view) void searchPersonalData();
   return reply;

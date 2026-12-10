@@ -2,8 +2,9 @@ import "./stand_in.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 
-const {PLAYER, playerDuration, playerTime, proofAudio, seekPlayer, wordIndexAt} =
+const {PLAYER, indexWords, playerDuration, playerTime, proofAudio, seekPlayer, wordIndexAt} =
   await import("../../src/alumenans/resources/page/player.js");
+const {PROOF} = await import("../../src/alumenans/resources/page/transcript.js");
 
 // An interrupted interview: two files, one conversation.
 function twoFiles(){
@@ -40,7 +41,7 @@ test("the boundary between two files belongs to the second", () => {
   assert.equal(PLAYER.part, 0);
 });
 
-test("the word that is playing is the last one that has begun", () => {
+test("the word that sounds is the last one that has begun", () => {
   PLAYER.times = [1, 2.5, 4, 4, 9];
   assert.equal(wordIndexAt(0.5), -1);
   assert.equal(wordIndexAt(1), 0);
@@ -49,4 +50,16 @@ test("the word that is playing is the last one that has begun", () => {
   assert.equal(wordIndexAt(100), 4);
   PLAYER.times = [];
   assert.equal(wordIndexAt(3), -1);
+});
+
+test("the words of the interview are in one row, each knowing its turn", () => {
+  PROOF.turns = [
+    {id:1, words:[{start:0, end:1}, {start:1, end:2}]},
+    {id:2, words:[]},
+    {id:3, words:[{start:5, end:6}]},
+  ];
+  indexWords();
+  assert.deepEqual(PLAYER.firstOf, [0, 2, 2]);
+  assert.deepEqual(PLAYER.words.map(word => [word.turn, word.index]), [[0, 0], [0, 1], [2, 0]]);
+  assert.deepEqual(PLAYER.times, [0, 1, 5]);
 });

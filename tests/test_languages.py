@@ -10,10 +10,6 @@ from alumenans.i18n import screen_sources
 from alumenans.paths import PACKAGE_DIR
 from alumenans.text import key
 
-# The lines of the page's script that still hold text of a language: the
-# similar forms of "replace everywhere".
-PAGE_LINES_STILL_TO_CLEAN = 2
-
 
 def _foreign(text: str) -> bool:
     """Whether the text has a letter that is not ASCII. Dashes, quotation
@@ -103,7 +99,7 @@ class QuarantineTests(unittest.TestCase):
         # Comments may quote what they like.
         script = re.sub(r"/\*.*?\*/", lambda found: "\n" * found.group().count("\n"), script, flags=re.S)
         lines = [line for line in script.splitlines() if _foreign(re.sub(r"(^|\s)//.*", "", line))]
-        self.assertEqual(len(lines), PAGE_LINES_STILL_TO_CLEAN, "\n".join(lines))
+        self.assertEqual(lines, [])
 
 
 if __name__ == "__main__":
