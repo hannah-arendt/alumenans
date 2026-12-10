@@ -23,11 +23,10 @@ export const SESSION = {
   bridge:false
 };
 
-/* What changes without the page asking, as last heard: the transcription,
-   the download of a language's models, the loading of the detectors. */
+/* What changes without the page asking, as last heard: the transcription
+   and the loading of the detectors. */
 export const PROGRESS = {
   transcription:{status:"idle"},
-  download:"",
   detectors:{stage:"idle", error:null},
   watching:false,
   clock:null,
@@ -135,7 +134,6 @@ export async function hear(){
   }
   const loading = PROGRESS.detectors.stage;
   PROGRESS.transcription = reply.transcription;
-  PROGRESS.download = reply.download;
   PROGRESS.detectors = reply.detectors;
   renderSession();
   renderSetup();
@@ -206,11 +204,7 @@ export function renderSession(){
     ? tr("study.titled", {title: study.title})
     : (view.folder ? tr("study.untitled") : tr("study.none"));
   const interviews = study ? study.recordings : [];
-  if (view.state === "preparing"){
-    /* The first time a language is used its models are downloaded, and
-       that takes a while: the window says what is being fetched. */
-    $("studyMeta").textContent = PROGRESS.download || tr("study.preparing");
-  } else if (view.folder){
+  if (view.folder){
     $("studyMeta").textContent = [
       view.folder,
       study ? (interviews.length ? trn("count.interviews", interviews.length) : tr("study.no_interviews")) : ""
@@ -245,8 +239,10 @@ export function renderSession(){
     ].filter(Boolean).join(" · ");
   } else {
     /* A recording is chosen into an open study: its work is saved, encrypted,
-       only there. */
-    const hint = study ? "media.formats" : "media.study_first";
+       only there. The first time a language is used its models are
+       downloaded, and that takes a while: the window says so meanwhile. */
+    const hint = study ? "media.formats"
+      : view.state === "preparing" ? "media.downloading" : "media.study_first";
     $("mediaEmpty").dataset.i18n = hint;
     $("mediaEmpty").textContent = tr(hint);
   }

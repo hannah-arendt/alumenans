@@ -554,23 +554,16 @@ class StudyLockTests(unittest.TestCase):
         self.prepare.return_value = None
         self.assertTrue(self.unlocked(self.api.study_unlock("правильный пароль")))
 
-    def test_what_the_download_says_is_told_while_it_runs(self):
-        said = []
-
-        def prepare(language, progress):
-            progress("Downloading the model")
-            said.append(self.api.progress(-1))
-
-        self.prepare.side_effect = prepare
+    def test_while_the_models_come_the_study_is_not_open_yet(self):
+        during = []
+        self.prepare.side_effect = lambda language: during.append(self.api.progress(-1)["session"])
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
 
-        [during] = said
-        self.assertEqual((during["download"], during["session"]["state"]), ("Downloading the model", "preparing"))
-        # While the models come, the study is not open yet.
-        self.assertNotIn("study", during["session"])
-        after = self.api.progress(-1)
-        self.assertEqual((after["download"], after["session"]["study"]["recordings"][0]["name"]), ("", self.media.name))
+        [told] = during
+        self.assertEqual((told["state"], told["folder"]), ("preparing", str(self.folder)))
+        self.assertNotIn("study", told)
+        self.assertEqual(self.api.progress(-1)["session"]["study"]["recordings"][0]["name"], self.media.name)
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))

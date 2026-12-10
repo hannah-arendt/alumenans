@@ -15,7 +15,6 @@ from alumenans.session import (
     AT_REST,
     WITH_STUDY,
     Chosen,
-    Download,
     Locked,
     Moved,
     NoStudy,
@@ -95,11 +94,11 @@ def _prepare(study: Study, session: Session) -> Moved:
     program reaches the network, and no interview file is read before it
     is over. A study whose models did not come is locked again."""
 
-    preparing = Preparing(study, Download())
+    preparing = Preparing(study)
 
     def download() -> None:
         try:
-            problem = models.prepare(study.language, preparing.download.said)
+            problem = models.prepare(study.language)
             if not problem:
                 listed(study)
         except Exception as failure:

@@ -122,16 +122,6 @@ class Recording:
         return self.paths[0]
 
 
-class Download:
-    """What the download of a language's models last said."""
-
-    def __init__(self) -> None:
-        self.message = ""
-
-    def said(self, message: str) -> None:
-        self.message = message
-
-
 # -- the states ----------------------------------------------------------------
 
 
@@ -155,7 +145,6 @@ class Preparing:
     being downloaded. No interview file is read before that is over."""
 
     study: Study
-    download: Download
 
 
 @dataclass(frozen=True)

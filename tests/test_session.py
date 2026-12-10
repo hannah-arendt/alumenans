@@ -126,11 +126,11 @@ class DispatcherTests(unittest.TestCase):
 
         @transition(Locked)
         def unlock(state):
-            return Moved(Preparing(None, None), {"begun": True}, lambda: seen.append(self.session.call("where")["state"]))
+            return Moved(Preparing(None), {"begun": True}, lambda: seen.append(self.session.call("where")["state"]))
 
         @transition(Locked)
         def fail_to_start(state):
-            return Moved(Preparing(None, None), then=lambda: Moved(state, {"ok": False, "error": "No."}))
+            return Moved(Preparing(None), then=lambda: Moved(state, {"ok": False, "error": "No."}))
 
         locked = Locked(Path("here"))
         self.session.enter(locked)
@@ -140,7 +140,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(seen, ["Preparing"])
 
     def test_a_thread_moves_the_session_on_only_from_the_state_it_started_in(self):
-        preparing = Preparing(None, None)
+        preparing = Preparing(None)
         self.session.enter(preparing)
         self.session.move(preparing, lambda: Unlocked(None))
         self.assertIsInstance(self.session.state, Unlocked)

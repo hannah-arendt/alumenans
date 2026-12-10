@@ -14,6 +14,7 @@ and loads nothing: the processes that load models never touch the network.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -25,6 +26,9 @@ from typing import Callable, Iterable, Iterator, Mapping
 
 from alumenans.i18n import t
 from alumenans.paths import INSTALL_ROOT, child_environment, models_home
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, eq=False)  # one record is one model: compared by identity
@@ -184,6 +188,7 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
         bring_over(models)
         if not missing(models):
             return None
+        log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
         # Loading the detectors puts this process offline (`detectors.Loading`);
         # the download is the one child that must reach the network.
         environment = {**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
