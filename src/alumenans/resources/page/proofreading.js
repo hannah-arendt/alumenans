@@ -1,26 +1,20 @@
 /* The proofreading tab: flags, topics, the check. */
 
-import {$, esc, escAttr, formatClock} from "./dom.js";
+import {$, esc, formatClock} from "./dom.js";
 import {app} from "./client.js";
 import {STUDY_WORDS, renderStudyWords, saveContext} from "./session.js";
-import {EDITS, PROOF, flagText, placeFlags, sendEdit} from "./transcript.js";
-import {editorOfTurn, renderProofTurns} from "./turn.js";
-import {PLAYER, centerInProof, keepingScroll, playFrom, playRange} from "./player.js";
-import {renderProofBatch} from "./replace_everywhere.js";
+import {PROOF, placeFlags, sendEdit} from "./transcript.js";
+import {
+  TYPING,
+  editorOfTurn,
+  focusTurn,
+  renderProofTurns,
+  saveTyping,
+  speakerColour
+} from "./turn.js";
+import {centerInProof, keepingScroll} from "./player.js";
+import {drawFlags, forgetFlags, wordAt, wordSpans} from "./marks.js";
 import {ANON} from "./anonymization.js";
-
-/* A flag comes with its reasons: the sources of evidence it rests on. What
-   the person reads about a flag is worded from them. */
-const PROOF_REASONS = {
-  speech_model:{
-    get name(){ return tr("reason.speech_model"); },
-    get message(){ return tr("reason.speech_model.message"); }
-  },
-  lexicon:{
-    get name(){ return tr("reason.lexicon"); },
-    get message(){ return tr("reason.lexicon.message"); }
-  }
-};
 
 export function resetProofreading(){
   PROOF.sourceName = "";
@@ -29,66 +23,37 @@ export function resetProofreading(){
   PROOF.guide = "";
   PROOF.turns = [];
   PROOF.labels = new Map();
+  PROOF.names = new Map();
   ANON.view = null;
   ANON.selected = null;
   ANON.error = "";
   PROOF.issues = [];
-  PROOF.stats = {issues:0};
   clearTimeout(PROOF.checkTimer);
-  PROOF.replacementDrafts.clear();
   PROOF.revision = 0;
   PROOF.canUndo = false;
   PROOF.canRedo = false;
-  PROOF.batch = null;
-  PROOF.activeIssueId = "";
-  PROOF.reviewTotal = 0;
-  PROOF.reviewedCount = 0;
   PROOF.loading = false;
-  PROOF.dirty = false;
   PROOF.error = "";
   $("proofTurns").innerHTML = "";
-  $("proofIssues").innerHTML = "";
   $("proofTopics").innerHTML = "";
+  hideFlagMenu();
 }
 
-export function activeFlagIn(turnIndex){
-  if (PROOF.dirty) return null;
-  return PROOF.issues.find(
-    issue => issue.id === PROOF.activeIssueId && issue.turn_index === turnIndex
-  ) || null;
-}
-
-export function syncProofNotes(){
-  // The guide and notes are set on the transcription tab: they don't belong on proofreading,
-  // but they still have to be fetched — the check relies on the names from them.
+/* The guide and notes are set on the transcription tab; what the person
+   changed there is saved with the interview. */
+export function saveNotesAndGuide(){
   const notes = $("interviewNotes").value.trim();
-  if (notes === PROOF.notes) return false;
-  PROOF.notes = notes;
-  PROOF.dirty = true;
-  saveContext();
-  return true;
-}
-
-export function syncProofGuide(){
   const guide = $("interviewGuide").value.trim();
-  if (guide === PROOF.guide) return false;
+  if (notes === PROOF.notes && guide === PROOF.guide) return;
+  PROOF.notes = notes;
   PROOF.guide = guide;
   saveContext();
-  return true;
 }
 
 export function renderProofStatus(){
   const status = $("proofStatus");
   status.classList.toggle("busy", PROOF.loading);
-  if (PROOF.loading){
-    status.textContent = tr("proof.checking_transcript");
-  } else if (PROOF.error){
-    status.textContent = PROOF.error;
-  } else if (PROOF.dirty){
-    status.textContent = tr("proof.notes_changed");
-  } else {
-    status.textContent = "";
-  }
+  status.textContent = PROOF.loading ? tr("proof.checking_transcript") : PROOF.error;
 }
 
 /* Which turn a control or a piece of text inside it belongs to. */
@@ -96,75 +61,6 @@ export function turnIndexOf(node){
   const article = node.closest(".proof-turn");
   return article
     ? PROOF.turns.findIndex(turn => String(turn.id) === article.dataset.proofTurn) : -1;
-}
-
-function visibleProofIssues(){
-  return PROOF.issues;
-}
-
-export function activeProofIssue(){
-  const issues = visibleProofIssues();
-  let issue = issues.find(item => item.id === PROOF.activeIssueId);
-  if (!issue){
-    issue = issues[0] || null;
-    PROOF.activeIssueId = issue ? issue.id : "";
-  }
-  return issue;
-}
-
-export function renderProofIssues(){
-  if (PROOF.dirty){
-    $("proofIssues").innerHTML = `
-      <div class="proof-review-stale">
-        ${tr("proof.stale")}
-      </div>`;
-    return;
-  }
-  const issue = activeProofIssue();
-  if (!issue){
-    $("proofIssues").innerHTML =
-      `<div class="proof-issues-empty">${tr("proof.all_checked")}</div>`;
-    return;
-  }
-  const draft = PROOF.replacementDrafts.has(issue.id)
-    ? PROOF.replacementDrafts.get(issue.id)
-    : (issue.suggestion || "");
-  // Remembering a word makes it known to the study: of use only where the
-  // flag says the word is not known.
-  const canRemember = issue.reasons.includes("lexicon")
-    && /^[\p{L}'-]+$/u.test(String(issue.text || "").trim());
-  const reasons = issue.reasons.map(reason => PROOF_REASONS[reason]);
-  $("proofIssues").innerHTML = `
-    <article class="proof-issue" data-proof-issue-row="${escAttr(issue.id)}">
-      <div class="proof-issue-head">
-        <span class="proof-issue-kind">${esc(reasons.map(reason => reason.name).join(" · "))}</span>
-        <time class="proof-issue-time">${formatClock(issue.time)}</time>
-      </div>
-      <p class="proof-issue-text">${esc(issue.text)}</p>
-      <p class="proof-issue-message">${esc(reasons.map(reason => reason.message).join(" "))}</p>
-      <label class="proof-replacement">
-        <span>${tr("proof.replacement")}</span>
-        <input id="proofReplacementInput" value="${escAttr(draft)}"
-               placeholder="${escAttr(tr("proof.replacement_placeholder"))}">
-      </label>
-      <div class="proof-issue-actions">
-        ${PLAYER.available ? `<button data-proof-action="listen"
-                data-proof-id="${escAttr(issue.id)}">${tr("proof.listen")}</button>` : ""}
-        <button data-proof-action="ignore"
-                data-proof-id="${escAttr(issue.id)}">${tr("anon.keep")}</button>
-        ${canRemember ? `<button data-proof-action="remember"
-                data-proof-id="${escAttr(issue.id)}">${tr("proof.remember")}</button>` : ""}
-        <button data-proof-action="delete"
-                data-proof-id="${escAttr(issue.id)}">${tr("common.delete")}</button>
-        <button data-proof-action="everywhere"
-                data-proof-id="${escAttr(issue.id)}">${tr("proof.replace_everywhere")}</button>
-        <button class="primary" data-proof-action="replace"
-                data-proof-id="${escAttr(issue.id)}">${tr("proof.replace")}</button>
-      </div>
-    </article>
-    <div id="proofBatch"></div>
-  `;
-  renderProofBatch();
 }
 
 function currentProofTopics(){
@@ -175,6 +71,7 @@ function currentProofTopics(){
 
 export function renderProofTopics(){
   const topics = currentProofTopics();
+  $("proofTopicCount").textContent = String(topics.length);
   if (!topics.length){
     $("proofTopics").innerHTML =
       `<div class="proof-issues-empty">${tr("proof.no_topics")}</div>`;
@@ -188,86 +85,67 @@ export function renderProofTopics(){
   `).join("");
 }
 
-export function renderProofSummary(){
-  const issues = visibleProofIssues();
-  const issue = activeProofIssue();
-  const activeIndex = issue ? issues.findIndex(item => item.id === issue.id) : -1;
-  PROOF.reviewTotal = Math.max(
-    PROOF.reviewTotal,
-    PROOF.reviewedCount + issues.length
-  );
-  $("proofResolvedCount").textContent = String(PROOF.reviewedCount);
-  $("proofIssueCount").textContent = String(issues.length);
-  $("proofTopicCount").textContent = String(currentProofTopics().length);
-  $("proofReviewProgress").textContent = PROOF.loading
-    ? tr("proof.checking_text")
-    : PROOF.dirty
-      ? tr("proof.outdated")
-      : issue
-        ? tr("proof.remark_of", {n: activeIndex + 1, total: issues.length})
-        : tr("proof.checked_of", {n: PROOF.reviewedCount, total: PROOF.reviewTotal});
-  $("btnPreviousProofIssue").disabled =
-    PROOF.loading || PROOF.dirty || activeIndex <= 0;
-  $("btnNextProofIssue").disabled =
-    PROOF.loading || PROOF.dirty || activeIndex < 0 || activeIndex >= issues.length - 1;
-  $("btnRecheckProof").disabled =
-    PROOF.loading || !PROOF.turns.length || !PROOF.dirty;
+export function renderProof(){
+  $("btnProofToAnonymizer").disabled = PROOF.loading || !PROOF.turns.length;
   $("proofMeta").textContent = [
     PROOF.sourceName,
     PROOF.duration ? formatClock(PROOF.duration) : "",
     trn("count.turns", PROOF.turns.length)
   ].filter(Boolean).join(" · ");
-}
-
-export function renderProof(){
-  $("btnRecheckProof").disabled =
-    PROOF.loading || !PROOF.turns.length || !PROOF.dirty;
-  /* Nothing to undo until something has been done. A proofreading check in progress
-     has nothing to do with it: undo asks the program nothing, and waiting for
-     it to finish is exactly the situation in which a person presses again. */
-  $("btnUndoProof").disabled = !PROOF.canUndo;
-  $("btnProofToAnonymizer").disabled = PROOF.loading || !PROOF.turns.length;
   renderProofStatus();
   renderProofTurns();
   bindTopicTitles();
-  renderProofIssues();
   renderProofTopics();
-  renderProofSummary();
+  renderSpeakerNames();
 }
 
-/* Asks the application to check the transcript. `quiet` is the check that
-   follows an edit: it does not announce itself, and it leaves the person on
-   the flag they were looking at. */
+/* The names of the speakers, for the person to give. The fields are made
+   anew only when the speakers are others: a field someone is typing in is
+   not taken from under them. */
+export function renderSpeakerNames(){
+  const box = $("speakerNames");
+  const speakers = [...new Set(PROOF.turns.map(turn => turn.speaker))].sort((a, b) => a - b);
+  if (box.dataset.speakers !== speakers.join(" ") || box.dataset.language !== UI_LANG){
+    box.dataset.speakers = speakers.join(" ");
+    box.dataset.language = UI_LANG;
+    box.innerHTML = speakers.map(number => `
+      <label class="speaker-row">
+        <span class="speaker-label ${speakerColour(number)}">${tr("speaker.n", {n: number})}</span>
+        <input type="text" data-speaker="${number}" autocomplete="off" spellcheck="false">
+      </label>`).join("");
+  }
+  box.querySelectorAll("[data-speaker]").forEach(field => {
+    if (field !== document.activeElement) field.value = PROOF.names.get(Number(field.dataset.speaker)) || "";
+  });
+}
+
+/* Asks the application which words to flag. `quiet` is the check that
+   follows an edit: it does not announce itself. */
 export async function runProofreading(quiet = false){
-  if (!PROOF.turns.length) return false;
+  if (!PROOF.turns.length) return;
   clearTimeout(PROOF.checkTimer);
-  syncProofNotes();
-  syncProofGuide();
   if (!quiet){
     PROOF.loading = true;
     PROOF.error = "";
     renderProof();
   }
   try {
-    const found = await app.interview_check(PROOF.guide, PROOF.notes);
-    PROOF.loading = false;
-    if (found.revision !== PROOF.revision){
-      // The transcript was edited while it was being checked.
+    const found = await app.interview_check();
+    if (found.revision !== PROOF.revision || TYPING.unsaved){
+      // The transcript was edited while it was being checked, or is being
+      // typed in: the flags would be of other words than those on the screen.
       scheduleCheck();
-      return false;
+    } else {
+      PROOF.issues = found.flags;
+      placeFlags();
+      drawFlags();
     }
-    PROOF.issues = found.flags;
-    placeFlags();
-    PROOF.replacementDrafts.clear();
-    PROOF.stats = {issues:PROOF.issues.length};
-    PROOF.dirty = false;
-    keepingScroll(renderProof);
-    return true;
   } catch (error) {
-    PROOF.loading = false;
     PROOF.error = error.message || String(error);
-    renderProof();
-    return false;
+  }
+  if (!quiet){
+    PROOF.loading = false;
+    keepingScroll(renderProof);
   }
 }
 
@@ -278,117 +156,108 @@ export function scheduleCheck(){
   PROOF.checkTimer = setTimeout(() => void runProofreading(true), 800);
 }
 
-export function showProofTurn(index, issueId){
-  const row = PROOF.turns[index] ? editorOfTurn(PROOF.turns[index].id) : null;
-  if (!row) return;
-  document.querySelectorAll(".proof-turn.focused").forEach(element => element.classList.remove("focused"));
-  row.closest(".proof-turn").classList.add("focused");
-  row.scrollIntoView({behavior:"smooth", block:"center"});
-  const mark = [...row.querySelectorAll("[data-proof-issue]")]
-    .find(element => element.dataset.proofIssue === issueId);
-  if (mark) mark.scrollIntoView({behavior:"smooth", block:"nearest"});
-}
-
-export function selectProofIssue(issueId, showInText=false){
-  if (PROOF.dirty) return;
-  const issue = visibleProofIssues().find(item => item.id === issueId);
-  if (!issue) return;
-  PROOF.activeIssueId = issue.id;
-  PROOF.batch = null;
-  renderProofTurns();
-  bindTopicTitles();
-  renderProofIssues();
-  renderProofSummary();
-  if (showInText) focusProofIssue(issue);
-}
-
-/* Jumping to a remark should put it in the middle of the screen: at the bottom it's
-   hardly visible, and the context above and below is exactly what the person
-   bases the decision on. */
-export function focusProofIssue(issue){
-  if (!issue) return;
-  const mark = document.querySelector(
-    `[data-proof-issue="${CSS.escape(issue.id)}"]`
-  );
-  const row = editorOfTurn(issue.turn_id);
-  document.querySelectorAll(".proof-turn.focused")
-    .forEach(element => element.classList.remove("focused"));
-  if (row) row.closest(".proof-turn").classList.add("focused");
-  centerInProof(mark || row);
-}
-
-/* What plays is the sentence containing the word under review: a single word
-   torn out of the flow is almost unrecognisable by ear. */
-export function listenToProofIssue(issue){
-  if (!PLAYER.available) return;
-  const word = document.querySelector(
-    `[data-proof-issue="${CSS.escape(issue.id)}"] .pw`
-  );
-  if (word){
-    playRange(Number(word.dataset.ps), Number(word.dataset.pe));
-    return;
-  }
-  // No word timings: the turn was edited by hand. Then play the whole turn.
-  const turn = PROOF.turns[issue.turn_index];
-  if (turn) playRange(turn.start, turn.end);
-  else playFrom(Math.max(0, (Number(issue.time) || 0) - 1.5));
-}
-
-export function moveProofIssue(offset){
-  if (PROOF.dirty) return;
-  const issues = visibleProofIssues();
-  const index = issues.findIndex(issue => issue.id === PROOF.activeIssueId);
-  const next = issues[index + offset];
-  if (next) selectProofIssue(next.id, true);
+/* Goes to a turn: the caret, and with it the position, at its start. */
+export function showProofTurn(index){
+  const turn = PROOF.turns[index];
+  if (!turn) return;
+  focusTurn(turn.id, 0);
+  centerInProof(editorOfTurn(turn.id));
 }
 
 /* The person has looked at the flag and leaves the text as it is. The
    application remembers that: the flag does not come back while its words
    read the same. */
-export async function keepProofIssue(issue){
-  const index = PROOF.issues.indexOf(issue);
-  const reply = await sendEdit(
-    revision => app.interview_dismiss(revision, [issue.span], "proofreading"));
-  if (reply.ok){
-    PROOF.issues = PROOF.issues.filter(item => item !== issue);
-    PROOF.reviewedCount += 1;
-    const next = PROOF.issues[Math.min(Math.max(0, index), PROOF.issues.length - 1)] || null;
-    PROOF.activeIssueId = next ? next.id : "";
-  }
-  renderProof();
-  const active = activeProofIssue();
-  if (active) focusProofIssue(active);
+export async function keepFlag(flag){
+  // The mark goes at once. If the application does not take the decision,
+  // the next check brings the flag back.
+  forgetFlags([flag]);
+  await sendEdit(revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
 }
 
-/* Removing a word is not the same as replacing it with nothing: at the seam
-   a double space and a dangling comma remain. The model often hears a word
-   where there was none, and this is the most common edit after replacement. */
-/* The audio's words and the text's words are matched in order. So when editing
-   the text, the word timings can be neither thrown away nor left as they are: they
-   must change exactly as the text changes. Then the turn can still be
-   listened to, and «Послушать» ("Listen") lands on the right sentence. */
-/* Puts `replacement` in place of the flagged text. The other flags of the
-   turn stay, moved by as many characters as the text grew or shrank. */
-export async function replaceProofIssue(issue, replacement){
-  await EDITS;   // what was being typed is saved first
-  if (!PROOF.issues.includes(issue)) return;
-  // The flag may be on part of its words: a word without its comma, say.
-  // What lies around that part stays.
-  const whole = flagText(issue);
-  const at = whole.indexOf(issue.text);
-  const text = whole.slice(0, at) + replacement + whole.slice(at + issue.text.length);
-  const index = PROOF.issues.indexOf(issue);
+/* Writes the flag's suggestion in place of the flagged words. */
+export async function takeSuggestion(flag){
+  await saveTyping();   // what was being typed is saved first
+  if (!PROOF.issues.includes(flag)) return;
+  // The flag is on the words without the marks around them: a word
+  // without its comma, say. What lies around stays.
+  const turn = PROOF.turns[flag.turn_index];
+  const whole = turn.words.slice(flag.first, flag.last + 1).map(word => word.text).join(" ");
+  const at = whole.indexOf(flag.text);
+  const text = whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length);
   const reply = await sendEdit(
-    revision => app.interview_replace(revision, [[issue.span, text]]));
-  if (reply.ok){
-    PROOF.issues = PROOF.issues.filter(item => item !== issue);
-    PROOF.reviewedCount += 1;
-    const next = PROOF.issues[Math.min(Math.max(0, index), PROOF.issues.length - 1)] || null;
-    PROOF.activeIssueId = next ? next.id : "";
-  }
-  renderProof();
-  const active = activeProofIssue();
-  if (active) focusProofIssue(active);
+    revision => app.interview_replace(revision, [[flag.span, text]]));
+  if (reply.ok) PROOF.issues = PROOF.issues.filter(item => item !== flag);
+  keepingScroll(renderProof);
+}
+
+/* The word is right wherever it stands: it goes into the study's words. */
+export function rememberFlaggedWord(flag){
+  void app.study_add_word(flag.text.trim())
+    .then(reply => { STUDY_WORDS.list = reply.words || []; })
+    .then(renderStudyWords)
+    .catch(() => {});
+  return keepFlag(flag);
+}
+
+/* A flag comes with its reasons: the sources of evidence it rests on. */
+const REASONS = {
+  speech_model: () => tr("reason.speech_model"),
+  lexicon: () => tr("reason.lexicon")
+};
+
+/* The menu of a flag: why the words are flagged, and what can be done
+   about it. It opens on a right-click on flagged words; anywhere else the
+   system's own menu does. */
+export function hideFlagMenu(){
+  $("proofMenu").hidden = true;
+}
+
+function flagAt(event){
+  const point = document.caretRangeFromPoint
+    ? document.caretRangeFromPoint(event.clientX, event.clientY) : null;
+  const inside = point && (point.startContainer.nodeType === 1
+    ? point.startContainer : point.startContainer.parentElement);
+  const editor = inside ? inside.closest("#proofTurns .proof-turn-text") : null;
+  if (!editor) return null;
+  const before = document.createRange();
+  before.selectNodeContents(editor);
+  before.setEnd(point.startContainer, point.startOffset);
+  const turn = turnIndexOf(editor);
+  const word = wordAt(wordSpans(editor.textContent), before.toString().length);
+  const flag = PROOF.issues.find(
+    item => item.turn_index === turn && item.first <= word && word <= item.last);
+  return flag ? {flag, point} : null;
+}
+
+export function openFlagMenu(event){
+  const found = flagAt(event);
+  if (!found) return;
+  const flag = found.flag;
+  event.preventDefault();
+  // The caret goes where the click was: a right-click may have selected
+  // the word, and a selection is something to play over and over.
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  selection.addRange(found.point);
+  // Remembering a word makes it known to the study: of use only where the
+  // flag says the word is not known.
+  const canRemember = flag.reasons.includes("lexicon") && /^[\p{L}'-]+$/u.test(flag.text.trim());
+  const menu = $("proofMenu");
+  menu.innerHTML =
+    `<div class="anon-menu-head">${esc(flag.reasons.map(reason => REASONS[reason]()).join(" · "))}</div>` +
+    (flag.suggestion ? `<button type="button" class="proof-menu-suggestion" data-flag-action="take">${esc(flag.suggestion)}</button>` : "") +
+    `<button type="button" data-flag-action="keep">${tr("proof.keep")}</button>` +
+    (canRemember ? `<button type="button" data-flag-action="remember">${tr("proof.remember")}</button>` : "");
+  menu.hidden = false;
+  menu.style.left = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8) + "px";
+  menu.style.top = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8) + "px";
+  const actions = {take:takeSuggestion, keep:keepFlag, remember:rememberFlaggedWord};
+  menu.querySelectorAll("[data-flag-action]").forEach(button => {
+    button.onclick = () => {
+      hideFlagMenu();
+      void actions[button.dataset.flagAction](flag);
+    };
+  });
 }
 
 export function bindTopicTitles(){
@@ -401,15 +270,4 @@ export function bindTopicTitles(){
         .then(renderProofTopics);
     };
   });
-}
-
-export function rememberProofWord(issue){
-  const word = String(issue.text || "").trim();
-  if (!word) return;
-  /* It goes into the study dictionary right away. */
-  void app.study_add_word(word)
-    .then(reply => { STUDY_WORDS.list = reply.words || []; })
-    .then(renderStudyWords)
-    .catch(() => {});
-  keepProofIssue(issue);
 }

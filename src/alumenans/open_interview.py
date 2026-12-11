@@ -82,8 +82,6 @@ class OpenInterview:
         self._redo: list[tuple[Interview, str | None]] = []
         # The last search for personal data, and the transcript it read.
         self._found: tuple[Transcript, list[Evidence]] | None = None
-        # The turn the person is typing in, if typing was the last action.
-        self._typing: TurnId | None = None
         self._lock = threading.Lock()
 
     @property
@@ -126,19 +124,12 @@ class OpenInterview:
 
     # -- what a person can do ------------------------------------------------
 
-    def retext(self, revision: int, turn_id: TurnId, text: str, continues: bool = False) -> dict:
-        """The person typed in a turn; `text` is what it reads now.
+    def retext(self, revision: int, turn_id: TurnId, text: str) -> dict:
+        """The person typed in a turn; `text` is what it reads now. The
+        page saves a turn each time the person stops typing for a moment,
+        and each save is a step for undo."""
 
-        The page saves a turn several times while the person is in it.
-        `continues` says that this is one more save of the same visit: for
-        undo, a visit to a turn is one step."""
-
-        return self._act(
-            revision,
-            lambda interview: actions.retext(interview, turn_id, text),
-            typing=turn_id,
-            same_step=continues and self._typing == turn_id,
-        )
+        return self._act(revision, lambda interview: actions.retext(interview, turn_id, text))
 
     def replace(self, revision: int, replacements: Sequence[tuple[Span, str]]) -> dict:
         """Puts new text in place of each span, as one step: accepting a
@@ -318,7 +309,7 @@ class OpenInterview:
             lambda interview: actions.name_speaker(
                 interview, speaker, name, next_pseudonym(interview, PERSON, self._language)
             ),
-            tab=ANONYMIZATION,
+            tab=PROOFREADING,
         )
 
     def anonymized(self) -> Interview:
@@ -343,8 +334,6 @@ class OpenInterview:
         self,
         revision: int,
         edit: Callable[[Interview], Interview],
-        typing: TurnId | None = None,
-        same_step: bool = False,
         tab: str | None = None,
     ) -> dict:
         with self._lock:
@@ -354,18 +343,13 @@ class OpenInterview:
             after = edit(before)
             if after is not before:
                 self._store.save(after, before)
-                if not same_step:
-                    self._undo.append((before, tab))
+                self._undo.append((before, tab))
                 self._redo.clear()
                 self._value = after
-                self._typing = typing
-            elif typing != self._typing:
-                self._typing = None
             return self._report(before)
 
     def _restore(self, source: list, other: list, tab: str | None) -> dict:
         before = self._value
-        self._typing = None
         if source:
             earlier, where = source[-1]
             if tab and where and where != tab:
@@ -390,9 +374,10 @@ class OpenInterview:
     def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
         again, and the order of all turns, which also says which are gone.
-        What is small is sent whole: the topic marks as (turn, title), what
-        stands in front of each speaker's turns as (speaker, label), and
-        what the anonymization tab shows."""
+        What is small is sent whole: the topic marks as (turn, title), the
+        names the person gave the speakers as (speaker, name), what stands
+        in front of each speaker's turns in the anonymized text as
+        (speaker, label), and what the anonymization tab shows."""
 
         interview = self._value
         transcript = interview.transcript
@@ -402,6 +387,7 @@ class OpenInterview:
             "order": [turn.id for turn in transcript.turns],
             "changed": [_for_page(transcript.turn(turn_id)) for turn_id in changed],
             "topics": sorted(interview.topics.items()),
+            "names": sorted((speaker, named.name) for speaker, named in interview.speakers.items()),
             "labels": sorted(
                 (speaker, rendering.speaker_label(interview, speaker, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}

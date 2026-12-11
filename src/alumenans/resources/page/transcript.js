@@ -4,6 +4,7 @@ import {$} from "./dom.js";
 import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {keepingScroll} from "./player.js";
+import {changeEnd, focusTurn} from "./turn.js";
 import {renderProof, scheduleCheck} from "./proofreading.js";
 import {ANON, openAnonymizer, renderAnon, searchPersonalData} from "./anonymization.js";
 
@@ -14,26 +15,23 @@ export const PROOF = {
   guide:"",
   turns:[],
   labels:new Map(),
+  // The name the person gave each speaker.
+  names:new Map(),
+  // The flags of the last check, each with where its words are now.
   issues:[],
-  stats:{issues:0},
   checkTimer:null,
-  replacementDrafts:new Map(),
   revision:0,
   canUndo:false,
   canRedo:false,
-  batch:null,
-  activeIssueId:"",
-  reviewTotal:0,
-  reviewedCount:0,
   loading:false,
-  dirty:false,
   error:""
 };
 
 /* Takes the interview, or a change to it, as the application reports it:
    the turns that are new or different, the order of all turns, the turns
-   at which a topic begins, each with its title, what stands in front of
-   each speaker's turns, and what the anonymization tab shows. */
+   at which a topic begins, each with its title, the speakers' names, what
+   stands in front of each speaker's turns in the anonymized text, and what
+   the anonymization tab shows. */
 export function takeTranscript(change){
   const turns = new Map(PROOF.turns.map(turn => [turn.id, turn]));
   for (const turn of change.changed){
@@ -49,6 +47,7 @@ export function takeTranscript(change){
   PROOF.canUndo = change.can_undo;
   PROOF.canRedo = change.can_redo;
   PROOF.labels = new Map(change.labels);
+  PROOF.names = new Map(change.names);
   // Null when the text has changed since it was searched for personal data.
   ANON.view = change.anonymization;
   placeFlags();
@@ -68,18 +67,11 @@ export function placeFlags(){
     if (!first || !last || first[0] !== last[0] || last[1] < first[1]) return false;
     const turn = PROOF.turns[first[0]];
     issue.turn_index = first[0];
-    issue.turn_id = turn.id;
     issue.first = first[1];
     issue.last = last[1];
-    issue.time = turn.words[first[1]].start;
-    return flagText(issue).includes(issue.text);
+    const words = turn.words.slice(first[1], last[1] + 1).map(word => word.text).join(" ");
+    return words.includes(issue.text);
   });
-}
-
-/* The words a flag is on, as text. */
-export function flagText(issue){
-  return PROOF.turns[issue.turn_index].words
-    .slice(issue.first, issue.last + 1).map(word => word.text).join(" ");
 }
 
 /* Every edit is made by the application, which holds the transcript: the
@@ -112,12 +104,17 @@ export function sendEdit(call, {check = true} = {}){
 /* Undo and redo are the application's: it keeps the earlier interviews, and
    one history serves both tabs. A step made in the other tab is not taken
    back blindly: the application replies with the tab to show, and the next
-   press undoes it there. */
+   press undoes it there. In proofreading the caret goes to where the text
+   changed. */
 export async function undoIn(tab, step){
+  const texts = new Map(PROOF.turns.map(turn => [turn.id, turn.text]));
   const reply = await sendEdit(() => step(tab));
   if (reply.switch === "anonymization") await openAnonymizer();
   else if (reply.switch === "proofreading") switchMode("proofreading");
   keepingScroll(renderProof);
+  const changed = reply.ok && !$("proofreadingView").hidden
+    ? PROOF.turns.find(turn => reply.changed.some(item => item.id === turn.id)) : null;
+  if (changed) focusTurn(changed.id, changeEnd(texts.get(changed.id) || "", changed.text));
   renderAnon();
   if (!$("anonymizerView").hidden && !ANON.view) void searchPersonalData();
   return reply;
@@ -125,6 +122,12 @@ export async function undoIn(tab, step){
 
 export function undoProof(){ return undoIn("proofreading", tab => app.interview_undo(tab)); }
 export function redoProof(){ return undoIn("proofreading", tab => app.interview_redo(tab)); }
+
+/* What a speaker is called in proofreading: the name the person gave, or
+   a number. */
+export function speakerName(speaker){
+  return PROOF.names.get(speaker) || tr("speaker.n", {n: speaker});
+}
 
 export function knownSpeakers(){
   const seen = new Set(PROOF.turns.map(turn => Number(turn.speaker) || 1));

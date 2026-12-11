@@ -4,9 +4,9 @@ import {$, esc, escAttr} from "./dom.js";
 import {app} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {PROGRESS, SESSION, watch} from "./session.js";
-import {EDITS, PROOF, sendEdit, undoIn} from "./transcript.js";
-import {turnArticle} from "./turn.js";
-import {syncProofGuide, syncProofNotes} from "./proofreading.js";
+import {PROOF, sendEdit, undoIn} from "./transcript.js";
+import {saveTyping, turnArticle} from "./turn.js";
+import {saveNotesAndGuide} from "./proofreading.js";
 
 const CATS = {
   person : {get name(){ return tr("cat.person"); }, color:"var(--person)"},
@@ -375,20 +375,6 @@ function renderRegistry(){
   $("btnSaveKey").disabled = !entities.some(entity => entity.pseudonym);
 }
 
-/* The speakers' real names. A name is an entity like any other: what
-   stands in front of the speaker's turns is its pseudonym. */
-function renderAnonSpeakers(){
-  const speakers = [...new Set(PROOF.turns.map(turn => turn.speaker))].sort((a, b) => a - b);
-  $("speakerBlock").hidden = !speakers.length;
-  const names = new Map((ANON.view ? ANON.view.speakers : []).map(item => [item.speaker, item.name]));
-  $("speakerRoles").innerHTML = speakers.map(number => `
-    <label class="speaker-row">
-      <span class="speaker-label">${tr("speaker.n", {n: number})}</span>
-      <input type="text" data-speaker="${number}" value="${escAttr(names.get(number) || "")}"
-             autocomplete="off" spellcheck="false" ${ANON.view ? "" : "disabled"}>
-    </label>`).join("");
-}
-
 /* The anonymized text is the only text that leaves the program, so it
    cannot be saved while a finding is undecided. The application checks
    that too; here the button says why. */
@@ -403,7 +389,6 @@ function renderAnonProgress(){
   save.title = view && view.open.length ? tr("anon.save_pending", {n: view.open.length}) : "";
   $("btnSendToTeam").disabled = SESSION.view.state !== "open" || !view;
   $("btnAdd").disabled = !anonSelection();
-  $("btnUndoAnon").disabled = !PROOF.canUndo;
 }
 
 /* While the search is running, this must be visible: otherwise a person
@@ -436,7 +421,6 @@ export function renderAnon(){
   renderAnonCats();
   renderAnonCard();
   renderRegistry();
-  renderAnonSpeakers();
   renderAnonProgress();
   renderScan();
 }
@@ -507,11 +491,8 @@ export async function ensureAnonymizerReady(){
 }
 
 export async function openAnonymizer(){
-  await EDITS;   // what was being typed is saved first
-  if (PROOF.turns.length){
-    syncProofNotes();
-    syncProofGuide();
-  }
+  await saveTyping();   // what was being typed is saved first
+  if (PROOF.turns.length) saveNotesAndGuide();
   if (!switchMode("anonymizer")) return;
   renderAnon();
   if (!ANON.view) await searchPersonalData();

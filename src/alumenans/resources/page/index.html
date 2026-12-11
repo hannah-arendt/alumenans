@@ -133,13 +133,18 @@
               <div class="proof-meta" id="proofMeta"></div>
             </div>
             <div class="proof-status" id="proofStatus" aria-live="polite"></div>
+            <button class="primary" id="btnProofToAnonymizer" data-i18n="proof.to_anonymizer"></button>
           </header>
 
 
+          <div class="proof-player-hint" data-i18n="player.hint"></div>
           <div class="proof-player" id="proofPlayer" hidden>
           <audio id="proofAudio" preload="metadata"></audio>
-          <button class="proof-player-play" id="btnProofPlay" data-i18n="player.play"></button>
-          <button id="btnProofRepeat" disabled data-i18n="player.repeat"></button>
+          <button class="proof-player-play" id="btnProofPlay"
+                  data-i18n-title="player.shortcut" data-i18n-aria-label="player.shortcut">
+            <svg class="icon-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5L10 6l-7.5 4.5z"/></svg>
+            <svg class="icon-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z"/></svg>
+          </button>
           <div class="proof-player-time" id="proofPlayerTime">00:00 / 00:00</div>
           <input class="proof-player-track" id="proofPlayerTrack" type="range"
                  min="0" max="1000" value="0" step="1" data-i18n-aria-label="player.position">
@@ -156,43 +161,14 @@
     </main>
 
     <aside class="proof-rail">
-      <header class="proof-rail-head">
-        <div class="proof-rail-head-row">
-          <div>
-            <h2 class="proof-rail-title" data-i18n="proof.rail_title"></h2>
-            <div class="proof-review-progress" id="proofReviewProgress"></div>
-          </div>
-          <div class="proof-review-nav">
-            <button id="btnPreviousProofIssue" data-i18n-aria-label="proof.previous"
-                    data-i18n-title="proof.previous">←</button>
-            <button id="btnNextProofIssue" data-i18n-aria-label="proof.next"
-                    data-i18n-title="proof.next">→</button>
-          </div>
-        </div>
-        <div class="proof-summary">
-          <div><b id="proofResolvedCount">0</b><span data-i18n="proof.checked"></span></div>
-          <div><b id="proofIssueCount">0</b><span data-i18n="proof.left"></span></div>
-        </div>
-        <div class="proof-head-actions">
-          <button class="proof-undo" id="btnUndoProof" disabled
-                  data-i18n-aria-label="common.undo" data-i18n-title="common.undo_shortcut">
-            <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-              <path d="M6.5 6.5H12a4.5 4.5 0 0 1 0 9H7"
-                    fill="none" stroke="currentColor" stroke-width="1.7"
-                    stroke-linecap="round"/>
-              <path d="M9 3.5 5.5 6.5 9 9.5"
-                    fill="none" stroke="currentColor" stroke-width="1.7"
-                    stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <button class="proof-refresh" id="btnRecheckProof" data-i18n="proof.recheck"></button>
-        </div>
-      </header>
-
       <div class="proof-rail-scroll">
-        <section class="proof-review-panel">
-          <div id="proofIssues"></div>
-        </section>
+        <details class="proof-panel-details" open>
+          <summary data-i18n="proof.speakers"></summary>
+          <div class="proof-details-body">
+            <p class="rail-note" data-i18n="proof.speakers_hint"></p>
+            <div id="speakerNames"></div>
+          </div>
+        </details>
 
         <details class="proof-panel-details">
           <summary>
@@ -203,15 +179,13 @@
             <div id="proofTopics"></div>
           </div>
         </details>
-      </div>
 
-      <section class="proof-study-words" id="proofStudyWords" hidden>
-        <div class="context-label-row"><label data-i18n="words.study_dictionary"></label></div>
-        <div class="study-words-list" id="studyWordsList"></div>
-      </section>
-
-      <div class="proof-rail-foot">
-        <button class="primary" id="btnProofToAnonymizer" data-i18n="proof.to_anonymizer"></button>
+        <details class="proof-panel-details" id="proofStudyWords" hidden>
+          <summary data-i18n="words.study_dictionary"></summary>
+          <div class="proof-details-body">
+            <div class="study-words-list" id="studyWordsList"></div>
+          </div>
+        </details>
       </div>
     </aside>
   </div>
@@ -220,17 +194,6 @@
 <section class="workspace anonymizer-view" id="anonymizerView" hidden>
   <div class="bar context-bar">
     <button id="btnAdd" disabled data-i18n-title="anon.add_hint" data-i18n="anon.add"></button>
-    <button class="proof-undo" id="btnUndoAnon" disabled
-            data-i18n-aria-label="common.undo" data-i18n-title="common.undo_shortcut">
-      <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
-        <path d="M6.5 6.5H12a4.5 4.5 0 0 1 0 9H7"
-              fill="none" stroke="currentColor" stroke-width="1.7"
-              stroke-linecap="round"/>
-        <path d="M9 3.5 5.5 6.5 9 9.5"
-              fill="none" stroke="currentColor" stroke-width="1.7"
-              stroke-linecap="round" stroke-linejoin="round"/>
-      </svg>
-    </button>
     <div class="src" id="srcName"></div>
     <div class="bar-spacer"></div>
     <div class="counter" id="progress"></div>
@@ -248,11 +211,6 @@
 
     <div class="rail">
       <div class="rail-scroll">
-        <div class="block" id="speakerBlock" hidden>
-          <h3 data-i18n="anon.speakers"></h3>
-          <p class="rail-note" data-i18n="anon.speakers_hint"></p>
-          <div id="speakerRoles"></div>
-        </div>
         <div class="block">
           <h3 data-i18n="anon.found"></h3>
           <div id="cats"></div>
@@ -278,6 +236,7 @@
 </section>
 
 <div id="anonMenu" class="anon-menu" hidden></div>
+<div id="proofMenu" class="anon-menu" hidden></div>
 
 <dialog id="keyPassword" class="pass-dialog">
   <form method="dialog">

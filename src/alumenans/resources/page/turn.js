@@ -2,56 +2,15 @@
 
 import {$, esc, escAttr, formatClock} from "./dom.js";
 import {app} from "./client.js";
-import {EDITS, PROOF, knownSpeakers, sendEdit} from "./transcript.js";
-import {
-  PHRASE_GAP,
-  PHRASE_LIMIT,
-  PLAYER,
-  highlightCurrentWord,
-  indexPlayableWords,
-  keepingScroll
-} from "./player.js";
-import {activeFlagIn, renderProof} from "./proofreading.js";
-
-/* A turn as its words, each in an element that knows when it is heard and
-   which phrase it belongs to: playback highlights the word and plays the
-   phrase. A phrase ends at a full stop, exclamation or question mark, at a
-   noticeable pause, or when it has become too long. The flag being looked
-   at is marked on its words. */
-function proofTurnHtml(turn, turnIndex){
-  const words = turn.words;
-  const flag = activeFlagIn(turnIndex);
-  const phraseOf = [];
-  let first = 0;
-  words.forEach((word, index) => {
-    const next = words[index + 1];
-    const sentenceEnd = /[.!?…][^\p{L}\p{N}]*$/u.test(word.text);
-    const longPause = next && next.start - word.end > PHRASE_GAP;
-    const tooLong = word.end - words[first].start > PHRASE_LIMIT;
-    if (!next || sentenceEnd || longPause || tooLong){
-      const phrase = {start:words[first].start, end:word.end};
-      for (let inside = first; inside <= index; inside++) phraseOf[inside] = phrase;
-      first = index + 1;
-    }
-  });
-  let html = "";
-  words.forEach((word, index) => {
-    if (index) html += " ";
-    if (flag && index === flag.first){
-      html += `<mark class="proof-flag" data-reason="${escAttr(flag.reasons[0])}" ` +
-        `data-proof-issue="${escAttr(flag.id)}">`;
-    }
-    html += `<span class="pw" data-t="${word.start.toFixed(2)}"` +
-      ` data-ps="${phraseOf[index].start.toFixed(2)}" data-pe="${phraseOf[index].end.toFixed(2)}">` +
-      `${esc(word.text)}</span>`;
-    if (flag && index === flag.last) html += "</mark>";
-  });
-  return html;
-}
+import {EDITS, PROOF, knownSpeakers, sendEdit, speakerName} from "./transcript.js";
+import {followCaret, indexWords, keepingScroll} from "./player.js";
+import {drawFlags, pointAt, wordAt, wordSpans, wordsBetween} from "./marks.js";
+import {renderProof} from "./proofreading.js";
 
 /* A turn is a text box. The person types in it freely; what they typed is
-   sent to the application after a pause and when they leave the turn. */
-export const TYPING = {timer:null, skip:null};
+   sent to the application after a pause and when they leave the turn.
+   `unsaved` is the turn that holds typing the application has not got. */
+export const TYPING = {timer:null, skip:null, unsaved:null};
 
 function turnOfEditor(editor){
   const id = editor.closest(".proof-turn").dataset.proofTurn;
@@ -68,6 +27,13 @@ function editorText(editor){
   return fixQuotes(fixDashes((editor.textContent || "").replace(/\s+/g, " ").trim()));
 }
 
+function offsetIn(editor, node, at){
+  const before = document.createRange();
+  before.selectNodeContents(editor);
+  before.setEnd(node, at);
+  return before.toString().length;
+}
+
 /* How many characters of the turn lie before the caret; null while
    something is selected. */
 export function caretOffset(editor){
@@ -75,32 +41,54 @@ export function caretOffset(editor){
   if (!selection || !selection.rangeCount || !selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!editor.contains(range.startContainer)) return null;
-  const before = document.createRange();
-  before.selectNodeContents(editor);
-  before.setEnd(range.startContainer, range.startOffset);
-  return before.toString().length;
+  return offsetIn(editor, range.startContainer, range.startOffset);
 }
 
-function focusTurn(turnId, offset){
+/* The words of a turn the caret is at or the selection covers: the turn's
+   index, the first word and the last. Null when the caret is not in a
+   turn, or the turn has no words. */
+export function selectedWords(){
+  const selection = window.getSelection();
+  if (!selection || !selection.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const inside = range.startContainer.nodeType === 1
+    ? range.startContainer : range.startContainer.parentElement;
+  const editor = inside ? inside.closest("#proofTurns .proof-turn-text") : null;
+  if (!editor || !editor.contains(range.endContainer)) return null;
+  const turn = PROOF.turns.indexOf(turnOfEditor(editor));
+  const spans = wordSpans(editor.textContent);
+  const count = turn < 0 ? 0 : Math.min(spans.length, PROOF.turns[turn].words.length);
+  if (!count) return null;
+  const from = offsetIn(editor, range.startContainer, range.startOffset);
+  const to = offsetIn(editor, range.endContainer, range.endOffset);
+  const [first, last] = wordsBetween(spans, from, to) || Array(2).fill(wordAt(spans, from));
+  return {turn, first:Math.min(first, count - 1), last:Math.min(last, count - 1)};
+}
+
+/* Puts the caret into a turn, `offset` characters in; the page scrolls to
+   it unless `scroll` says not to. */
+export function focusTurn(turnId, offset, scroll = true){
   const editor = editorOfTurn(turnId);
   if (!editor) return;
-  editor.focus();
-  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  editor.focus({preventScroll:!scroll});
   const caret = document.createRange();
-  caret.selectNodeContents(editor);
-  caret.collapse(false);
-  let left = offset;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()){
-    if (left <= node.data.length){
-      caret.setStart(node, left);
-      caret.collapse(true);
-      break;
-    }
-    left -= node.data.length;
-  }
+  caret.setStart(...pointAt(editor, offset));
+  caret.collapse(true);
   const selection = window.getSelection();
   selection.removeAllRanges();
   selection.addRange(caret);
+}
+
+/* Where a change ends in the text it made: the caret belongs there after
+   the application has rewritten a turn. */
+export function changeEnd(before, after){
+  const shorter = Math.min(before.length, after.length);
+  let same = 0;
+  while (same < shorter && before[same] === after[same]) same++;
+  let tail = 0;
+  while (tail < shorter - same
+         && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  return after.length - tail;
 }
 
 /* Sends the turn's text if it differs from what the application holds. An
@@ -108,16 +96,31 @@ function focusTurn(turnId, offset){
 export function saveTurn(editor, leaving){
   const turn = turnOfEditor(editor);
   const text = editorText(editor);
+  clearTimeout(TYPING.timer);
+  if (TYPING.unsaved === editor) TYPING.unsaved = null;
   if (!turn || text === turn.text || (!text && !leaving)) return EDITS;
-  const continues = editor.dataset.saved === "1";
-  editor.dataset.saved = "1";
-  return sendEdit(revision =>
-    app.interview_retext(revision, turn.id, text, continues));
+  return sendEdit(revision => app.interview_retext(revision, turn.id, text)).then(reply => {
+    // More may have been typed meanwhile: then the words on the screen are
+    // not those the flags are counted by, and the marks stay as they are.
+    if (!TYPING.unsaved) drawFlags();
+    // The turn's words are other words now, and so is the one the caret is at.
+    indexWords();
+    followCaret();
+    return reply;
+  });
+}
+
+/* What was typed and not sent yet is sent now: an action that follows
+   acts on the text the person sees. */
+export function saveTyping(){
+  return TYPING.unsaved ? saveTurn(TYPING.unsaved, false) : EDITS;
 }
 
 /* Leaves the turn without the usual save: the action that follows carries
    the text itself. */
 function leaveUnsaved(editor){
+  clearTimeout(TYPING.timer);
+  TYPING.unsaved = null;
   TYPING.skip = editor;
   editor.blur();
   TYPING.skip = null;
@@ -176,6 +179,11 @@ export function fixQuotes(text){
     .replace(/(\S)["'](?=$|[\s.,;:!?)\]}»—-])/g, "$1»");
 }
 
+/* Each speaker has a colour, so that who speaks is seen without reading. */
+export function speakerColour(speaker){
+  return `speaker-${(speaker - 1) % 6 + 1}`;
+}
+
 /* A turn, as both tabs draw it: who speaks and when to the left, the text
    to the right, and above it the time where a topic begins. In
    proofreading everything can be changed. With `readOnly`, which gives the
@@ -183,27 +191,17 @@ export function fixQuotes(text){
 export function turnArticle(turn, index, readOnly){
   const topic = !!turn.topic_start;
   const meta = readOnly
-    ? `<div class="proof-speaker">${esc(readOnly.label)}</div>
+    ? `<div class="proof-speaker ${speakerColour(turn.speaker)}">${esc(readOnly.label)}</div>
           <div class="proof-time">${formatClock(turn.start)}</div>`
-    : `<select class="proof-speaker" data-speaker-turn
+    : `<select class="proof-speaker ${speakerColour(turn.speaker)}" data-speaker-turn
                   aria-label="${escAttr(tr("proof.whose_turn"))}">
             ${knownSpeakers().map(number => `<option value="${number}"
               ${number === turn.speaker ? "selected" : ""}
-              >${tr("speaker.n", {n: number})}</option>`).join("")}
+              >${esc(speakerName(number))}</option>`).join("")}
           </select>
           <div class="proof-time">${formatClock(turn.start)}</div>
           <button class="proof-topic-toggle ${topic ? "on" : ""}"
-                  data-topic-toggle>${topic ? tr("proof.remove_timecode") : tr("proof.timecode")}</button>
-          ${PLAYER.available ? `<div class="proof-turn-sound">
-            <button class="proof-listen-turn" data-listen-turn
-                  title="${tr("proof.listen_turn")}" aria-label="${tr("proof.listen_turn")}"
-                  ><svg viewBox="0 0 12 12" aria-hidden="true"
-                    ><path d="M2.5 1.5L10 6l-7.5 4.5z"/></svg></button>
-            <button class="proof-listen-turn" data-pause-turn="1"
-                  title="${tr("player.pause")}" aria-label="${tr("player.pause")}"
-                  ><svg viewBox="0 0 12 12" aria-hidden="true"
-                    ><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z"/></svg></button>
-          </div>` : ""}`;
+                  data-topic-toggle>${topic ? tr("proof.remove_timecode") : tr("proof.timecode")}</button>`;
   const title = readOnly
     ? `<span>${esc(turn.topic_title || "")}</span>`
     : `<input class="proof-topic-title" data-topic-title="${escAttr(turn.id)}"
@@ -224,11 +222,16 @@ export function turnArticle(turn, index, readOnly){
           ${readOnly
             ? `<div class="proof-turn-text">${readOnly.html}</div>`
             : `<div class="proof-turn-text" contenteditable="true" role="textbox"
-               spellcheck="true">${proofTurnHtml(turn, index)}</div>`}
+               spellcheck="false">${esc(turn.text)}</div>`}
         </div>
       </article>`;
 }
 
+/* Draws the turns. The turn the caret is in keeps its text box, so the
+   caret stays; what is around the box is drawn again, and its text is
+   replaced only if the application's differs and nothing typed is unsaved:
+   then the application has rewritten the turn (a suggestion taken, an
+   undo), and the caret goes to where the change ends. */
 export function renderProofTurns(){
   const container = $("proofTurns");
   const editor = document.activeElement && document.activeElement.closest
@@ -245,7 +248,21 @@ export function renderProofTurns(){
     while (kept.nextSibling) kept.nextSibling.remove();
     kept.insertAdjacentHTML("beforebegin", html(0, keptAt));
     kept.insertAdjacentHTML("afterend", html(keptAt + 1));
+    const turn = PROOF.turns[keptAt];
+    const drawn = document.createElement("template");
+    drawn.innerHTML = turnArticle(turn, keptAt);
+    kept.querySelector(".proof-turn-meta").replaceWith(drawn.content.querySelector(".proof-turn-meta"));
+    const marker = kept.querySelector(".proof-topic-marker");
+    if (marker) marker.remove();
+    const newMarker = drawn.content.querySelector(".proof-topic-marker");
+    if (newMarker) editor.before(newMarker);
+    if (TYPING.unsaved !== editor && editorText(editor) !== turn.text){
+      const caret = changeEnd(editor.textContent, turn.text);
+      editor.textContent = turn.text;
+      focusTurn(turn.id, caret);
+    }
   }
-  indexPlayableWords();
-  highlightCurrentWord();
+  indexWords();
+  drawFlags();
+  followCaret();
 }

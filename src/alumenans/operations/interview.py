@@ -13,11 +13,11 @@ from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.i18n import t
 from alumenans.interview_name import parse_interview_name
-from alumenans.lexicon import in_dictionary, study_lexicon
+from alumenans.lexicon import study_lexicon
 from alumenans.open_interview import OpenFindings, OpenInterview
 from alumenans.operations.application import researcher_name
 from alumenans.proofreading import check, shown
-from alumenans.session import WITH_STUDY, Chosen, Open, Recording, Refused, Study, Transcribing, Unlocked, operation
+from alumenans.session import Open, Recording, Refused, Study, operation
 from alumenans.storage.exchange import build_export, export_name
 from alumenans.storage.interview_store import (
     INTERVIEW_SUFFIX,
@@ -114,8 +114,8 @@ Span = tuple[int, int]
 
 
 @operation(Open)
-def interview_retext(state: Open, revision: int, turn_id: int, text: str, continues: bool = False):
-    return state.interview.retext(revision, turn_id, text, continues)
+def interview_retext(state: Open, revision: int, turn_id: int, text: str):
+    return state.interview.retext(revision, turn_id, text)
 
 
 @operation(Open)
@@ -170,29 +170,17 @@ def interview_remove_topic(state: Open, revision: int, turn_id: int):
 
 
 @operation(Open)
-def interview_check(state: Open, guide: str = "", notes: str = ""):
+def interview_check(state: Open):
     """Runs the proofreading checks on the transcript as it stands. The
-    guide and notes the person has written are saved. The reply names the
-    revision that was checked: the window may have moved on while the
-    checks ran."""
+    reply names the revision that was checked: the window may have moved
+    on while the checks ran."""
 
     study = state.study
-    state.interview.save_context(guide, notes)
     value = state.interview.value
     with study.file() as store:
         vocabularies = store.vocabularies(study.id)
     found = check(value.transcript, study_lexicon(study.language, vocabularies), value.dismissals)
     return {"revision": value.revision, "flags": [shown(flag, value.transcript) for flag in found]}
-
-
-@operation(*WITH_STUDY)
-def known_words(state: Unlocked | Chosen | Transcribing | Open, words: list[str]):
-    """For each of the words, whether the dictionary of the study's
-    language has it. Replacing throughout the text asks: it has to tell
-    a name from an ordinary word that is spelled the same."""
-
-    language = state.study.language
-    return {"known": {word: in_dictionary(word, language) for word in words[:400]}}
 
 
 @operation(Open)

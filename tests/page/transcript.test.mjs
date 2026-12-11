@@ -74,8 +74,8 @@ test("a flag follows its words, and is dropped when they are gone or read otherw
     {id: "c", span: [4, 5], text: "name? My"},   // across two turns: no flag is
   ];
   placeFlags();
-  assert.deepEqual(PROOF.issues.map(item => [item.id, item.turn_index, item.first, item.last, item.time]),
-                   [["a", 1, 3, 3, 13], ["b", 0, 2, 3, 2]]);
+  assert.deepEqual(PROOF.issues.map(item => [item.id, item.turn_index, item.first, item.last]),
+                   [["a", 1, 3, 3], ["b", 0, 2, 3]]);
 
   // The first turn goes: the flag in the second is now in the first shown.
   takeTranscript({...whole(1, []), order: [2]});

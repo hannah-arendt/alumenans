@@ -6,18 +6,11 @@ import {renderSession, renderStudyWords} from "./session.js";
 import {PROOF} from "./transcript.js";
 import {renderProofTurns} from "./turn.js";
 import {renderPlayerState} from "./player.js";
-import {
-  bindTopicTitles,
-  renderProofIssues,
-  renderProofStatus,
-  renderProofSummary,
-  renderProofTopics,
-  runProofreading
-} from "./proofreading.js";
+import {bindTopicTitles, renderProofStatus, renderProofTopics} from "./proofreading.js";
 import {renderAnon, renderSetup} from "./anonymization.js";
 
 /* Everything drawn by JS is drawn again in the new language. Messages that
-   came from Python (errors, proofreading remarks) keep their language until
+   came from Python (errors) keep their language until
    they are fetched again: Python switches at the same moment. */
 export function renderLanguageSwitch(){
   $("uiLanguage").innerHTML = Object.keys(I18N).map(code =>
@@ -32,20 +25,12 @@ function rerenderForLanguage(){
     renderSession, renderSetup, renderAnon, renderStudyWords, renderPlayerState
   ];
   if (PROOF.turns.length){
-    views.push(renderProofStatus, renderProofIssues, renderProofTopics, renderProofSummary,
+    views.push(renderProofStatus, renderProofTopics,
                () => { renderProofTurns(); bindTopicTitles(); });
   }
   for (const render of views){
     try { render(); } catch (error) { console.error(error); }
   }
-}
-
-/* Proofreading remarks are written by Python. After a switch only their
-   wording is fetched again: issue ids are stable, so the review position,
-   drafts and decisions stay as they were (runProofreading would reset them). */
-async function refreshProofMessages(){
-  if (!PROOF.turns.length || PROOF.loading || PROOF.dirty) return;
-  await runProofreading(true);
 }
 
 export async function switchUiLanguage(code, {remember = true} = {}){
@@ -57,7 +42,6 @@ export async function switchUiLanguage(code, {remember = true} = {}){
   if (!remember) return;
   try {
     await app.set_ui_language(code);
-    void refreshProofMessages();
   } catch (_error) {
     // Without the bridge the choice lasts until the window closes.
   }

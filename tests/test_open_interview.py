@@ -226,36 +226,17 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertFalse(interview.view()["can_redo"])
         self.assert_saved()
 
-    def test_a_visit_to_a_turn_is_one_step_however_often_it_was_saved(self):
+    def test_each_save_of_typing_is_a_step(self):
         interview = self.open()
         interview.retext(0, 2, "Хорошо. А у")
-        interview.retext(1, 2, "Хорошо. А у вас", continues=True)
-        interview.retext(2, 2, "Хорошо. А у вас всё?", continues=True)
-        interview.undo()
-        self.assertEqual(self.texts()[1], (2, "Хорошо. А у тебя?"))
+        interview.retext(1, 2, "Хорошо. А у вас")
+        interview.retext(2, 2, "Хорошо. А у вас")  # a save that changes nothing is no step
+        interview.retext(2, 2, "Хорошо. А у вас всё?")
+        for expected in ("Хорошо. А у вас", "Хорошо. А у", "Хорошо. А у тебя?"):
+            interview.undo()
+            self.assertEqual(self.texts()[1], (2, expected))
         self.assertFalse(interview.view()["can_undo"])
         self.assert_saved()
-
-    def test_a_new_visit_or_another_action_starts_a_new_step(self):
-        interview = self.open()
-        interview.retext(0, 2, "Хорошо.")
-        interview.retext(1, 2, "Плохо.")  # came back to the turn later
-        interview.retext(2, 1, "Привет!", continues=True)  # the page is wrong: another turn
-        interview.set_speaker(3, 1, 2)
-        interview.retext(4, 1, "Привет.", continues=True)  # not typing just before
-        for expected in ("Привет!", "Привет!", "Привет, как дела?"):
-            interview.undo()
-            self.assertEqual(self.texts()[0][1], expected)
-        interview.undo()
-        self.assertEqual(self.texts()[1], (2, "Хорошо."))
-
-    def test_a_save_that_changes_nothing_does_not_join_a_visit_to_the_step_before(self):
-        interview = self.open()
-        interview.set_speaker(0, 1, 2)
-        interview.retext(1, 2, "Хорошо. А у тебя?")  # nothing typed yet
-        interview.retext(1, 2, "Хорошо.", continues=True)
-        interview.undo()
-        self.assertEqual(self.texts()[:2], [(2, "Привет, как дела?"), (2, "Хорошо. А у тебя?")])
 
     def test_the_revision_never_repeats(self):
         interview = self.open()
@@ -379,6 +360,8 @@ class OpenInterviewTests(unittest.TestCase):
         interview.anonymization()
         named = interview.name_speaker(0, 1, "Зарема")
         self.assertEqual(named["labels"], [(1, "Персона 1"), (2, "Спикер 2")])
+        # Proofreading shows the name itself.
+        self.assertEqual(named["names"], [(1, "Зарема")])
         view = named["anonymization"]
         self.assertEqual(view["speakers"], [{"speaker": 1, "name": "Зарема", "entity": 1}])
         # The same name in the text is suggested for the speaker's entity.
@@ -445,9 +428,7 @@ class OpenInterviewTests(unittest.TestCase):
                 revision = interview.value.revision
                 text = " ".join(generator.choices(vocabulary, k=generator.randint(0, 5)))
                 actions = [
-                    lambda: interview.retext(
-                        revision, turn.id if turn else 0, text, generator.random() < 0.5
-                    ),
+                    lambda: interview.retext(revision, turn.id if turn else 0, text),
                     lambda: interview.replace(revision, [((word, last), text)]),
                     lambda: interview.split(
                         revision, turn.id if turn else 0, text, generator.choice(vocabulary)
