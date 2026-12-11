@@ -42,22 +42,28 @@ class ModelTests(unittest.TestCase):
         models.bring_over([speech])
         self.assertTrue((self.home / "transcriber" / "asr" / "speech.onnx").is_file())
 
-    def test_what_an_earlier_version_left_that_is_of_no_use_is_deleted(self):
+    def test_what_an_earlier_version_left_that_is_of_no_use_is_deleted_once(self):
         cache = self.home / "shared-cache"
-        self.put(
+        old = (
             "shared-cache/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
             "shared-cache/models--microsoft--mdeberta-v3-base/snapshots/abc/spm.model",
+        )
+        self.put(
+            *old,
             "shared-cache/models--somebody--else/snapshots/abc/weights",
             "gliner-multi-v2.1/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
-            "gliner-multi-v2.1/onnx/model.onnx",
-            "gliner-multi-v2.1/tokenizer.json",
+            "gliner-multi-v2.1/.locks/models--urchade--gliner_multi-v2.1/abc.lock",
         )
         with patch.dict(os.environ, {"HF_HUB_CACHE": str(cache)}):
             models.bring_over([GLINER])
-        # Only the model's own repositories leave the shared cache.
-        self.assertEqual([path.name for path in cache.iterdir()], ["models--somebody--else"])
-        self.assertEqual(sorted(path.name for path in GLINER.folder.iterdir()), ["onnx", "tokenizer.json"])
-        self.assertTrue(GLINER.ready())
+            # Only the model's own repositories leave the shared cache.
+            self.assertEqual([path.name for path in cache.iterdir()], ["models--somebody--else"])
+            self.assertEqual(list(GLINER.folder.iterdir()), [])
+            # Once the model is there, what another program puts in the
+            # same place is not the program's to delete.
+            self.put(*old, "gliner-multi-v2.1/onnx/model.onnx", "gliner-multi-v2.1/tokenizer.json")
+            models.bring_over([GLINER])
+            self.assertEqual(len(list(cache.iterdir())), 3)
 
     def test_a_download_puts_each_repository_where_the_model_is_looked_for(self):
         def fetched(repository, allow_patterns, local_dir):

@@ -167,10 +167,15 @@ def names_list(
 def _for_pytorch(model: Model) -> list[tuple[Path, None]]:
     """Earlier versions ran GLiNER on PyTorch, from other files: the
     weights and the tokenizer they were built on, each a folder of the
-    shared Hugging Face cache or, later, of the model's own."""
+    shared Hugging Face cache."""
 
-    folders = [shared_cache(name) for name in ("urchade/gliner_multi-v2.1", "microsoft/mdeberta-v3-base")]
-    return [(place, None) for folder in folders for place in (folder, model.folder / folder.name)]
+    shared = [shared_cache(name) for name in ("urchade/gliner_multi-v2.1", "microsoft/mdeberta-v3-base")]
+    # The revisions of `main` from f62bca5 (#9) until GLiNER moved to ONNX
+    # Runtime, none of them released, kept the same folders inside the
+    # model's own, as a cache. This line is for checkouts of those, and can
+    # go once they have run.
+    inside = [model.folder / name for name in (*(folder.name for folder in shared), ".locks")]
+    return [(folder, None) for folder in (*shared, *inside)]
 
 
 # GLiNER, a model that finds in a text what it is asked for in words, in

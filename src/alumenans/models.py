@@ -42,7 +42,8 @@ class Model:
     addresses: Mapping[str, str] = field(default_factory=dict)
     # Where an earlier version of the program kept the model, if it did:
     # given the model, the folders to move and where to. A folder with
-    # nowhere to go is of no use to this version, and is deleted.
+    # nowhere to go is of no use to this version, and is deleted. Both
+    # happen once, while the model is not there yet.
     formerly: Callable[["Model"], Iterable[tuple[Path, Path | None]]] | None = None
 
     @property
@@ -119,13 +120,16 @@ def of(language) -> tuple[Model, ...]:
 def bring_over(models: Iterable[Model]) -> None:
     """Moves each model that an earlier version kept elsewhere into its
     folder, so that nobody downloads it again, and deletes what is of no
-    use any more, so that nothing is left behind."""
+    use any more, so that nothing is left behind. A model that is there is
+    left alone, and so is what lies where its old copy did."""
 
     for model in models:
-        for old, new in model.formerly(model) if model.formerly else ():
+        if model.formerly is None or model.ready():
+            continue
+        for old, new in model.formerly(model):
             if new is None:
                 shutil.rmtree(old, ignore_errors=True)
-            elif old.is_dir() and not new.exists() and not model.ready():
+            elif old.is_dir() and not new.exists():
                 new.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(old, new)
 
