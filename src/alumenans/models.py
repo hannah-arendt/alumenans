@@ -76,17 +76,6 @@ def once_in(folder: str) -> Callable[[Model], Iterable[tuple[Path, Path]]]:
     return lambda model: [(models_home() / folder, model.folder)]
 
 
-def shared_cache(repository: str) -> Path:
-    """The folder of a repository in the Hugging Face cache that all
-    programs of the person share, where an uninstall leaves it behind."""
-
-    home = os.environ.get("HF_HOME") or Path(
-        os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache", "huggingface"
-    )
-    cache = Path(os.environ.get("HF_HUB_CACHE") or Path(home, "hub"))
-    return cache / ("models--" + repository.replace("/", "--"))
-
-
 # Finding where speech is, and telling voices apart: no language is in them.
 SPEECH_FINDER = Model(
     "silero-vad",

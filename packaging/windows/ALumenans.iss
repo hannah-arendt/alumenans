@@ -79,6 +79,9 @@ Type: files; Name: "{app}\requirements-transcriber.txt"
 Type: files; Name: "{app}\python-setup.html"
 Type: files; Name: "{app}\ALumenans_logo.png"
 Type: filesandordirs; Name: "{app}\__pycache__"
+; The runtime is code, not state: copied over an old one it would keep every
+; package the new version no longer ships (torch, transformers, ...).
+Type: filesandordirs; Name: "{app}\runtime"
 ; The license folder is rebuilt every time: a package that was dropped
 ; must not leave its license behind.
 Type: filesandordirs; Name: "{app}\licenses"

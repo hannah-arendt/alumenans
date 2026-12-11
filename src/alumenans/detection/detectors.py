@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
 
-from alumenans.models import Model, shared_cache
+from alumenans.models import Model
 from alumenans.text import WORD
 
 
@@ -166,11 +166,12 @@ def names_list(
 
 def _for_pytorch(model: Model) -> list[tuple[Path, None]]:
     """Earlier versions ran GLiNER on PyTorch, from other files: the
-    weights and the tokenizer they were built on, each a folder of the
-    shared Hugging Face cache or, later, of the model's own."""
+    weights and the tokenizer they were built on, kept as a Hugging Face
+    cache in the model's own folder. Only that folder is touched: the
+    cache the person shares with other programs is not the program's."""
 
-    folders = [shared_cache(name) for name in ("urchade/gliner_multi-v2.1", "microsoft/mdeberta-v3-base")]
-    return [(place, None) for folder in folders for place in (folder, model.folder / folder.name)]
+    names = ("models--urchade--gliner_multi-v2.1", "models--microsoft--mdeberta-v3-base", ".locks")
+    return [(model.folder / name, None) for name in names]
 
 
 # GLiNER, a model that finds in a text what it is asked for in words, in

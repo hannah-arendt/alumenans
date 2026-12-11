@@ -47,17 +47,22 @@ class ModelTests(unittest.TestCase):
         self.put(
             "shared-cache/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
             "shared-cache/models--microsoft--mdeberta-v3-base/snapshots/abc/spm.model",
-            "shared-cache/models--somebody--else/snapshots/abc/weights",
             "gliner-multi-v2.1/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
+            "gliner-multi-v2.1/models--microsoft--mdeberta-v3-base/snapshots/abc/spm.model",
+            "gliner-multi-v2.1/.locks/models--urchade--gliner_multi-v2.1/abc.lock",
             "gliner-multi-v2.1/onnx/model.onnx",
             "gliner-multi-v2.1/tokenizer.json",
         )
         with patch.dict(os.environ, {"HF_HUB_CACHE": str(cache)}):
             models.bring_over([GLINER])
-        # Only the model's own repositories leave the shared cache.
-        self.assertEqual([path.name for path in cache.iterdir()], ["models--somebody--else"])
         self.assertEqual(sorted(path.name for path in GLINER.folder.iterdir()), ["onnx", "tokenizer.json"])
         self.assertTrue(GLINER.ready())
+        # The cache other programs share is left as it was, even where the
+        # same repositories are in it.
+        self.assertEqual(
+            sorted(path.name for path in cache.iterdir()),
+            ["models--microsoft--mdeberta-v3-base", "models--urchade--gliner_multi-v2.1"],
+        )
 
     def test_a_download_puts_each_repository_where_the_model_is_looked_for(self):
         def fetched(repository, allow_patterns, local_dir):
