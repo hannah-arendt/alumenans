@@ -83,21 +83,23 @@ export function seekPlayer(seconds, autoplay){
   const target = Math.max(0, Number(seconds) || 0);
   const part = playerPart(target);
   const inside = Math.max(0, target - (part.start || 0));
+  // After its end the audio is paused, and a loop goes on from its start.
+  const place = () => {
+    audio.currentTime = inside;
+    if (autoplay && audio.paused){
+      const playing = audio.play();
+      if (playing && typeof playing.catch === "function") playing.catch(() => {});
+    }
+  };
   if (part.index !== PLAYER.part || !audio.getAttribute("src")){
     PLAYER.part = part.index;
     audio.setAttribute("src", partSource(part.index));
     audio.load();
     audio.playbackRate = PLAYER.rate;
-    audio.addEventListener("loadedmetadata", () => {
-      audio.currentTime = inside;
-      if (autoplay){
-        const playing = audio.play();
-        if (playing && typeof playing.catch === "function") playing.catch(() => {});
-      }
-    }, {once:true});
+    audio.addEventListener("loadedmetadata", place, {once:true});
     return;
   }
-  audio.currentTime = inside;
+  place();
 }
 
 export function attachProofAudio(token, parts){

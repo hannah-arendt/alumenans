@@ -34,6 +34,7 @@ import {
   hideFlagMenu,
   openFlagMenu,
   renderProof,
+  saveNotesAndGuide,
   showProofTurn,
   turnIndexOf
 } from "./proofreading.js";
@@ -82,6 +83,12 @@ for (const field of ["interviewGuide"]){
   $(field).addEventListener("change", () => {
     const study = SESSION.view.study;
     if (study) void app.study_save_documents(study.title, $("interviewGuide").value, "").catch(() => {});
+  });
+}
+/* What is changed in them while an interview is open is saved with it. */
+for (const field of ["interviewGuide", "interviewNotes"]){
+  $(field).addEventListener("change", () => {
+    if (PROOF.turns.length) saveNotesAndGuide();
   });
 }
 $("btnProofToAnonymizer").onclick = openAnonymizer;

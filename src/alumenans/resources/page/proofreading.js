@@ -6,7 +6,6 @@ import {STUDY_WORDS, renderStudyWords, saveContext} from "./session.js";
 import {PROOF, placeFlags, sendEdit} from "./transcript.js";
 import {
   TYPING,
-  caretOffset,
   editorOfTurn,
   focusTurn,
   renderProofTurns,
@@ -136,11 +135,11 @@ export async function runProofreading(quiet = false){
       // The transcript was edited while it was being checked, or is being
       // typed in: the flags would be of other words than those on the screen.
       scheduleCheck();
-      return;
+    } else {
+      PROOF.issues = found.flags;
+      placeFlags();
+      drawFlags();
     }
-    PROOF.issues = found.flags;
-    placeFlags();
-    drawFlags();
   } catch (error) {
     PROOF.error = error.message || String(error);
   }
@@ -220,21 +219,26 @@ function flagAt(event){
     ? point.startContainer : point.startContainer.parentElement);
   const editor = inside ? inside.closest("#proofTurns .proof-turn-text") : null;
   if (!editor) return null;
+  const before = document.createRange();
+  before.selectNodeContents(editor);
+  before.setEnd(point.startContainer, point.startOffset);
+  const turn = turnIndexOf(editor);
+  const word = wordAt(wordSpans(editor.textContent), before.toString().length);
+  const flag = PROOF.issues.find(
+    item => item.turn_index === turn && item.first <= word && word <= item.last);
+  return flag ? {flag, point} : null;
+}
+
+export function openFlagMenu(event){
+  const found = flagAt(event);
+  if (!found) return;
+  const flag = found.flag;
+  event.preventDefault();
   // The caret goes where the click was: a right-click may have selected
   // the word, and a selection is something to play over and over.
   const selection = window.getSelection();
   selection.removeAllRanges();
-  selection.addRange(point);
-  const turn = turnIndexOf(editor);
-  const word = wordAt(wordSpans(editor.textContent), caretOffset(editor));
-  return PROOF.issues.find(
-    flag => flag.turn_index === turn && flag.first <= word && word <= flag.last) || null;
-}
-
-export function openFlagMenu(event){
-  const flag = flagAt(event);
-  if (!flag) return;
-  event.preventDefault();
+  selection.addRange(found.point);
   // Remembering a word makes it known to the study: of use only where the
   // flag says the word is not known.
   const canRemember = flag.reasons.includes("lexicon") && /^[\p{L}'-]+$/u.test(flag.text.trim());

@@ -200,6 +200,19 @@ $("proofMenu").querySelector('[data-flag-action="keep"]').click();
 await until("the flag to go", () => flags() === before - 1);
 note("keeping the word takes its flag away", [$("proofMenu").hidden, flags() === before - 1]);
 
+const kept = document.createRange();
+kept.setStart(box.firstChild, 0);      // the word that was kept: nothing is flagged there now
+kept.setEnd(box.firstChild, 4);
+window.getSelection().removeAllRanges();
+window.getSelection().addRange(kept);
+const plain = kept.getBoundingClientRect();
+box.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true,
+  clientX:plain.right - 4, clientY:plain.top + plain.height / 2}));
+note("a right-click where nothing is flagged leaves the selection to the system's menu",
+     [$("proofMenu").hidden, window.getSelection().toString()]);
+window.getSelection().collapseToStart();
+await wait(300);
+
 // A flag goes as soon as its word is typed in, and comes back with the check.
 const left = flags();
 turns.focusTurn(second.id, 7);         // inside "morning", which is flagged
@@ -298,6 +311,7 @@ EXPECTED = {
     "and a caret ends it": None,
     "a right-click on a flagged word opens its menu": [False, ["Keep as it is", "Remember the word"]],
     "keeping the word takes its flag away": [True, True],
+    "a right-click where nothing is flagged leaves the selection to the system's menu": [True, "Good"],
     "a flag goes when its word is typed in": True,
     "and the check flags what the word reads now": True,
     "a speaker's name stands at the turns, in the speaker's colour": ["Anna", True],
