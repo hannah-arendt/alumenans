@@ -116,12 +116,8 @@ make run            # launch the app
 make help           # list all targets
 ```
 
-On Linux:
-
-- Use `make install-cpu` to get the CPU-only torch build, which is much
-  smaller.
-- Run `make linux-gui` before `make run`. It adds Qt, which pywebview needs
-  to open a window.
+On Linux, run `make linux-gui` before `make run`. It adds Qt, which
+pywebview needs to open a window.
 
 Without make:
 
@@ -148,7 +144,8 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 
 - GigaAM v3 (`gigaam-v3-e2e-ctc`) for speech recognition;
 - a 3D-Speaker ERes2Net embedding model for diarization;
-- GLiNER (`urchade/gliner_multi-v2.1`) for named entities.
+- GLiNER (`urchade/gliner_multi-v2.1`, as exported for ONNX Runtime in
+  `onnx-community/gliner_multi-v2.1`) for named entities.
 
 Each goes to a folder of its own under `models/` next to the package when
 that folder is writable, otherwise under a per-user folder
@@ -432,7 +429,10 @@ packaging/
     `dependencies.py`.
   - Prefer the standard library. Every dependency makes the installer
     bigger, and it needs macOS arm64 wheels.
-  - When bumping torch, check which macOS version its wheels require.
+  - Every model runs on ONNX Runtime; the builds ship no other machine
+    learning framework.
+  - When bumping onnxruntime or numpy, check which macOS version their
+    wheels require.
     `MACOS_MIN` in `build-mac.py` and `LSMinimumSystemVersion` in
     `Info.plist` must match it.
 - **Source-reading tests** locate files through `alumenans.paths.PACKAGE_DIR`

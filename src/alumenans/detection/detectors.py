@@ -9,7 +9,6 @@ patterns, a detector made from a list of names, and one that asks GLiNER.
 
 from __future__ import annotations
 
-import os
 import re
 import threading
 from dataclasses import dataclass
@@ -17,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
 
-from alumenans.models import Model, once_in_the_shared_cache
+from alumenans.models import Model, shared_cache
 from alumenans.text import WORD
 
 
@@ -165,16 +164,21 @@ def names_list(
     return Detector(name, read)
 
 
+def _for_pytorch(model: Model) -> list[tuple[Path, None]]:
+    """Earlier versions ran GLiNER on PyTorch, from other files: the
+    weights and the tokenizer they were built on, each a folder of the
+    shared Hugging Face cache or, later, of the model's own."""
+
+    folders = [shared_cache(name) for name in ("urchade/gliner_multi-v2.1", "microsoft/mdeberta-v3-base")]
+    return [(place, None) for folder in folders for place in (folder, model.folder / folder.name)]
+
+
 # GLiNER, a model that finds in a text what it is asked for in words, in
-# many languages. The second repository is the tokenizer it was built on.
+# many languages: `urchade/gliner_multi-v2.1`, as exported for ONNX Runtime.
 GLINER = Model(
     "gliner-multi-v2.1",
-    {
-        "urchade/gliner_multi-v2.1": ("gliner_config.json", "model.safetensors"),
-        "microsoft/mdeberta-v3-base": ("config.json", "tokenizer_config.json", "spm.model"),
-    },
-    as_cache=True,
-    formerly=once_in_the_shared_cache,
+    {"onnx-community/gliner_multi-v2.1": ("onnx/model.onnx", "tokenizer.json")},
+    formerly=_for_pytorch,
 )
 
 
@@ -182,12 +186,9 @@ GLINER = Model(
 def gliner_model():
     """GLiNER, loaded on first use from the program's own folder."""
 
-    from gliner import GLiNER
+    from alumenans.detection.gliner import load
 
-    repository = next(iter(GLINER.repositories))
-    return GLiNER.from_pretrained(
-        repository, cache_dir=GLINER.folder, local_files_only=True, low_cpu_mem_usage=True
-    )
+    return load(GLINER.folder)
 
 
 def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -> Detector:
@@ -200,10 +201,8 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
         # Cut into pieces: the model can't digest a long text in one go.
         step = 1200
         for start in range(0, len(text), step):
-            for item in model.predict_entities(text[start : start + step], list(prompts), threshold=threshold):
-                found.append(
-                    Found(start + item["start"], start + item["end"], prompts[item["label"]], float(item["score"]))
-                )
+            for answer in model.read(text[start : start + step], list(prompts), threshold):
+                found.append(Found(start + answer.start, start + answer.stop, prompts[answer.prompt], answer.score))
         return found
 
     return Detector(name, read, models=(GLINER,), load=gliner_model)
@@ -228,8 +227,6 @@ class Loading:
         threading.Thread(target=self.run, args=(language,), daemon=True, name="detectors-loading").start()
 
     def run(self, language) -> None:
-        for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
-            os.environ[name] = "1"
         try:
             for detector in language.detectors:
                 if detector.load and detector.available:

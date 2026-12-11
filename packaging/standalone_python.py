@@ -52,7 +52,7 @@ def pick_asset(release: dict, version: str, triple: str) -> tuple[str, str]:
         and triple in asset["name"]
         and "install_only" in asset["name"]
         # The free-threaded build is tagged cp313t instead of cp313, and
-        # regular wheels don't fit it: torch 2.13 has no cp313t build at
+        # regular wheels don't fit it: sqlcipher3 0.6.5 has no cp313t build at
         # all, so the install breaks on someone else's machine.
         and "freethreaded" not in asset["name"]
         and asset["name"].endswith(".tar.gz")

@@ -87,8 +87,8 @@ class BuildTests(unittest.TestCase):
         self.assertIn('prefix="/".join(site) + "/"', source_text)
 
     def test_the_minimum_macos_matches_the_wheels(self):
-        # torch 2.13 is built only for macosx_14_0_arm64: declaring less in
-        # Info.plist means letting it onto systems where it won't install.
+        # onnxruntime 1.27 is built only for macosx_14_0_arm64: declaring less
+        # in Info.plist means letting it onto systems where it won't install.
         plist = plistlib.loads((MAC / "Info.plist").read_bytes())
         self.assertEqual(plist["LSMinimumSystemVersion"], self.build.MACOS_MIN)
         self.assertEqual(self.build.MACOS_MIN, "14.0")
@@ -109,7 +109,7 @@ class BuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(SystemExit) as failure:
                 self.build.check_packages(Path(folder))
-        self.assertIn("gliner", str(failure.exception))
+        self.assertIn("onnxruntime", str(failure.exception))
 
     def test_machine_code_for_another_system_stops_the_build(self):
         """A source-only package would be built by uv here, on Windows.
@@ -120,7 +120,7 @@ class BuildTests(unittest.TestCase):
         import tempfile
 
         for name, data in (
-            ("torch/_C.pyd", b"MZ\x90\x00"),
+            ("onnxruntime/capi/onnxruntime_pybind11_state.pyd", b"MZ\x90\x00"),
             ("numpy/_core/multiarray.so", b"\x7fELF"),
             (
                 "something-1.0.dist-info/WHEEL",
@@ -184,7 +184,7 @@ class BuildTests(unittest.TestCase):
     def test_the_freethreaded_build_is_not_taken(self):
         """The build without the global interpreter lock is tagged cp313t.
 
-        Regular wheels don't fit it: torch 2.13 has no cp313t version at
+        Regular wheels don't fit it: sqlcipher3 0.6.5 has no cp313t version at
         all, and installation breaks off on someone else's Mac. We already
         built exactly that once."""
 

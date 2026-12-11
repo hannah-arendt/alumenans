@@ -452,9 +452,9 @@ class BundledDependencyTests(unittest.TestCase):
     def test_a_missing_module_is_reported_by_name(self):
         with patch(
             "alumenans.dependencies.importlib.util.find_spec",
-            side_effect=self.present_except("gliner", "onnx_asr"),
+            side_effect=self.present_except("tokenizers", "onnx_asr"),
         ):
-            self.assertEqual(missing_packages(), ["gliner", "onnx_asr"])
+            self.assertEqual(missing_packages(), ["tokenizers", "onnx_asr"])
 
     def test_a_complete_build_needs_nothing(self):
         with patch(
@@ -468,7 +468,7 @@ class BundledDependencyTests(unittest.TestCase):
         self.assertNotIn("WebKit", required_modules("win32"))
 
     @patch("alumenans.launch.models.prepare", side_effect=AssertionError("no download is needed"))
-    @patch("alumenans.launch.missing_packages", return_value=["torch"])
+    @patch("alumenans.launch.missing_packages", return_value=["onnxruntime"])
     def test_an_incomplete_build_stops_the_launch_at_once(self, _missing, _prepare):
         answer = prepare_launch()
         self.assertTrue(is_incomplete_build(answer), answer)

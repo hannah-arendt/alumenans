@@ -2,7 +2,6 @@
 # and installs; everything runs inside .venv.
 #
 #   make install        create .venv and install the package + dev deps
-#   make install-cpu    same, with the CPU-only torch build (much smaller on Linux)
 #   make linux-gui      add the Qt toolkit pywebview needs to open a window on Linux
 #   make test           run the full test suite
 #   make test T=tests.test_proofreading   run one module / class / test
@@ -13,10 +12,8 @@ VENV           := .venv
 PY             := $(VENV)/bin/python
 T              ?=
 
-TORCH_CPU_INDEX := https://download.pytorch.org/whl/cpu
-
 .DEFAULT_GOAL := help
-.PHONY: help venv install install-cpu linux-gui test pytest run self-test walk corpus worker-help startup-check set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk corpus worker-help startup-check set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -29,10 +26,6 @@ venv: $(PY) ## Create the virtualenv (.venv)
 
 install: $(PY) ## Install the package (editable) with dev dependencies
 	uv pip install --python $(PY) -e '.[dev]'
-
-install-cpu: $(PY) ## Same as install, but with CPU-only torch
-	uv pip install --python $(PY) -e '.[dev]' \
-		--extra-index-url $(TORCH_CPU_INDEX) --index-strategy unsafe-best-match
 
 linux-gui: $(PY) ## Add the Qt toolkit pywebview needs for `make run` on Linux
 	uv pip install --python $(PY) -e '.[linux-gui]'

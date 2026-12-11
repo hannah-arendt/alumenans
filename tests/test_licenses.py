@@ -136,8 +136,8 @@ class BuildTests(unittest.TestCase):
         self.assertIn('Source: "..\\..\\LICENSE"', iss)
         self.assertIn('Source: "..\\..\\THIRD-PARTY-NOTICES.md"', iss)
         self.assertIn('Source: "output\\licenses\\*"; DestDir: "{app}\\licenses"', iss)
-        # Torch's dist-info licenses are nested too deep for Windows' path
-        # limit; they ship flattened in {app}\licenses instead.
+        # A wheel's dist-info licenses can be nested too deep for Windows'
+        # path limit; they ship flattened in {app}\licenses instead.
         runtime = next(line for line in iss.splitlines() if line.startswith('Source: "python-runtime\\*"'))
         self.assertIn("*.dist-info\\licenses\\*", runtime)
 

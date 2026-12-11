@@ -40,13 +40,10 @@ class Model:
     repositories: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Files that come from an address of their own: the address of each.
     addresses: Mapping[str, str] = field(default_factory=dict)
-    # Whether the folder is laid out as a Hugging Face cache, a folder for
-    # each repository, which is how the libraries that load some models
-    # look for them. Otherwise the files lie in the folder itself.
-    as_cache: bool = False
     # Where an earlier version of the program kept the model, if it did:
-    # given the model, the folders to move and where to.
-    formerly: Callable[["Model"], Iterable[tuple[Path, Path]]] | None = None
+    # given the model, the folders to move and where to. A folder with
+    # nowhere to go is of no use to this version, and is deleted.
+    formerly: Callable[["Model"], Iterable[tuple[Path, Path | None]]] | None = None
 
     @property
     def folder(self) -> Path:
@@ -55,9 +52,8 @@ class Model:
     def _files(self) -> Iterator[str]:
         """Each file as a pattern under the folder."""
 
-        for repository, files in self.repositories.items():
-            where = f"{_cache_folder(repository)}/snapshots/*/" if self.as_cache else ""
-            yield from (where + file for file in files)
+        for files in self.repositories.values():
+            yield from files
         yield from self.addresses
 
     def ready(self) -> bool:
@@ -74,28 +70,21 @@ class Speech:
     quantization: str | None = None
 
 
-def _cache_folder(repository: str) -> str:
-    return "models--" + repository.replace("/", "--")
-
-
 def once_in(folder: str) -> Callable[[Model], Iterable[tuple[Path, Path]]]:
     """The model lay in this folder of the models folder."""
 
     return lambda model: [(models_home() / folder, model.folder)]
 
 
-def once_in_the_shared_cache(model: Model) -> Iterable[tuple[Path, Path]]:
-    """The model lay in the Hugging Face cache that all programs of the
-    person share, where an uninstall left it behind."""
+def shared_cache(repository: str) -> Path:
+    """The folder of a repository in the Hugging Face cache that all
+    programs of the person share, where an uninstall leaves it behind."""
 
     home = os.environ.get("HF_HOME") or Path(
         os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache", "huggingface"
     )
     cache = Path(os.environ.get("HF_HUB_CACHE") or Path(home, "hub"))
-    return [
-        (cache / _cache_folder(repository), model.folder / _cache_folder(repository))
-        for repository in model.repositories
-    ]
+    return cache / ("models--" + repository.replace("/", "--"))
 
 
 # Finding where speech is, and telling voices apart: no language is in them.
@@ -129,13 +118,14 @@ def of(language) -> tuple[Model, ...]:
 
 def bring_over(models: Iterable[Model]) -> None:
     """Moves each model that an earlier version kept elsewhere into its
-    folder, so that nobody downloads it again and nothing is left behind."""
+    folder, so that nobody downloads it again, and deletes what is of no
+    use any more, so that nothing is left behind."""
 
     for model in models:
-        if model.formerly is None or model.ready():
-            continue
-        for old, new in model.formerly(model):
-            if old.is_dir() and not new.exists():
+        for old, new in model.formerly(model) if model.formerly else ():
+            if new is None:
+                shutil.rmtree(old, ignore_errors=True)
+            elif old.is_dir() and not new.exists() and not model.ready():
                 new.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(old, new)
 
@@ -153,8 +143,7 @@ def download(model: Model, report: Callable[[str], None] = lambda message: None)
     report(t("models.downloading", name=model.name))
     model.folder.mkdir(parents=True, exist_ok=True)
     for repository, files in model.repositories.items():
-        where = {"cache_dir": model.folder} if model.as_cache else {"local_dir": model.folder}
-        snapshot_download(repository, allow_patterns=list(files), **where)
+        snapshot_download(repository, allow_patterns=list(files), local_dir=model.folder)
     for file, address in model.addresses.items():
         destination = model.folder / file
         partial = destination.with_suffix(destination.suffix + ".part")
@@ -189,11 +178,6 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
         if not missing(models):
             return None
         log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
-        # Loading the detectors puts this process offline (`detectors.Loading`);
-        # the download is the one child that must reach the network.
-        environment = {**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
-        for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"):
-            environment.pop(name, None)
         process = subprocess.Popen(
             [str(worker_python()), "-m", "alumenans.models", *([language.code] if language else [])],
             cwd=INSTALL_ROOT if INSTALL_ROOT.is_dir() else None,
@@ -202,7 +186,7 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=environment,
+            env={**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         assert process.stdout is not None
