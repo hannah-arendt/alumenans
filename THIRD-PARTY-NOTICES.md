@@ -46,30 +46,27 @@ version and build configuration.
 ## Permissively licensed components
 
 **MIT:**
-- annotated-doc, annotated-types, anyio, bottle, DAWG-Python, DAWG2-Python,
-  docopt, filelock, h11
-- ipymarkup, markdown-it-py, mdurl
+- anyio, bottle, DAWG-Python, DAWG2-Python, docopt, filelock, h11
+- ipymarkup
 - natasha, navec, razdel, slovnet, yargy
-- onnx-asr, onnxruntime, pydantic, pydantic-core
+- onnx-asr, onnxruntime
 - pymorphy2, pymorphy2-dicts-ru, pymorphy3, pymorphy3-dicts-ru
-- PyYAML, rich, setuptools, typer, typing-inspection
+- PyYAML, setuptools
 - on the Mac: the pyobjc packages (pyobjc-core and the Cocoa, Quartz,
   Security, UniformTypeIdentifiers and WebKit frameworks)
 - on Windows: pythonnet, clr-loader and cffi
 
 **BSD:**
-- click, fsspec, httpcore, httpx, idna, Jinja2, MarkupSafe, mpmath,
-  networkx, protobuf, Pygments, pywebview, sympy
+- click, fsspec, httpcore, httpx, idna, protobuf, pywebview
 - imageio-ffmpeg (the Python package; the ffmpeg program is covered above)
 - on Windows: pycparser
 - proxy_tools: its metadata says MIT, but the license file in its
   upstream repository is BSD. The BSD text is the one included.
 
 **Apache-2.0:**
-- flatbuffers, gliner, hf-xet, huggingface-hub, intervaltree,
-  safetensors, sentencepiece, sortedcontainers
+- flatbuffers, hf-xet, huggingface-hub, intervaltree, sortedcontainers
 - sherpa-onnx, sherpa-onnx-bin, sherpa-onnx-core
-- tokenizers, transformers
+- tokenizers
 
 **Other permissive licenses:**
 - **sqlcipher3**: Zlib. It encrypts the study and interview files, with
@@ -78,11 +75,7 @@ version and build configuration.
   `licenses/openssl`).
 - **numpy**: BSD-3-Clause, with bundled parts under 0BSD, MIT, Zlib and
   CC0-1.0.
-- **torch**: BSD-3-Clause, with bundled parts under Apache-2.0
-  (including the LLVM exception), BSD-2-Clause, BSL-1.0 and MIT.
-- **regex**: Apache-2.0 and CNRI-Python.
 - **packaging**: Apache-2.0 or BSD-2-Clause.
-- **shellingham**: ISC.
 - **typing-extensions**: PSF-2.0.
 
 ## Data
@@ -104,4 +97,4 @@ license:
 | GigaAM v3 (`istupakov/gigaam-v3-onnx`) | speech recognition | MIT |
 | Silero VAD (`istupakov/silero-vad-onnx`) | voice activity detection | MIT |
 | 3D-Speaker ERes2Net (`3dspeaker_speech_eres2net_sv_en_voxceleb_16k`) | telling speakers apart | Apache-2.0 |
-| GLiNER multi v2.1 (`urchade/gliner_multi-v2.1`) | finding names and places | Apache-2.0 |
+| GLiNER multi v2.1 (`urchade/gliner_multi-v2.1`, as exported in `onnx-community/gliner_multi-v2.1`) | finding names and places | Apache-2.0 |

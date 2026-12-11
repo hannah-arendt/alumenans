@@ -167,6 +167,14 @@ class InstallerContentsTests(unittest.TestCase):
         self.assertIn("{app}\\.ui-language", self.script)
         self.assertIn("if not FileExists(LanguageFile)", self.script)
 
+    def test_an_upgrade_replaces_the_code_whole(self):
+        # The installer never removes a file the new version no longer has:
+        # a dropped package or a removed module would stay after an upgrade.
+        delete = self.script.split("[InstallDelete]")[1].split("\n[")[0]
+        for folder in ("runtime", "alumenans", "licenses"):
+            self.assertIn(f'Type: filesandordirs; Name: "{{app}}\\{folder}"', delete)
+        self.assertNotIn("models", "".join(line for line in delete.splitlines() if line.startswith("Type:")))
+
     def test_the_version_is_the_same_everywhere(self):
         version = re.search(r'#define AppVersion "([^"]+)"', self.script).group(1)
         with PYPROJECT.open("rb") as file:

@@ -60,7 +60,7 @@ def main() -> int:
     # exactly per pyproject.toml, so a mismatch means someone touched the
     # runtime.
     print("[       ] Package versions")
-    for distribution in ("natasha", "pymorphy3", "gliner", "pywebview", "torch",
+    for distribution in ("natasha", "pymorphy3", "pywebview", "tokenizers",
                          "onnxruntime", "onnx-asr", "sherpa-onnx"):
         try:
             installed = metadata.version(distribution)

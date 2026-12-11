@@ -48,7 +48,6 @@ OVERRIDES = {
     "pyobjc-core": "pyobjc.txt",
     "pyobjc-framework-security": "pyobjc.txt",
     "pyobjc-framework-uniformtypeidentifiers": "pyobjc.txt",
-    "sentencepiece": "sentencepiece.txt",
     "sherpa-onnx-bin": "sherpa-onnx.txt",
     "sherpa-onnx-core": "sherpa-onnx.txt",
     "tokenizers": "tokenizers.txt",

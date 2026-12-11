@@ -9,7 +9,7 @@ structure, and zip can store file permissions even when built on Windows.
 Python is bundled inside, the same way it is embedded in the Windows
 installer. This is the key decision in this file. Without it, people
 would have to install Python themselves, and the one they already have
-may not fit: onnxruntime and torch have no builds for Intel macOS.
+may not fit: onnxruntime has no builds for Intel macOS.
 Forcing someone to reinstall a working Python because of our choice of
 models is wrong; it's simpler to bring our own.
 
@@ -54,8 +54,8 @@ ISS = REPO_ROOT / "packaging" / "windows" / "ALumenans.iss"
 PACKAGE = REPO_ROOT / "src" / "alumenans"
 PACKAGE_RESOURCES = PACKAGE / "resources"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
-# The oldest macOS that all the wheels exist for: torch 2.13 is built only
-# for macosx_14_0_arm64. The same number is in Info.plist (LSMinimumSystemVersion).
+# The oldest macOS that all the wheels exist for: onnxruntime 1.27 and
+# numpy 2.5 are built only for macosx_14_0_arm64. The same number is in Info.plist (LSMinimumSystemVersion).
 MACOS_MIN = "14.0"
 PLATFORM = "aarch64-apple-darwin"
 

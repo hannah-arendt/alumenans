@@ -54,14 +54,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "first-ru
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
 
 [Files]
-; torch\include (~9,400 C++ headers) and torch\lib\*.lib (import libraries)
-; are only for compiling extensions against torch, never used at runtime.
-; *.dist-info\licenses\* keeps each wheel's own source tree: torch's goes
-; nine folders deep (third_party\kineto\...\duktape-1.8.0\LICENSE.txt), past
-; Windows' 260-character path limit under {localappdata}\Programs, and the
-; installer could not write those files. The same texts ship flattened in
-; {app}\licenses (third_party_licenses.py collects them before compiling).
-Source: "python-runtime\*"; DestDir: "{app}\runtime"; Excludes: "Doc\*;Lib\test\*;tcl\tk8.6\demos\*;Lib\site-packages\torch\include\*;Lib\site-packages\torch\lib\*.lib;*.dist-info\licenses\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+; *.dist-info\licenses\* keeps each wheel's own source tree, which can go
+; deep enough to pass Windows' 260-character path limit under
+; {localappdata}\Programs, where the installer cannot write. The same texts
+; ship flattened in {app}\licenses (third_party_licenses.py collects them
+; before compiling).
+Source: "python-runtime\*"; DestDir: "{app}\runtime"; Excludes: "Doc\*;Lib\test\*;tcl\tk8.6\demos\*;*.dist-info\licenses\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\src\alumenans\*"; DestDir: "{app}\alumenans"; Excludes: "__pycache__,*.pyc"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\src\alumenans\resources\ALumenans_logo.ico"; DestDir: "{app}"; Flags: ignoreversion
 ; Licenses: the program's own (GPLv3), the notices, and the full texts of
@@ -81,6 +79,11 @@ Type: files; Name: "{app}\requirements-transcriber.txt"
 Type: files; Name: "{app}\python-setup.html"
 Type: files; Name: "{app}\ALumenans_logo.png"
 Type: filesandordirs; Name: "{app}\__pycache__"
+; The runtime and the package are code, not state, and are replaced whole:
+; copied over the old ones they would keep every file the new version no
+; longer has (a package that was dropped, a module that was removed).
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\alumenans"
 ; The license folder is rebuilt every time: a package that was dropped
 ; must not leave its license behind.
 Type: filesandordirs; Name: "{app}\licenses"

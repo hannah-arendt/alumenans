@@ -43,7 +43,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # Check the build the same way the program does at launch, plus a real
-# import: a missing DLL in onnxruntime or torch only shows up that way.
+# import: a missing DLL in onnxruntime only shows up that way.
 $env:PYTHONPATH = Join-Path $repo "src"
 & $python -c @"
 from alumenans.dependencies import missing_modules, required_modules

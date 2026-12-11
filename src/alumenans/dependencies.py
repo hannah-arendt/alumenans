@@ -24,10 +24,8 @@ import sys
 REQUIRED_MODULES = (
     "natasha",
     "pymorphy3",
-    "gliner",
     "webview",
-    "torch",
-    "transformers",
+    "tokenizers",
     "onnxruntime",
     "numpy",
     "onnx_asr",
