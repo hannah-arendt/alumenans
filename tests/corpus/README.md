@@ -44,6 +44,24 @@ what an earlier version of the program downloaded and downloads the rest.
 `--models DIR` or `ALUMENANS_MODELS` names another models folder, such as an
 installed copy's.
 
+## Sharing private cases
+
+`private/` is in no repository, so people who work on the same private cases
+need another way to pass them around. One is a Google Cloud Storage bucket
+that only they can read:
+
+```
+export ALUMENANS_CORPUS_BUCKET=gs://my-bucket   # in the shell profile; no trailing slash
+make corpus-pull                                # the bucket's cases into private/
+make corpus-push                                # the cases of private/ into the bucket
+```
+
+Both need `gcloud`, signed in to an account that may use the bucket. `push`
+copies the folders that have a `case.toml`, without `out/`, and the files
+directly in `private/`, such as a README; any other folder stays on the
+machine. Neither command deletes anything. Of two copies of a file the newer
+one stays, so pull before changing a reference and push after.
+
 ## The reference
 
 `reference.txt` is what the quality numbers are measured against, so a person

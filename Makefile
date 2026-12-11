@@ -13,7 +13,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk corpus worker-help startup-check set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-bucket corpus-push corpus-pull worker-help startup-check set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -51,6 +51,27 @@ walk: $(PY) ## Walk through the real page in a hidden window, in a temporary stu
 
 corpus: $(PY) ## Test corpus of real recordings (A="list" | "transcribe" | "draft" | "run" | "accept" | "metrics")
 	PYTHONPATH=src $(PY) tools/corpus.py $(or $(A),list)
+
+# The private cases are in no repository. Whoever keeps theirs in a Google
+# Cloud Storage bucket names it in ALUMENANS_CORPUS_BUCKET (gs://name, no
+# trailing slash) and mirrors it with the two targets below, which need gcloud.
+# Neither deletes anything, and of two copies of a file the newer one stays.
+CORPUS_PRIVATE := tests/corpus/private
+CORPUS_RSYNC   := gcloud storage rsync --skip-if-dest-has-newer-mtime --exclude='(^|/)out/|\.DS_Store$$'
+
+corpus-bucket:
+	@test -n "$(ALUMENANS_CORPUS_BUCKET)" || { echo "Set ALUMENANS_CORPUS_BUCKET to the bucket of your private cases (see tests/corpus/README.md)."; exit 1; }
+
+corpus-push: corpus-bucket ## Copy the private cases to the bucket in ALUMENANS_CORPUS_BUCKET
+	@for manifest in $(CORPUS_PRIVATE)/*/case.toml; do \
+		name=$$(basename $$(dirname $$manifest)); \
+		$(CORPUS_RSYNC) --recursive $(CORPUS_PRIVATE)/$$name $(ALUMENANS_CORPUS_BUCKET)/$$name || exit 1; \
+	done
+	@$(CORPUS_RSYNC) $(CORPUS_PRIVATE) $(ALUMENANS_CORPUS_BUCKET)
+
+corpus-pull: corpus-bucket ## Copy the private cases from the bucket in ALUMENANS_CORPUS_BUCKET
+	@mkdir -p $(CORPUS_PRIVATE)
+	@$(CORPUS_RSYNC) --recursive $(ALUMENANS_CORPUS_BUCKET) $(CORPUS_PRIVATE)
 
 worker-help: $(PY) ## Show the transcription worker's command-line options
 	$(PY) -m alumenans.transcription.worker --help
