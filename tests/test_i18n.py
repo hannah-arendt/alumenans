@@ -159,7 +159,7 @@ class ScreenCatalogTests(unittest.TestCase):
         i18n.set_language("en", persist=False)
         russian = languages.get("ru")
         self.assertEqual(russian.default_pseudonyms["person"], "Персона")
-        self.assertEqual(rendering.speaker_label(Interview(), 2, russian), "Спикер 2")
+        self.assertEqual(rendering.speaker_label(Interview(), 2, {}, russian), "Спикер 2")
 
 
 class TranslationTests(LanguageState):

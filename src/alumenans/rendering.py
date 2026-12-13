@@ -1,9 +1,9 @@
 """The interview as text: for the screen, the saved file and the export.
 
 Everything here is computed from the interview value when it is needed.
-With `anonymized`, the words of each mention whose entity has a pseudonym
-are replaced by that pseudonym, in the grammatical form of the words it
-stands for; without, the text is the person's own.
+With `anonymized`, the words of each mention whose entity is masked are
+replaced by its pseudonym, in the grammatical form of the words it stands
+for; without, the text is the person's own.
 
 The text itself follows the language of the recording, not of the
 interface: a speaker is called what that language calls one. What is said
@@ -13,6 +13,7 @@ interface language.
 
 from __future__ import annotations
 
+from alumenans.detection import groups
 from alumenans.document.interview import EntityId, Interview
 from alumenans.document.transcript import Span, Turn, WordId, span_words, word_ranges
 from alumenans.i18n import t
@@ -20,8 +21,18 @@ from alumenans.languages import Language
 from alumenans.text import bare
 
 
-def replacements(interview: Interview, language: Language) -> dict[Span, str]:
-    """For each mention that is masked, what stands in place of its words.
+def masks(interview: Interview, language: Language) -> dict[EntityId, str]:
+    """The pseudonym of each entity that is masked, in its base form, when
+    no finding is left undecided."""
+
+    return groups.masks(groups.groups(interview, (), language))
+
+
+def replacements(
+    interview: Interview, masks: dict[EntityId, str], language: Language
+) -> dict[Span, str]:
+    """For each mention that is masked, what stands in place of its words;
+    `masks` are the pseudonyms of the masked entities.
 
     The pseudonym is put into the form of the words it replaces, if the
     language says how: "called Maria" and "Maria called" may need
@@ -32,7 +43,7 @@ def replacements(interview: Interview, language: Language) -> dict[Span, str]:
     transcript = interview.transcript
     masked: dict[int, list[tuple[int, int, Span, str]]] = {}
     for mention in interview.mentions:
-        pseudonym = interview.entities[mention.entity].pseudonym
+        pseudonym = masks.get(mention.entity)
         if pseudonym:
             turn, first = transcript.positions[mention.span[0]]
             _, last = transcript.positions[mention.span[1]]
@@ -76,21 +87,23 @@ def turn_text(turn: Turn, shown: dict[Span, str]) -> str:
     return " ".join(parts)
 
 
-def speaker_label(interview: Interview, speaker: int, language: Language) -> str:
+def speaker_label(
+    interview: Interview, speaker: int, masks: dict[EntityId, str], language: Language
+) -> str:
     """What stands in front of a speaker's turns: the pseudonym of the
-    entity that the speaker's name is, or the name itself if that entity is
-    left visible. A speaker nobody named is numbered."""
+    entity that the speaker's name is, or the name itself while that entity
+    is not masked. A speaker nobody named is numbered."""
 
     named = interview.speakers.get(speaker)
     if named is None:
         return f"{language.default_pseudonyms['speaker']} {speaker}"
-    return interview.entities[named.entity].pseudonym or named.name
+    return masks.get(named.entity) or named.name
 
 
 def turns_for_export(interview: Interview, language: Language) -> list[dict]:
     """The anonymized turns as the export for the team holds them."""
 
-    shown = replacements(interview, language)
+    shown = replacements(interview, masks(interview, language), language)
     return [
         {
             "id": turn.id,
@@ -118,7 +131,8 @@ def transcript_text(interview: Interview, anonymized: bool, language: Language) 
     one speaker, starting with the speaker's name, and the time in
     brackets on a line of its own where a topic begins."""
 
-    shown = replacements(interview, language) if anonymized else {}
+    masked = masks(interview, language) if anonymized else {}
+    shown = replacements(interview, masked, language)
     blocks: list[str] = []
     speaker = None
     for turn in interview.transcript.turns:
@@ -129,19 +143,20 @@ def transcript_text(interview: Interview, anonymized: bool, language: Language) 
         if turn.speaker == speaker:
             blocks[-1] += " " + text
         else:
-            blocks.append(f"{speaker_label(interview, turn.speaker, language)}: {text}")
+            blocks.append(f"{speaker_label(interview, turn.speaker, masked, language)}: {text}")
             speaker = turn.speaker
     return "\n\n".join(blocks)
 
 
-def key(interview: Interview) -> list[tuple[str, list[str]]]:
+def key(interview: Interview, language: Language) -> list[tuple[str, list[str]]]:
     """What undoes the anonymization: each pseudonym with the distinct
     wordings it replaced, the speakers' names first and then in the order
     of the text."""
 
     rows: dict[str, list[str]] = {}
+    masked = masks(interview, language)
     for entity, wordings in wordings_by_entity(interview).items():
-        pseudonym = interview.entities[entity].pseudonym
+        pseudonym = masked.get(entity)
         if pseudonym:
             known = rows.setdefault(pseudonym, [])
             known.extend(wording for wording in wordings if wording not in known)
@@ -155,7 +170,8 @@ def wordings_by_entity(interview: Interview) -> dict[EntityId, list[str]]:
     transcript = interview.transcript
     called: dict[EntityId, list[str]] = {}
     for _, named in sorted(interview.speakers.items()):
-        called.setdefault(named.entity, []).append(named.name)
+        if named.entity is not None:
+            called.setdefault(named.entity, []).append(named.name)
     for mention in sorted(interview.mentions, key=lambda mention: transcript.positions[mention.span[0]]):
         wording = bare(" ".join(word.text for word in span_words(transcript, mention.span)))
         wordings = called.setdefault(mention.entity, [])
@@ -164,13 +180,13 @@ def wordings_by_entity(interview: Interview) -> dict[EntityId, list[str]]:
     return called
 
 
-def key_text(interview: Interview) -> str:
+def key_text(interview: Interview, language: Language) -> str:
     """The key as the text of the file that is kept under a password. The
     warning and the column names are in the interface language."""
 
     rows = [
         f"{number}\t{pseudonym}\t{' | '.join(wordings)}"
-        for number, (pseudonym, wordings) in enumerate(key(interview), start=1)
+        for number, (pseudonym, wordings) in enumerate(key(interview, language), start=1)
     ]
     header = f"№\t{t('key.column_pseudonym')}\t{t('key.column_original')}"
     return "\n".join([t("key.warning"), "", header, *rows])

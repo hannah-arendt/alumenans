@@ -12,14 +12,19 @@ from alumenans.document.interview import (
     PERSONAL_DATA,
     PROOFREADING,
     Interview,
+    Masked,
+    Visible,
     add_entity,
+    add_mentions,
     dismiss,
     edit,
     join_entities,
-    remove_mention,
-    retext,
-    set_pseudonym,
+    move_out,
     name_speaker,
+    remove_mention,
+    rename,
+    retext,
+    set_decision,
     set_topic,
     validate,
 )
@@ -141,13 +146,18 @@ class InterviewStoreTests(unittest.TestCase):
                         lambda: edit(current, SplitTurn(turn.id, dice.randrange(len(turn.words) + 1))),
                         lambda: edit(current, MergeTurns(turn.id)),
                         lambda: edit(current, SetSpeaker(turn.id, dice.randint(1, 3))),
-                        lambda: add_entity(current, [(word, word)], "person", dice.choice(texts)),
+                        lambda: add_entity(current, [(word, word)], "person", Masked(dice.choice(texts))),
+                        lambda: add_entity(current, [], "person", Visible(), speakers=[turn.speaker]),
                         lambda: join_entities(current, dice.choice(entities), dice.choice(entities)),
-                        lambda: set_pseudonym(current, dice.choice(entities), dice.choice(texts)),
+                        lambda: set_decision(current, dice.choice(entities), Masked(dice.choice(texts))),
+                        lambda: set_decision(current, dice.choice(entities), Visible()),
+                        lambda: rename(current, dice.choice(entities), dice.choice(texts)),
                         lambda: remove_mention(current, (word, word)),
+                        lambda: move_out(current, [(word, word)]),
+                        lambda: move_out(current, speakers=[turn.speaker]),
                         lambda: dismiss(current, [(word, word)], dice.choice([PROOFREADING, PERSONAL_DATA])),
                         lambda: set_topic(current, turn.id, dice.choice(texts)),
-                        lambda: name_speaker(current, turn.speaker, dice.choice(texts), dice.choice(texts)),
+                        lambda: name_speaker(current, turn.speaker, dice.choice(texts)),
                     ]
                 )
                 try:
@@ -165,9 +175,9 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", "Персона 1")
+        edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", Masked("Персона 1"))
         edited = set_topic(dismiss(edited, [(5, 5)], PROOFREADING), 2, "Work")
-        edited = name_speaker(edited, 1, "Anna", "Interviewer")
+        edited = name_speaker(edited, 1, "Anna")
         self.store.save(edited, start)
         self.store.create(machine, DETAILS)
         self.assertEqual(self.reopened().load(), start)
@@ -209,12 +219,16 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", "Персона 1")
-        decided = add_entity(decided, [(6, 7)], "place:city", None)
+        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
+        decided = add_entity(decided, [(6, 7)], "place:city", Visible())
+        decided = rename(move_out(decided, [(4, 4)]), 2, "The town")
         decided = dismiss(decided, [(2, 3)], PROOFREADING)
         decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
         decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
-        decided = name_speaker(decided, 2, "Maria", "Respondent")
+        decided = add_mentions(name_speaker(decided, 2, "Maria"), [], 1, speakers=[2])
+        decided = name_speaker(move_out(decided, speakers=[2]), 1, "Anna")
+        decided = add_mentions(decided, [], 1, speakers=[1])
+        self.assertEqual((len(decided.aparts), decided.speakers[2].apart), (1, {1}))
         validate(decided)
         self.store.save(decided, start)
         self.assertEqual(self.reopened().load(), decided)
@@ -223,7 +237,7 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", "Персона 1")
+        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
         self.store.save(decided, start)
         connection = self.store.connect()
         before = connection.total_changes

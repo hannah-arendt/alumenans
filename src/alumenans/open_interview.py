@@ -28,9 +28,17 @@ from alumenans.document.editing import (
     SplitTurn,
 )
 from alumenans import rendering
+from alumenans.detection import groups
 from alumenans.detection.findings import Evidence, detect, open_findings
-from alumenans.detection.suggestions import next_pseudonym, suggestions
-from alumenans.document.interview import PERSON, PERSONAL_DATA, EntityId, Interview
+from alumenans.detection.groups import Group
+from alumenans.document.interview import (
+    PERSON,
+    PERSONAL_DATA,
+    EntityId,
+    Interview,
+    Masked,
+    Visible,
+)
 from alumenans.document.transcript import (
     Span,
     Transcript,
@@ -241,25 +249,23 @@ class OpenInterview:
         pseudonym: str | None = None,
     ) -> dict:
         """These words name `entity`; or, without one, a new entity of this
-        category with this pseudonym, or none to leave it visible."""
+        category, masked under this pseudonym, or with none left visible."""
 
         def change(interview: Interview) -> Interview:
             if entity is None:
-                return actions.add_entity(interview, spans, category, pseudonym)
+                return actions.add_entity(interview, spans, category, _decision(pseudonym))
             return actions.add_mentions(interview, spans, entity)
 
         return self._act(revision, change, tab=ANONYMIZATION)
 
     def mark(self, revision: int, span: Span, category: str) -> dict:
         """The person marks words the program did not find, here and
-        wherever else they stand, as a new entity with the next pseudonym
-        of its category."""
+        wherever else they stand: they name an entity that reads alike, or
+        a new one, which is masked."""
 
         return self._act(
             revision,
-            lambda interview: actions.mark(
-                interview, span, category, next_pseudonym(interview, category, self._language)
-            ),
+            lambda interview: groups.mark(interview, span, category, self._language),
             tab=ANONYMIZATION,
         )
 
@@ -290,7 +296,7 @@ class OpenInterview:
 
         return self._act(
             revision,
-            lambda interview: actions.set_pseudonym(interview, entity, pseudonym),
+            lambda interview: actions.set_decision(interview, entity, _decision(pseudonym)),
             tab=ANONYMIZATION,
         )
 
@@ -302,15 +308,17 @@ class OpenInterview:
         )
 
     def name_speaker(self, revision: int, speaker: int, name: str) -> dict:
-        """The speaker's real name; blank takes it back."""
+        """The speaker's real name; blank takes it back. A name given for
+        the first time is a new entity, which is masked."""
 
-        return self._act(
-            revision,
-            lambda interview: actions.name_speaker(
-                interview, speaker, name, next_pseudonym(interview, PERSON, self._language)
-            ),
-            tab=PROOFREADING,
-        )
+        def change(interview: Interview) -> Interview:
+            interview = actions.name_speaker(interview, speaker, name)
+            named = interview.speakers.get(speaker)
+            if named is None or named.entity is not None:
+                return interview
+            return actions.add_entity(interview, [], PERSON, speakers=[speaker])
+
+        return self._act(revision, change, tab=PROOFREADING)
 
     def anonymized(self) -> Interview:
         """The interview, once nothing the search found is left undecided:
@@ -342,6 +350,8 @@ class OpenInterview:
                 raise StaleRevision()
             after = edit(before)
             if after is not before:
+                # One step, of however many changes it was made.
+                after = replace(after, revision=before.revision + 1)
                 self._store.save(after, before)
                 self._undo.append((before, tab))
                 self._redo.clear()
@@ -369,7 +379,18 @@ class OpenInterview:
         interview = self._value
         if self._found is None or self._found[0] is not interview.transcript:
             return None
-        return _view(interview, self._found[1], self._language)
+        still_open = open_findings(interview, self._found[1])
+        return _view(interview, self._groups(), still_open, self._language)
+
+    def _groups(self) -> list[Group]:
+        """The groups of the interview. Until the text is searched as it
+        stands now, they are the entities alone."""
+
+        interview = self._value
+        still_open = []
+        if self._found is not None and self._found[0] is interview.transcript:
+            still_open = open_findings(interview, self._found[1])
+        return groups.groups(interview, still_open, self._language)
 
     def _report(self, before: Interview) -> dict:
         """What differs from `before`, for the page: the turns to draw
@@ -382,6 +403,7 @@ class OpenInterview:
         interview = self._value
         transcript = interview.transcript
         changed, _ = changed_turns(before.transcript, transcript)
+        masks = groups.masks(self._groups())
         return {
             "revision": interview.revision,
             "order": [turn.id for turn in transcript.turns],
@@ -389,7 +411,7 @@ class OpenInterview:
             "topics": sorted(interview.topics.items()),
             "names": sorted((speaker, named.name) for speaker, named in interview.speakers.items()),
             "labels": sorted(
-                (speaker, rendering.speaker_label(interview, speaker, self._language))
+                (speaker, rendering.speaker_label(interview, speaker, masks, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
             "anonymization": self._anonymization_view(),
@@ -398,17 +420,38 @@ class OpenInterview:
         }
 
 
-def _view(interview: Interview, findings: list[Evidence], language: Language) -> dict:
+def _decision(pseudonym: str | None) -> Masked | Visible:
+    """What the page means by a pseudonym: none or blank leaves visible."""
+
+    return Masked(pseudonym) if (pseudonym or "").strip() else Visible()
+
+
+def _view(
+    interview: Interview, found: list[Group], still_open: list[Evidence], language: Language
+) -> dict:
     """The decisions about personal data and what is still to decide, for
     the page. Spans are (first word, last word)."""
 
     transcript = interview.transcript
-    shown = rendering.replacements(interview, language)
+    masks = groups.masks(found)
+    shown = rendering.replacements(interview, masks, language)
     wordings = rendering.wordings_by_entity(interview)
     mentioned: dict[EntityId, int] = {}
     for mention in interview.mentions:
         mentioned[mention.entity] = mentioned.get(mention.entity, 0) + 1
-    still_open = open_findings(interview, findings)
+    suggested = []
+    for group in found:
+        spans = tuple(place.span for place in group.places if place.span and not place.fixed)
+        if spans:
+            suggested.append(
+                {
+                    "spans": spans,
+                    "entity": group.entity and group.entity.id,
+                    "category": group.category,
+                    # For an entity, what it is masked under, if it is.
+                    "pseudonym": masks.get(group.entity.id) if group.entity else group.pseudonym,
+                }
+            )
     return {
         "mentions": [
             {"span": mention.span, "entity": mention.entity, "shown": shown.get(mention.span)}
@@ -420,20 +463,12 @@ def _view(interview: Interview, findings: list[Evidence], language: Language) ->
             {"span": finding.span, "category": finding.category}
             for finding in still_open
         ],
-        "suggestions": [
-            {
-                "spans": suggestion.spans,
-                "entity": suggestion.entity,
-                "category": suggestion.category,
-                "pseudonym": suggestion.pseudonym,
-            }
-            for suggestion in suggestions(interview, still_open, language)
-        ],
+        "suggestions": suggested,
         "entities": [
             {
                 "id": entity.id,
                 "category": entity.category,
-                "pseudonym": entity.pseudonym,
+                "pseudonym": masks.get(entity.id),
                 "wordings": wordings.get(entity.id, []),
                 "mentions": mentioned.get(entity.id, 0),
             }
@@ -445,7 +480,7 @@ def _view(interview: Interview, findings: list[Evidence], language: Language) ->
         ],
         # What a new entity of each category would be called.
         "pseudonyms": {
-            category: next_pseudonym(interview, category, language)
+            category: groups.new_pseudonym(found, category, language)
             for category in PSEUDONYM_KEYS
             if category != "speaker"
         },

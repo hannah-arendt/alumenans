@@ -1,5 +1,5 @@
 """Personal data found in a transcript, turn by turn; what is still open
-after the person's decisions; and what the program suggests for it."""
+after the person's decisions; and the groups it is shown in."""
 
 import unittest
 from unittest.mock import patch
@@ -7,15 +7,21 @@ from unittest.mock import patch
 from alumenans import languages
 from alumenans.detection.detectors import CONTACTS, Detector, Found
 from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
-from alumenans.detection.suggestions import Suggestion, suggestions
+from alumenans.detection.groups import groups, mark, masks, new_pseudonym
 from alumenans.document.interview import (
     PERSONAL_DATA,
     PROOFREADING,
     Interview,
+    Masked,
+    Visible,
     add_entity,
     add_mentions,
     dismiss,
+    move_out,
+    name_speaker,
     retext,
+    set_category,
+    set_decision,
 )
 from alumenans.document.transcript import from_machine_turns, span_words
 
@@ -156,7 +162,7 @@ class OpenFindingsTests(unittest.TestCase):
         self.assertEqual(open_findings(start, findings), findings)
 
         # A mention on part of it leaves it open: the person is asked.
-        part = add_entity(start, [(2, 2)], "person", "Персона 1")
+        part = add_entity(start, [(2, 2)], "person", Masked("Персона 1"))
         self.assertEqual(open_findings(part, findings), findings)
         whole = add_mentions(part, [(2, 3)], 1)
         self.assertEqual(open_findings(whole, findings), findings[1:])
@@ -170,18 +176,27 @@ class OpenFindingsTests(unittest.TestCase):
         self.assertEqual(open_findings(dismiss(whole, [(5, 5)], PROOFREADING), findings), findings[1:])
 
 
-class SuggestionTests(unittest.TestCase):
+class GroupTests(unittest.TestCase):
     def setUp(self):
         # No model is downloaded here: the detectors that need one do not run.
         self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
 
-    def suggested(self, interview, findings):
+    def grouped(self, interview, findings):
+        """Each group as (its fixed places, its free places, its entity,
+        its category, its pseudonym)."""
+
         return [
-            (worded(interview.transcript, suggestion.spans), suggestion.entity, suggestion.category, suggestion.pseudonym)
-            for suggestion in suggestions(interview, open_findings(interview, findings), RU)
+            (
+                [place.text for place in group.places if place.fixed],
+                [place.text for place in group.places if not place.fixed],
+                group.entity and group.entity.id,
+                group.category,
+                group.pseudonym,
+            )
+            for group in groups(interview, open_findings(interview, findings), RU)
         ]
 
-    def test_findings_that_name_one_thing_are_one_suggestion(self):
+    def test_findings_that_name_one_thing_are_one_group(self):
         transcript = transcript_of(
             "Это Ирина Михайлова из банка Восход, ей 40 лет.",
             "Ирину я знаю, Михайловой звонили из Восхода в Казань.",
@@ -197,32 +212,32 @@ class SuggestionTests(unittest.TestCase):
         ]
         start = Interview(transcript=transcript)
         self.assertEqual(
-            self.suggested(start, findings),
+            self.grouped(start, findings),
             [
-                (["Ирина Михайлова", "Ирину", "Михайловой"], None, "person", "Персона 1"),
-                (["Восход,", "Восхода"], None, "org", "Организация 1"),
-                (["ей 40 лет."], None, "age", "[возраст]"),
-                (["Казань."], None, "place:city", "Город 1"),
+                ([], ["Ирина Михайлова", "Ирину", "Михайловой"], None, "person", "Персона 1"),
+                ([], ["Восход,", "Восхода"], None, "org", "Организация 1"),
+                ([], ["ей 40 лет."], None, "age", "[возраст]"),
+                ([], ["Казань."], None, "place:city", "Город 1"),
             ],
         )
 
-        # Accepted for one mention only: the rest is suggested for the
-        # entity that now exists, and the numbers go on from those in use.
-        accepted = add_entity(start, [(2, 3)], "person", "Персона 7")
-        accepted = add_entity(accepted, [(18, 18)], "person", "Персона 9")
-        self.assertEqual(
-            self.suggested(accepted, findings)[:2],
-            [
-                (["Ирину", "Михайловой"], 1, "person", "Персона 7"),
-                (["Восход,", "Восхода"], None, "org", "Организация 1"),
-            ],
-        )
+        # Saved with one place only: the rest shows in the entity, as new.
+        saved = add_entity(start, [(2, 3)], "person", Masked("Персона 7"))
+        saved = add_entity(saved, [(18, 18)], "person", Visible())
         another = Evidence((1, 1), "person", "test")
         self.assertEqual(
-            self.suggested(accepted, [another]), [(["Это"], None, "person", "Персона 10")]
+            self.grouped(saved, [another, *findings]),
+            [
+                ([], ["Это"], None, "person", "Персона 1"),
+                (["Ирина Михайлова"], ["Ирину", "Михайловой"], 1, "person", "Персона 7"),
+                ([], ["Восход,", "Восхода"], None, "org", "Организация 1"),
+                ([], ["ей 40 лет."], None, "age", "[возраст]"),
+                (["Казань."], [], 2, "person", "Персона 2"),
+            ],
         )
+        self.assertEqual(masks(groups(saved, findings, RU)), {1: "Персона 7"})
 
-    def test_forms_of_a_name_the_dictionary_does_not_know_are_one_suggestion(self):
+    def test_forms_of_a_name_the_dictionary_does_not_know_are_one_group(self):
         # The first guess at the base form differs between the two forms;
         # some guess agrees.
         transcript = transcript_of("Это писала Медиазона.", "Я читаю Медиазону и Медузу.")
@@ -232,48 +247,163 @@ class SuggestionTests(unittest.TestCase):
             Evidence((8, 8), "org", "test"),
         ]
         self.assertEqual(
-            self.suggested(Interview(transcript=transcript), findings),
+            self.grouped(Interview(transcript=transcript), findings),
             [
-                (["Медиазона.", "Медиазону"], None, "org", "Организация 1"),
-                (["Медузу."], None, "org", "Организация 2"),
+                ([], ["Медиазона.", "Медиазону"], None, "org", "Организация 1"),
+                ([], ["Медузу."], None, "org", "Организация 2"),
             ],
         )
 
-    def test_a_part_that_fits_two_names_goes_with_the_one_that_appeared_last(self):
+    def test_a_part_that_fits_two_names_goes_with_the_nearest_before_it(self):
+        transcript = transcript_of("Наталья опоздала.", "Наталья Петрова и Наталья Сидорова пришли.", "Наталья тоже.")
+        findings = [
+            Evidence((1, 1), "person", "test"),
+            Evidence((3, 4), "person", "test"),
+            Evidence((6, 7), "person", "test"),
+            Evidence((9, 9), "person", "test"),
+        ]
+        start = Interview(transcript=transcript)
+        # Among free places, with the whole name that appeared last.
+        self.assertEqual(
+            self.grouped(start, findings),
+            [
+                ([], ["Наталья", "Наталья Сидорова", "Наталья"], None, "person", "Персона 1"),
+                ([], ["Наталья Петрова"], None, "person", "Персона 2"),
+            ],
+        )
+        saved = add_entity(start, [(3, 4)], "person")
+        saved = add_entity(saved, [(6, 7)], "person")
+        # With no place before it, the first after it.
+        self.assertEqual(
+            self.grouped(saved, findings),
+            [
+                (["Наталья Петрова"], ["Наталья"], 1, "person", "Персона 1"),
+                (["Наталья Сидорова"], ["Наталья"], 2, "person", "Персона 2"),
+            ],
+        )
+
+    def test_a_place_moved_out_of_an_entity_stays_out_of_it(self):
         transcript = transcript_of("Наталья Петрова и Наталья Сидорова пришли.", "Наталья опоздала.")
         findings = [
             Evidence((1, 2), "person", "test"),
             Evidence((4, 5), "person", "test"),
             Evidence((7, 7), "person", "test"),
         ]
-        start = Interview(transcript=transcript)
+        saved = add_entity(Interview(transcript=transcript), [(1, 2)], "person")
+        saved = add_entity(saved, [(4, 5), (7, 7)], "person")
+        # Out of the second, it reads like the first; out of both, like nothing.
+        once = move_out(saved, [(7, 7)])
         self.assertEqual(
-            self.suggested(start, findings),
+            self.grouped(once, findings),
             [
-                (["Наталья Петрова"], None, "person", "Персона 1"),
-                (["Наталья Сидорова", "Наталья"], None, "person", "Персона 2"),
+                (["Наталья Петрова"], ["Наталья"], 1, "person", "Персона 1"),
+                (["Наталья Сидорова"], [], 2, "person", "Персона 2"),
             ],
         )
-        decided = add_entity(start, [(1, 2)], "person", "Персона 1")
-        decided = add_entity(decided, [(4, 5)], "person", "Персона 2")
+        twice = move_out(add_mentions(once, [(7, 7)], 1), [(7, 7)])
         self.assertEqual(
-            self.suggested(decided, findings), [(["Наталья"], 2, "person", "Персона 2")]
+            self.grouped(twice, findings)[2], ([], ["Наталья"], None, "person", "Персона 3")
         )
+        # A finding that only shares a word with what was moved out is out too.
+        longer = retext(once, 2, "Наталья Ивановна опоздала.")
+        [finding] = [Evidence((7, longer.transcript.turns[1].words[1].id), "person", "test")]
+        self.assertEqual(self.grouped(longer, [finding])[0][1], [])
+
+    def test_a_place_reads_like_an_entity_of_its_own_category_only(self):
+        transcript = transcript_of("Работала в Восходе.", "Восход закрыли, а Восход встаёт.")
+        findings = [Evidence((3, 3), "org", "test"), Evidence((4, 4), "org", "test")]
+        saved = add_entity(Interview(transcript=transcript), [(3, 3)], "org")
+        self.assertEqual(len(self.grouped(saved, findings)), 1)
+        # The person says it is a place: what is found as an organization
+        # is no longer taken for it.
+        self.assertEqual(len(self.grouped(set_category(saved, 1, "place:city"), findings)), 2)
+
+    def test_a_speakers_name_is_a_place_before_their_turns(self):
+        transcript = transcript_of("Вы Зарема?", "Да, Зарема Ахмедова.", "Спасибо.")
+        findings = [Evidence((2, 2), "person", "test"), Evidence((4, 5), "person", "test")]
+        named = name_speaker(Interview(transcript=transcript), 2, "Зарема")
+        [group] = groups(named, findings, RU)
+        self.assertEqual(
+            [(place.span, place.speaker, place.text, place.fixed) for place in group.places],
+            [((2, 2), None, "Зарема?", False), (None, 2, "Зарема", False), ((4, 5), None, "Зарема Ахмедова.", False)],
+        )
+        # Whichever is saved first, the other shows with it.
+        by_text = add_entity(named, [(4, 5)], "person")
+        self.assertEqual(
+            self.grouped(by_text, findings),
+            [(["Зарема Ахмедова."], ["Зарема?", "Зарема"], 1, "person", "Персона 1")],
+        )
+        by_name = add_entity(named, [], "person", speakers=[2])
+        self.assertEqual(
+            self.grouped(by_name, findings),
+            [(["Зарема"], ["Зарема?", "Зарема Ахмедова."], 1, "person", "Персона 1")],
+        )
+        # Moved out, the name is a group of its own.
+        out = move_out(add_mentions(by_text, [], 1, speakers=[2]), speakers=[2])
+        self.assertEqual(self.grouped(out, [])[0], ([], ["Зарема"], None, "person", "Персона 1"))
+        # A name that reads like nothing in the text stands alone.
+        other = name_speaker(named, 1, "Анна")
+        self.assertEqual(self.grouped(other, findings)[0], ([], ["Анна"], None, "person", "Персона 1"))
+
+    def test_a_pseudonym_nobody_typed_follows_the_category_and_the_order_of_the_text(self):
+        transcript = transcript_of("Иван из Казани звал Петра и Анну в Тверь.")
+        findings = [
+            Evidence((1, 1), "person", "test"),
+            Evidence((3, 3), "place", "test"),
+            Evidence((5, 5), "person", "test"),
+            Evidence((7, 7), "person", "test"),
+            Evidence((9, 9), "place", "test"),
+        ]
+
+        def pseudonyms(interview):
+            return [group.pseudonym for group in groups(interview, open_findings(interview, findings), RU)]
+
+        start = Interview(transcript=transcript)
+        self.assertEqual(pseudonyms(start), ["Персона 1", "Место 1", "Персона 2", "Персона 3", "Место 2"])
+        # Whatever is decided first.
+        last = add_entity(start, [(7, 7)], "person")
+        self.assertEqual(pseudonyms(last), pseudonyms(start))
+        # A typed one is kept, and its number skipped.
+        typed = set_decision(last, 1, Masked("Персона 1"))
+        self.assertEqual(pseudonyms(typed), ["Персона 2", "Место 1", "Персона 3", "Персона 1", "Место 2"])
+        self.assertEqual(new_pseudonym(groups(typed, findings, RU), "person", RU), "Персона 4")
+        # One left visible takes no number, and is told last what it would get.
+        visible = add_entity(last, [(1, 1)], "person", Visible())
+        self.assertEqual(pseudonyms(visible), ["Персона 3", "Место 1", "Персона 1", "Персона 2", "Место 2"])
+        self.assertEqual(masks(groups(visible, [], RU)), {1: "Персона 1"})
+        # It follows the category.
+        city = set_category(add_entity(start, [(9, 9)], "place"), 1, "place:city")
+        self.assertEqual(pseudonyms(city)[-1], "Город 1")
+
+    def test_words_marked_by_hand_are_fixed_in_an_entity_that_reads_alike_or_a_new_one(self):
+        transcript = transcript_of("Ирина Михайлова и Ирине звонили из Восхода.")
+        start = add_entity(Interview(transcript=transcript), [(1, 2)], "person")
+        known = mark(start, (4, 4), "person", RU)
+        self.assertEqual({mention.entity for mention in known.mentions}, {1})
+        new = mark(start, (7, 7), "org", RU)
+        self.assertEqual(new.entities[2].decision, Masked())
+        # Not in one of another category, and not in one it was moved out of.
+        self.assertEqual(mark(start, (4, 4), "org", RU).entities.keys(), {1, 2})
+        out = move_out(known, [(4, 4)])
+        self.assertEqual(mark(out, (4, 4), "person", RU).entities.keys(), {1, 2})
 
     def test_a_decision_outlives_the_finding_and_a_new_finding_is_open(self):
         transcript = transcript_of("Вчера звонила Зарема Ахмедова из Казани.")
         interview = Interview(transcript=transcript)
-        [name, place] = suggestions(interview, detect(transcript, RU), RU)
-        self.assertEqual(name, Suggestion(((3, 4),), None, "person", "Персона 1"))
-        interview = add_entity(interview, name.spans, name.category, name.pseudonym)
-        interview = add_entity(interview, place.spans, place.category, place.pseudonym)
+        [name, place] = groups(interview, detect(transcript, RU), RU)
+        self.assertEqual((name.places[0].span, name.category, name.pseudonym), ((3, 4), "person", "Персона 1"))
+        interview = add_entity(interview, [(3, 4)], name.category)
+        interview = add_entity(interview, [place.places[0].span], place.category)
         self.assertEqual(open_findings(interview, detect(interview.transcript, RU)), [])
 
         edited = retext(interview, 1, "Вчера звонила Зарема Ахмедова из Казани. Зарема приедет в Казань.")
         self.assertEqual(len(edited.mentions), 2)
         self.assertEqual(
-            self.suggested(edited, detect(edited.transcript, RU)),
-            [(["Зарема"], 1, "person", "Персона 1"), (["Казань."], 2, "place", "Место 1")],
+            self.grouped(edited, detect(edited.transcript, RU)),
+            [
+                (["Зарема Ахмедова"], ["Зарема"], 1, "person", "Персона 1"),
+                (["Казани."], ["Казань."], 2, "place", "Место 1"),
+            ],
         )
 
 

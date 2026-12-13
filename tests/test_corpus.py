@@ -238,7 +238,7 @@ class ReferenceTests(TemporaryCorpus):
         self.assertEqual(corpus.metrics(case)["wer"], 0.0)
 
     def test_an_interview_corrected_in_the_app_becomes_a_reference(self):
-        from alumenans.document.interview import Interview, mark
+        from alumenans.document.interview import Interview, Visible, mark, set_decision
         from alumenans.document.transcript import from_machine_turns
         from alumenans.storage.cipher import StudySecret
         from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
@@ -259,8 +259,9 @@ class ReferenceTests(TemporaryCorpus):
         name, city = machine.turns[1].words[-1], machine.turns[2].words[-1]
         opened = Interview(transcript=machine)
         # One entity is masked and one is left visible: both are marks.
-        corrected = mark(opened, (name.id, name.id), "person", "Персона 1")
-        corrected = mark(corrected, (city.id, city.id), "place:city", None)
+        corrected = mark(opened, (name.id, name.id), "person")
+        corrected = mark(corrected, (city.id, city.id), "place:city")
+        corrected = set_decision(corrected, 2, Visible())
         study = self.root / "study"
         store = InterviewStore(
             interview_path_for(case.audio, study), StudySecret.create("a password")

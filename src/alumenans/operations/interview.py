@@ -316,10 +316,10 @@ def save_key_archive(state: Open, password: str = "", *, shell):
         return {"cancelled": True}
     if destination.suffix.lower() != ".zip":
         destination = destination.with_suffix(".zip")
-    archive = make_secret_zip(inner_name, str(rendering.key_text(interview)), password)
+    archive = make_secret_zip(inner_name, str(rendering.key_text(interview, state.study.language)), password)
     destination.write_bytes(archive)
     try:
-        state.interview.keep_key_archive(archive, len(rendering.key(interview)))
+        state.interview.keep_key_archive(archive, len(rendering.key(interview, state.study.language)))
     except Exception:
         log.exception("the key archive was not kept in the interview file")
     return {"cancelled": False, "name": destination.name, "path": str(destination)}

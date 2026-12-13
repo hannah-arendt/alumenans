@@ -6,11 +6,14 @@ import unittest
 from alumenans import i18n, languages, rendering
 from alumenans.document.interview import (
     Interview,
+    Masked,
+    Visible,
     add_entity,
+    add_mentions,
     join_entities,
     name_speaker,
     retext,
-    set_pseudonym,
+    set_decision,
     set_topic,
 )
 from alumenans.document.transcript import from_machine_turns
@@ -50,16 +53,16 @@ class RenderingTests(unittest.TestCase):
             "Ирина Михайлова работает с Ромашкой, ей 40 лет.",
             "Про Ирину говорили в Казани.",
         )
-        interview = add_entity(interview, [(4, 5), (9, 10), (18, 18)], "person", "Персона 1")
-        interview = add_entity(interview, [(7, 7), (13, 13)], "org", "Организация 2")
-        interview = add_entity(interview, [(14, 16)], "age", "[возраст]")
-        return add_entity(interview, [(21, 21)], "place:city", None)
+        interview = add_entity(interview, [(4, 5), (9, 10), (18, 18)], "person", Masked("Персона 1"))
+        interview = add_entity(interview, [(7, 7), (13, 13)], "org", Masked("Организация 2"))
+        interview = add_entity(interview, [(14, 16)], "age", Masked("[возраст]"))
+        return add_entity(interview, [(21, 21)], "place:city", Visible())
 
     def texts(self, interview, language=RU):
         return [turn["text"] for turn in rendering.turns_for_export(interview, language)]
 
     def test_a_language_that_gives_no_forms_writes_the_pseudonym_as_it_is(self):
-        formless = languages.Language("xx", same_letters={})
+        formless = languages.Language("xx", same_letters={}, default_pseudonyms=RU.default_pseudonyms)
         self.assertEqual(
             self.texts(self.decided(), formless),
             [
@@ -71,10 +74,20 @@ class RenderingTests(unittest.TestCase):
 
     def test_the_text_follows_the_decisions_and_the_edits(self):
         interview = self.decided()
-        visible = set_pseudonym(interview, 1, None)
+        visible = set_decision(interview, 1, Visible())
         self.assertEqual(self.texts(visible)[2], "Про Ирину говорили в Казани.")
-        hidden = set_pseudonym(interview, 4, "Город 1")
+        hidden = set_decision(interview, 4, Masked("Город 1"))
         self.assertEqual(self.texts(hidden)[2], "Про Персону 1 говорили в Городе 1.")
+        # A pseudonym nobody typed is worked out, in the order of the text.
+        untyped = add_entity(set_decision(hidden, 4, Masked()), [(2, 2)], "place:city")
+        self.assertEqual(
+            self.texts(untyped),
+            [
+                "Вчера Город 1 звонила Персоне 1, а «Организация 2» молчит.",
+                "Персона 1 работает с Организацией 2, [возраст].",
+                "Про Персону 1 говорили в Городе 2.",
+            ],
+        )
         edited = retext(interview, 3, "Про Иру говорили в Казани, да.")
         self.assertEqual(self.texts(edited)[2], "Про Персону 1 говорили в Казани, да.")
 
@@ -92,8 +105,9 @@ class RenderingTests(unittest.TestCase):
             rendering.transcript_text(one_speaker, False, RU), "Спикер 1: Раз.\n\nСпикер 2: Два."
         )
 
-        interview = add_entity(interview, [(5, 5)], "person", "Персона 1")
-        interview = set_topic(name_speaker(interview, 2, "Анна", "Респондент"), 3, "About her")
+        interview = add_entity(interview, [(5, 5)], "person", Masked("Персона 1"))
+        interview = add_entity(name_speaker(interview, 2, "Анна"), [], "person", Masked("Респондент"), [2])
+        interview = set_topic(interview, 3, "About her")
         self.assertEqual(
             rendering.transcript_text(interview, True, RU),
             "Спикер 1: Здравствуйте.\n\nРеспондент: Добрый день.\n\n"
@@ -118,34 +132,45 @@ class RenderingTests(unittest.TestCase):
     def test_the_key_lists_each_pseudonym_with_the_wordings_it_replaced(self):
         interview = self.decided()
         self.assertEqual(
-            rendering.key(interview),
+            rendering.key(interview, RU),
             [
                 ("Персона 1", ["Ирине Михайловой", "Ирина Михайлова", "Ирину"]),
                 ("Организация 2", ["Ромашка", "Ромашкой"]),
                 ("[возраст]", ["ей 40 лет"]),
             ],
         )
-        text = rendering.key_text(interview)
+        text = rendering.key_text(interview, RU)
         self.assertIn("\n1\tПерсона 1\tИрине Михайловой | Ирина Михайлова | Ирину\n", text)
         self.assertTrue(text.endswith("3\t[возраст]\tей 40 лет"))
         self.assertIn("\n\n№\tЗамена\tИсходные формы\n1\t", text)
         # What is said to the researcher follows the interface language.
         self.addCleanup(i18n.set_language, "ru", persist=False)
         i18n.set_language("en", persist=False)
-        english = rendering.key_text(interview)
+        english = rendering.key_text(interview, RU)
         self.assertTrue(english.startswith("WARNING: this file restores"))
         self.assertIn("№\tReplacement\tOriginal wordings\n1\tПерсона 1\t", english)
         # A speaker's name is one of the wordings of the entity it is.
-        named = name_speaker(interview, 2, "Ирина Михайлова", "Персона 9")
-        self.assertEqual(rendering.key(named)[0], ("Персона 9", ["Ирина Михайлова"]))
-        self.assertEqual(rendering.key(join_entities(named, 5, 1))[0][1][0], "Ирина Михайлова")
-        # A speaker left visible stands under the real name.
-        self.assertEqual(rendering.speaker_label(set_pseudonym(named, 5, None), 2, RU), "Ирина Михайлова")
-        self.assertEqual(rendering.speaker_label(named, 2, RU), "Персона 9")
-        self.assertEqual(rendering.speaker_label(named, 1, RU), "Спикер 1")
+        named = name_speaker(interview, 2, "Ирина Михайлова")
+        self.assertEqual(rendering.key(named, RU), rendering.key(interview, RU))
+        named = add_entity(named, [], "person", Masked("Персона 9"), speakers=[2])
+        self.assertEqual(rendering.key(named, RU)[0], ("Персона 9", ["Ирина Михайлова"]))
+        self.assertEqual(rendering.key(join_entities(named, 5, 1), RU)[0][1][0], "Ирина Михайлова")
         # Two entities given one pseudonym are one line of the key.
-        same = set_pseudonym(interview, 2, "Персона 1")
-        self.assertEqual(len(rendering.key(same)), 2)
+        same = set_decision(interview, 2, Masked("Персона 1"))
+        self.assertEqual(len(rendering.key(same, RU)), 2)
+
+    def test_a_speaker_stands_under_the_pseudonym_once_the_name_is_masked(self):
+        def label(interview, speaker=2):
+            return rendering.speaker_label(interview, speaker, rendering.masks(interview, RU), RU)
+
+        named = name_speaker(self.decided(), 2, "Ирина Михайлова")
+        self.assertEqual(label(named), "Ирина Михайлова")
+        self.assertEqual(label(named, 1), "Спикер 1")
+        self.assertEqual(label(add_mentions(named, [], 1, speakers=[2])), "Персона 1")
+        own = add_entity(named, [], "person", speakers=[2])
+        # The number that another entity has is skipped.
+        self.assertEqual(label(own), "Персона 2")
+        self.assertEqual(label(set_decision(own, 5, Visible())), "Ирина Михайлова")
 
 
 if __name__ == "__main__":
