@@ -18,13 +18,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from alumenans.detection.findings import Evidence
+from alumenans.detection.findings import Evidence, open_findings
 from alumenans.document import interview as actions
-from alumenans.document.interview import PERSON, Entity, EntityId, Interview, Masked
+from alumenans.document.editing import EditError
+from alumenans.document.interview import (
+    PERSON,
+    PERSONAL_DATA,
+    Decision,
+    Entity,
+    EntityId,
+    Interview,
+    Masked,
+    Visible,
+)
 from alumenans.document.transcript import Span, span_words
 from alumenans.entities import Reading, alike, group_mentions, read
 from alumenans.languages import Language
 from alumenans.lexicon import base_forms
+from alumenans.text import bare, key as word_key
 
 # The source of the evidence that stands for words marked by hand.
 HAND = "hand"
@@ -40,6 +51,13 @@ class Place:
     # Whether the person put it in the entity of its group.
     fixed: bool
 
+    @property
+    def key(self) -> str:
+        """What the page calls it by: "w3-4" for words, "s2" for the name
+        of speaker 2."""
+
+        return f"s{self.speaker}" if self.span is None else f"w{self.span[0]}-{self.span[1]}"
+
 
 @dataclass(frozen=True, slots=True)
 class Group:
@@ -51,10 +69,29 @@ class Group:
     # What its places are replaced by if it is masked: the pseudonym the
     # person typed, or the one worked out for it.
     pseudonym: str
+    # Where it is first named: the index of the turn and of the word there.
+    at: tuple[int, int] = (0, 0)
 
     @property
     def masked(self) -> bool:
         return self.entity is not None and isinstance(self.entity.decision, Masked)
+
+    @property
+    def key(self) -> str:
+        """What the page calls it by: "e5" for entity 5; a group nobody
+        saved is called by its first place."""
+
+        return f"e{self.entity.id}" if self.entity else self.places[0].key
+
+    @property
+    def free(self) -> tuple[Place, ...]:
+        return tuple(place for place in self.places if not place.fixed)
+
+    @property
+    def wordings(self) -> list[str]:
+        """How it is called, each wording once, in the order of the text."""
+
+        return list(dict.fromkeys(bare(place.text) for place in self.places))
 
 
 def groups(interview: Interview, open: Iterable[Evidence], language: Language) -> list[Group]:
@@ -91,6 +128,7 @@ def groups(interview: Interview, open: Iterable[Evidence], language: Language) -
             entity.category if entity else members[0].category,
             tuple(member.place for member in members),
             pseudonym,
+            members[0].at,
         )
         for (entity, members), pseudonym in zip(found, _pseudonyms(found, language))
     ]
@@ -102,11 +140,147 @@ def masks(groups: Iterable[Group]) -> dict[EntityId, str]:
     return {group.entity.id: group.pseudonym for group in groups if group.masked}
 
 
-def new_pseudonym(groups: Iterable[Group], category: str, language: Language) -> str:
-    """What one more group of this category, named after all these, would
-    be masked under."""
+def name(group: Group, language: Language) -> str:
+    """What the group is called in the key: the name the person gave it,
+    else the longest of its wordings that is in base form, else the longest
+    of all. It is chosen from the wordings and never generated: a generated
+    base form can be wrong, and a name that stands nowhere in the text
+    confuses."""
 
-    return _worked_out(category, {group.pseudonym for group in groups}, language)
+    if group.entity and group.entity.name:
+        return group.entity.name
+    wordings = group.wordings
+    return max([wording for wording in wordings if _in_base_form(wording, language)] or wordings, key=len)
+
+
+def _in_base_form(wording: str, language: Language) -> bool:
+    """Whether every word of the wording may be its own base form. Without
+    a dictionary every word is."""
+
+    if language.dictionary is None:
+        return True
+    plain = [word_key(bare(word), language) for word in wording.split()]
+    return all(
+        word in {word_key(form, language) for form in language.dictionary.base_forms(word)}
+        for word in plain
+    )
+
+
+# ---------------------------------------------------------------------------
+# What a person does to a group
+#
+# Each gives the interview after it, and the entity the step was about.
+# Selecting saves nothing. Any change to a group saves that group, and a
+# group saved for the first time is masked. Saving a group fixes the places
+# it shows at that moment.
+# ---------------------------------------------------------------------------
+
+
+def mask(
+    interview: Interview, findings: list[Evidence], language: Language, key: str, pseudonym: str | None
+) -> tuple[Interview, EntityId]:
+    """Masks a group, with every place it shows: under the pseudonym the
+    person typed, or with none under the one it had. Typing the pseudonym
+    that is worked out for the group is typing none."""
+
+    group = _group(interview, findings, language, key)
+    typed = " ".join((pseudonym or "").split()) or None
+    had = group.entity.decision.pseudonym if group.masked else None
+    if typed is None or (typed == group.pseudonym and had is None):
+        typed = had
+    return _decided(interview, group, Masked(typed))
+
+
+def leave_visible(
+    interview: Interview, findings: list[Evidence], language: Language, key: str
+) -> tuple[Interview, EntityId]:
+    """Leaves a group visible, with every place it shows."""
+
+    return _decided(interview, _group(interview, findings, language, key), Visible())
+
+
+def take_in(
+    interview: Interview, findings: list[Evidence], language: Language, key: str
+) -> tuple[Interview, EntityId]:
+    """Fixes the places a group shows in it. A group nobody saved is saved
+    by that, and so masked."""
+
+    return _saved(interview, _group(interview, findings, language, key), new=True)
+
+
+def set_category(
+    interview: Interview, findings: list[Evidence], language: Language, key: str, category: str
+) -> tuple[Interview, EntityId]:
+    interview, entity = _saved(interview, _group(interview, findings, language, key))
+    return actions.set_category(interview, entity, category), entity
+
+
+def join(
+    interview: Interview, findings: list[Evidence], language: Language, key: str, into: str
+) -> tuple[Interview, EntityId]:
+    """Two groups are one. The one joined into keeps its category and its
+    decision, and takes every place that either shows."""
+
+    gone = _group(interview, findings, language, key)
+    kept = _group(interview, findings, language, into)
+    if gone.key == kept.key:
+        raise EditError("a group is not joined with itself")
+    interview, entity = _saved(interview, kept, new=True)
+    if gone.entity:
+        interview = actions.join_entities(interview, gone.entity.id, entity)
+    return _fixed(interview, gone.places if gone.entity is None else gone.free, entity), entity
+
+
+def dismiss(interview: Interview, findings: list[Evidence], spans: list[Span]) -> Interview:
+    """The person says that the words of each span are not personal data.
+    Words that no detector found have nothing to say no to: what the person
+    marked there only goes."""
+
+    transcript = interview.transcript
+    found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
+    answered = [
+        span for span in spans if any(word.id in found for word in span_words(transcript, span) or ())
+    ]
+    by_hand = {mention.span for mention in interview.mentions} & set(spans) - set(answered)
+    for span in by_hand:
+        interview = actions.remove_mention(interview, span)
+    return actions.dismiss(interview, answered, PERSONAL_DATA)
+
+
+def _group(interview: Interview, findings: list[Evidence], language: Language, key: str) -> Group:
+    found = groups(interview, open_findings(interview, findings), language)
+    for group in found:
+        if group.key == key:
+            return group
+    raise EditError(f"no group {key}")
+
+
+def _saved(interview: Interview, group: Group, new: bool = False) -> tuple[Interview, EntityId]:
+    """The interview with the group saved, and its entity. A group nobody
+    saved becomes an entity, masked, with every place it shows; one that
+    was saved is left as it is, unless `new`: then the free places it shows
+    are fixed in it."""
+
+    if group.entity is None:
+        entity = interview.next_entity_id
+        spans = [place.span for place in group.places if place.span]
+        speakers = [place.speaker for place in group.places if place.speaker]
+        return actions.add_entity(interview, spans, group.category, speakers=speakers), entity
+    return _fixed(interview, group.free if new else (), group.entity.id), group.entity.id
+
+
+def _fixed(interview: Interview, places: Iterable[Place], entity: EntityId) -> Interview:
+    places = list(places)
+    if not places:
+        return interview
+    spans = [place.span for place in places if place.span]
+    speakers = [place.speaker for place in places if place.speaker]
+    return actions.add_mentions(interview, spans, entity, speakers)
+
+
+def _decided(interview: Interview, group: Group, decision: Decision) -> tuple[Interview, EntityId]:
+    interview, entity = _saved(interview, group, new=True)
+    return actions.set_decision(interview, entity, decision), entity
 
 
 def mark(interview: Interview, span: Span, category: str, language: Language) -> Interview:

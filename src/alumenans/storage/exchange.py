@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Exchange with the shared side: the study file comes in, interviews go out.
+"""Exchange with the shared side: the study file comes in.
 
 The work is split in two. On the sociologist's device: the audio
 recording, transcription, proofreading, anonymization; nothing leaves it.
@@ -22,32 +22,17 @@ side you can see who worked with what.
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 from alumenans.i18n import t
 
-__all__ = [
-    "STUDY_FILE_NAME",
-    "EXPORT_SUFFIX",
-    "export_name",
-    "read_study_file",
-    "build_export",
-]
+__all__ = ["STUDY_FILE_NAME", "read_study_file"]
 
 STUDY_FILE_NAME = "study.json"
-# By this ending, the script in the folder recognises the file to be sent.
-EXPORT_SUFFIX = "-for-colleagues.json"
-
-FORMAT = 1
 
 
 class ExchangeError(RuntimeError):
     """The exchange file is the wrong one or is corrupted."""
-
-
-def export_name(stem: str) -> str:
-    return f"{str(stem or 'interview').strip()}{EXPORT_SUFFIX}"
 
 
 def read_study_file(path) -> dict:
@@ -94,53 +79,4 @@ def read_study_file(path) -> dict:
             for document in data.get("documents") or []
             if isinstance(document, dict)
         ],
-    }
-
-
-def build_export(*, study, interview, turns, notes="", coder="") -> dict:
-    """Assembles what will go off to the shared folder.
-
-    Only the anonymized text and the facts about the interview. There is
-    no markup and no codebook here: coding is joint work, it lives in the
-    shared tool, not on the device.
-
-    No original text, no words with timings, no proofreading decisions,
-    no key: all of that stays on the device and cannot get in here,
-    because only what is listed below gets in here."""
-
-    clean_turns = [
-        {
-            "id": str(turn.get("id") or ""),
-            "ordinal": int(turn.get("ordinal") or 0),
-            "speaker": int(turn.get("speaker") or 0),
-            "start": float(turn.get("start") or 0.0),
-            "end": float(turn.get("end") or 0.0),
-            "text": str(turn.get("text") or ""),
-        }
-        for turn in turns or []
-        if str(turn.get("text") or "").strip()
-    ]
-    if not clean_turns:
-        raise ExchangeError(t("exchange.nothing_to_export"))
-
-    return {
-        "format": FORMAT,
-        "made_at": time.strftime("%Y-%m-%d %H:%M"),
-        "study": {
-            "title": str(study.get("title") or ""),
-            "version": str(study.get("version") or ""),
-            "issued_at": str(study.get("issued_at") or ""),
-        },
-        "interview": {
-            "key": str(interview.get("key") or ""),
-            "study": str(interview.get("study") or ""),
-            "interviewer": str(interview.get("interviewer") or ""),
-            "number": str(interview.get("number") or ""),
-            "respondent": str(interview.get("respondent") or ""),
-            "duration": float(interview.get("duration") or 0.0),
-            "anonymized_at": interview.get("anonymized_at"),
-        },
-        "coder": str(coder or ""),
-        "turns": clean_turns,
-        "notes": str(notes or ""),
     }

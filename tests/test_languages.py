@@ -5,7 +5,7 @@ import ast
 import re
 import unittest
 
-from alumenans import file_names, languages, lexicon, models
+from alumenans import languages, lexicon, models
 from alumenans.i18n import screen_sources
 from alumenans.paths import PACKAGE_DIR
 from alumenans.text import key
@@ -67,18 +67,6 @@ class PackTests(unittest.TestCase):
                 self.assertEqual(len(names), len(set(names)))
                 for model in models.of(language):
                     self.assertIsInstance(model, models.Model)
-
-
-class FileNameTests(unittest.TestCase):
-    def test_file_names_are_english_whatever_the_language(self):
-        # The two recordings of an interrupted interview give one name.
-        for recording in ("НКО-ИП-07-Татьяна.m4a", "НКО-ИП-07-Татьяна2.m4a"):
-            with self.subTest(recording=recording):
-                self.assertEqual(
-                    file_names.anonymized_text(recording), "НКО-ИП-07-Татьяна-transcript-anonymized.txt"
-                )
-                self.assertEqual(file_names.key(recording), "KEY-НКО-ИП-07-Татьяна-keep-separately.txt")
-        self.assertEqual(file_names.anonymized_text(""), "interview-transcript-anonymized.txt")
 
 
 class QuarantineTests(unittest.TestCase):

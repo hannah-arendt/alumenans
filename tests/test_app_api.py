@@ -289,36 +289,18 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.texts(self.api.interview_view()), ["Как вас зовут? Анна."])
         self.assertEqual(len(self.interview_files()), 1)
 
-    def test_only_a_fully_anonymized_interview_is_exported(self):
+    def test_the_window_decides_on_a_group_of_the_key(self):
         self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
-        self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."), notes="Notes.")
-        # The name was found and nothing is decided about it.
-        self.assertIn("1", self.api.export_interview()["error"])
-        self.assertIn("1", self.api.save_anonymized_text()["error"])
-
-        view = self.api.interview_anonymization()["anonymization"]
-        [suggestion] = view["suggestions"]
-        accepted = self.api.interview_accept(
-            0, suggestion["spans"], suggestion["entity"], suggestion["category"], suggestion["pseudonym"]
-        )
-        self.assertTrue(accepted["ok"], accepted)
-        self.assertEqual(accepted["anonymization"]["open"], [])
-        exported = self.api.export_interview()
-        self.assertTrue(exported["ok"], exported)
-        export = json.loads(Path(exported["path"]).read_text(encoding="utf-8"))
-        self.assertEqual(
-            export["turns"][1],
-            {
-                "id": "2",
-                "ordinal": 1,
-                "speaker": 2,
-                "start": 10.0,
-                "end": 12.8,
-                "text": "Меня зовут Персона 1.",
-            },
-        )
-        self.assertEqual(export["notes"], "Notes.")
-        self.assertNotIn("Анна", Path(exported["path"]).read_text(encoding="utf-8"))
+        self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
+        [group] = self.api.interview_anonymization()["anonymization"]["groups"]
+        self.assertEqual((group["name"], group["decision"]), ("Анна", None))
+        masked = self.api.interview_mask(0, group["key"])
+        self.assertTrue(masked["ok"], masked)
+        self.assertEqual(masked["anonymization"]["groups"][0]["places"][0]["shown"], "Персона 1.")
+        thrown = self.api.interview_dismiss(masked["revision"], [group["places"][0]["span"]], "personal_data")
+        self.assertEqual(thrown["anonymization"]["groups"], [])
+        back = self.api.interview_restore(thrown["revision"], thrown["anonymization"]["dismissed"][0]["spans"])
+        self.assertEqual(back["anonymization"]["groups"][0]["decision"], None)
 
     def test_edits_from_the_window_are_saved_as_they_are_made(self):
         self.assertFalse(self.api.interview_retext(0, 1, "Да.")["ok"])  # nothing is open

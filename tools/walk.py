@@ -132,8 +132,35 @@ note("the study remembers a word", (await app.study_add_word("gizmo")).words);
 await anonymization.openAnonymizer();
 await until("the search for personal data",
             () => !anonymization.ANON.scanning && (anonymization.ANON.view || anonymization.ANON.error), 120000);
-note("the anonymization tab shows the search", [anonymization.ANON.error, Array.isArray(anonymization.ANON.view.suggestions)]);
-note("(what the search suggested)", anonymization.ANON.view.suggestions.map(item => [item.category, item.pseudonym]));
+const key = () => anonymization.ANON.view.groups.map(group => [group.category, group.pseudonym, group.decision]);
+const firstChip = () => document.querySelector("#anonTurns .chip");
+const press = (key, code) => document.dispatchEvent(new KeyboardEvent("keydown", {key, code: code || key, bubbles: true}));
+note("the anonymization tab shows the key", [anonymization.ANON.error, key()]);
+note("a group nobody decided on is a dashed chip", firstChip().className);
+firstChip().click();
+note("a click selects it, opens it in the key and saves nothing",
+     [anonymization.ANON.selected, !!document.querySelector("#key .key-detail"), key()[0][2]]);
+press("Enter");
+await until("the mask", () => key()[0][2] === "masked");
+note("Enter masks it under the pseudonym worked out for it", [key(), firstChip().classList.contains("masked")]);
+press(" ", "Space");
+await until("the group left visible", () => key()[0][2] === "visible");
+note("Space leaves it visible", firstChip().className);
+press("Delete");
+await until("the group thrown out", () => !key().length);
+note("Delete says it is not personal data", [firstChip(), anonymization.ANON.view.dismissed.map(entry => entry.spans.length)]);
+document.querySelector('#key [data-fold="dismissed"]').click();
+document.querySelector("#key [data-restore]").click();
+await until("the place put back", () => key().length);
+note("put back, it is free again and selected", [key()[0][2], anonymization.ANON.selected !== null]);
+const field = document.querySelector("#key .key-pseudonym");
+field.focus();
+field.value = "Guest";
+field.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+await until("the typed pseudonym", () => key()[0][2] === "masked");
+note("a typed pseudonym masks it", [key(), anonymization.ANON.view.groups[0].typed]);
+await anonymization.undoAnon();
+note("undo takes the decision back", key());
 
 // A recording without work: chosen, transcribed, and then it is an interview.
 inList("Interview_02").click();
@@ -295,7 +322,15 @@ EXPECTED = {
     "a call that does not fit the operation fails": "failed",
     "an operation that does not exist is an error": "Error",
     "the study remembers a word": ["gizmo"],
-    "the anonymization tab shows the search": ["", True],
+    "the anonymization tab shows the key": ["", [["person", "Персона 1", None]]],
+    "a group nobody decided on is a dashed chip": "chip free",
+    "a click selects it, opens it in the key and saves nothing": ["w9-10", True, None],
+    "Enter masks it under the pseudonym worked out for it": [[["person", "Персона 1", "masked"]], True],
+    "Space leaves it visible": "chip visible sel",
+    "Delete says it is not personal data": [None, [1]],
+    "put back, it is free again and selected": [None, True],
+    "a typed pseudonym masks it": [[["person", "Guest", "masked"]], True],
+    "undo takes the decision back": [["person", "Персона 1", None]],
     "a recording without work is chosen, and the first tab is back": ["Interview_02.wav", False, True, 0],
     "its transcription ends in an open interview, in proofreading": [
         ["Good morning.", "Good morning to you."], "Notes of the second.", False,

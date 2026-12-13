@@ -192,15 +192,6 @@
 </section>
 
 <section class="workspace anonymizer-view" id="anonymizerView" hidden>
-  <div class="bar context-bar">
-    <button id="btnAdd" disabled data-i18n-title="anon.add_hint" data-i18n="anon.add"></button>
-    <div class="src" id="srcName"></div>
-    <div class="bar-spacer"></div>
-    <div class="counter" id="progress"></div>
-    <button id="btnSaveTxt" class="primary" disabled data-i18n="anon.save"></button>
-    <button id="btnSendToTeam" disabled hidden data-i18n="anon.send_to_team"></button>
-  </div>
-
   <div class="stage">
     <div class="sheet" id="sheet">
       <div class="sheet-inner">
@@ -210,48 +201,14 @@
     </div>
 
     <div class="rail">
-      <div class="rail-scroll">
-        <div class="block">
-          <h3 data-i18n="anon.found"></h3>
-          <div id="cats"></div>
-        </div>
-        <div class="deep" id="deep"></div>
-        <div id="editor"></div>
-      </div>
-
-      <div class="key">
-        <div class="key-head">
-          <h3 data-i18n="key.title"></h3>
-          <p class="key-warn" data-i18n="key.warning"></p>
-        </div>
-        <div class="key-list" id="keyList">
-          <div class="key-empty" data-i18n="key.empty"></div>
-        </div>
-        <div class="key-foot">
-          <button id="btnSaveKey" disabled data-i18n="key.save"></button>
-        </div>
-      </div>
+      <div class="deep" id="deep"></div>
+      <div class="key" id="key"></div>
     </div>
   </div>
 </section>
 
 <div id="anonMenu" class="anon-menu" hidden></div>
 <div id="proofMenu" class="anon-menu" hidden></div>
-
-<dialog id="keyPassword" class="pass-dialog">
-  <form method="dialog">
-    <h3 data-i18n="key.password_title"></h3>
-    <p class="pass-note" data-i18n="key.password_note"></p>
-    <label><span data-i18n="key.password"></span> <input type="password" id="passFirst" autocomplete="new-password"></label>
-    <label><span data-i18n="key.password_again"></span> <input type="password" id="passAgain" autocomplete="new-password"></label>
-    <p class="pass-error" id="passError" hidden></p>
-    <p class="pass-note" data-i18n="key.plaintext_note"></p>
-    <div class="pass-buttons">
-      <button type="button" value="cancel" id="passCancel" data-i18n="common.cancel"></button>
-      <button value="ok" id="passOk" data-i18n="common.save"></button>
-    </div>
-  </form>
-</dialog>
 
 <dialog id="studyPassword" class="pass-dialog">
   <form method="dialog">

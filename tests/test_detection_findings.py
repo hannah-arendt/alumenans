@@ -7,7 +7,9 @@ from unittest.mock import patch
 from alumenans import languages
 from alumenans.detection.detectors import CONTACTS, Detector, Found
 from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
-from alumenans.detection.groups import groups, mark, masks, new_pseudonym
+from alumenans.detection import groups as key
+from alumenans.detection.groups import groups, mark, masks
+from alumenans.document.editing import EditError
 from alumenans.document.interview import (
     PERSONAL_DATA,
     PROOFREADING,
@@ -19,6 +21,7 @@ from alumenans.document.interview import (
     dismiss,
     move_out,
     name_speaker,
+    rename,
     retext,
     set_category,
     set_decision,
@@ -366,7 +369,6 @@ class GroupTests(unittest.TestCase):
         # A typed one is kept, and its number skipped.
         typed = set_decision(last, 1, Masked("Персона 1"))
         self.assertEqual(pseudonyms(typed), ["Персона 2", "Место 1", "Персона 3", "Персона 1", "Место 2"])
-        self.assertEqual(new_pseudonym(groups(typed, findings, RU), "person", RU), "Персона 4")
         # One left visible takes no number, and is told last what it would get.
         visible = add_entity(last, [(1, 1)], "person", Visible())
         self.assertEqual(pseudonyms(visible), ["Персона 3", "Место 1", "Персона 1", "Персона 2", "Место 2"])
@@ -405,6 +407,125 @@ class GroupTests(unittest.TestCase):
                 (["Казани."], ["Казань."], 2, "place", "Место 1"),
             ],
         )
+
+
+class CommandTests(unittest.TestCase):
+    """What a person does to a group of the key."""
+
+    def setUp(self):
+        transcript = transcript_of(
+            "Наталья Орлова и Вера пришли.", "Наталью я знаю, Веру тоже.", "Орлова из Твери, а надежда осталась."
+        )
+        self.findings = [
+            Evidence((1, 2), "person", "test"),
+            Evidence((4, 4), "person", "test"),
+            Evidence((6, 6), "person", "test"),
+            Evidence((9, 9), "person", "test"),
+            Evidence((11, 11), "person", "test"),
+            Evidence((13, 13), "place", "test"),
+        ]
+        self.start = name_speaker(Interview(transcript=transcript), 2, "Вера")
+
+    def shown(self, interview):
+        """Each group as (its key, its decision, the keys of its places with
+        a "?" after a free one)."""
+
+        return [
+            (
+                group.key,
+                group.entity and group.entity.decision,
+                [place.key + ("" if place.fixed else "?") for place in group.places],
+            )
+            for group in groups(interview, open_findings(interview, self.findings), RU)
+        ]
+
+    def test_a_group_is_called_by_its_entity_or_its_first_place(self):
+        self.assertEqual(
+            self.shown(self.start),
+            [
+                ("w1-2", None, ["w1-2?", "w6-6?", "w11-11?"]),
+                ("w4-4", None, ["w4-4?", "s2?", "w9-9?"]),
+                ("w13-13", None, ["w13-13?"]),
+            ],
+        )
+
+    def test_a_group_saved_for_the_first_time_is_masked_with_every_place_it_shows(self):
+        masked, entity = key.mask(self.start, self.findings, RU, "w4-4", None)
+        self.assertEqual(entity, 1)
+        self.assertEqual(self.shown(masked)[1], ("e1", Masked(), ["w4-4", "s2", "w9-9"]))
+        self.assertEqual(masked.speakers[2].entity, 1)
+        # Typing the pseudonym that is worked out is typing none.
+        same, _ = key.mask(self.start, self.findings, RU, "w4-4", " Персона  2 ")
+        self.assertEqual(same.entities[1].decision, Masked())
+        typed, _ = key.mask(self.start, self.findings, RU, "w4-4", "Соседка")
+        self.assertEqual(typed.entities[1].decision, Masked("Соседка"))
+        # Masked again with none, it keeps what was typed.
+        self.assertIs(key.mask(typed, self.findings, RU, "e1", None)[0], typed)
+        visible, _ = key.leave_visible(typed, self.findings, RU, "e1")
+        self.assertEqual(visible.entities[1].decision, Visible())
+        self.assertEqual(key.mask(visible, self.findings, RU, "e1", None)[0].entities[1].decision, Masked())
+        with self.assertRaises(EditError):
+            key.mask(self.start, self.findings, RU, "e7", None)
+
+    def test_a_new_place_waits_until_it_is_taken_in(self):
+        saved = add_entity(self.start, [(1, 2)], "person", Visible())
+        self.assertEqual(self.shown(saved)[0], ("e1", Visible(), ["w1-2", "w6-6?", "w11-11?"]))
+        # A change of category saves nothing but the category.
+        place, _ = key.set_category(saved, self.findings, RU, "e1", "org")
+        self.assertEqual(len(place.mentions), 1)
+        taken, _ = key.take_in(saved, self.findings, RU, "e1")
+        self.assertEqual(self.shown(taken)[0], ("e1", Visible(), ["w1-2", "w6-6", "w11-11"]))
+        # Deciding takes them in too.
+        masked, _ = key.mask(saved, self.findings, RU, "e1", None)
+        self.assertEqual(self.shown(masked)[0], ("e1", Masked(), ["w1-2", "w6-6", "w11-11"]))
+        # Of a group nobody saved, a change of category saves it, masked.
+        town, entity = key.set_category(self.start, self.findings, RU, "w13-13", "place:city")
+        self.assertEqual(town.entities[entity].category, "place:city")
+        self.assertEqual(town.entities[entity].decision, Masked())
+
+    def test_joined_groups_are_one_saved_group_with_the_decision_of_the_one_joined_into(self):
+        # Neither was saved: the one joined into is, masked.
+        both, entity = key.join(self.start, self.findings, RU, "w13-13", "w4-4")
+        self.assertEqual(
+            self.shown(both)[1], ("e1", Masked(), ["w4-4", "s2", "w9-9", "w13-13"])
+        )
+        self.assertEqual(both.entities[entity].category, "person")
+        # Both were: the one joined into keeps its decision, the other's name comes along.
+        saved = add_entity(self.start, [(1, 2)], "person", Visible())
+        saved = rename(add_entity(saved, [(4, 4)], "person", Masked("Соседка")), 2, "Vera next door")
+        joined, entity = key.join(saved, self.findings, RU, "e2", "e1")
+        self.assertEqual(entity, 1)
+        self.assertEqual(joined.entities, {1: saved.entities[1].__class__(1, "person", Visible(), "Vera next door")})
+        self.assertEqual(
+            self.shown(joined)[0][2], ["w1-2", "w4-4", "s2", "w6-6", "w9-9", "w11-11"]
+        )
+        with self.assertRaises(EditError):
+            key.join(saved, self.findings, RU, "e1", "e1")
+
+    def test_what_is_not_personal_data_is_answered_where_it_was_found_and_only_goes_where_it_was_not(self):
+        marked = mark(self.start, (15, 15), "other", RU)
+        saved = add_entity(marked, [(4, 4)], "person")
+        thrown = key.dismiss(saved, self.findings, [(4, 4), (9, 9), (15, 15)])
+        self.assertEqual(thrown.mentions, frozenset())
+        self.assertEqual({dismissal.span for dismissal in thrown.dismissals}, {(4, 4), (9, 9)})
+        self.assertEqual(self.shown(thrown)[1], ("s2", None, ["s2?"]))
+
+    def test_a_group_is_named_by_the_person_or_by_its_longest_wording_in_base_form(self):
+        [orlova, vera, _] = groups(self.start, self.findings, RU)
+        self.assertEqual(orlova.wordings, ["Наталья Орлова", "Наталью", "Орлова"])
+        self.assertEqual(key.name(orlova, RU), "Наталья Орлова")
+        self.assertEqual(key.name(vera, RU), "Вера")
+        # None of them in base form: the longest.
+        transcript = transcript_of("Про Наталью Орлову и про Орлову.")
+        [oblique] = groups(
+            Interview(transcript=transcript), [Evidence((2, 3), "person", "t"), Evidence((6, 6), "person", "t")], RU
+        )
+        self.assertEqual(key.name(oblique, RU), "Наталью Орлову")
+        named = rename(add_entity(self.start, [(1, 2)], "person"), 1, "The deputy")
+        self.assertEqual(key.name(groups(named, [], RU)[0], RU), "The deputy")
+        # Without a dictionary every wording may be a base form.
+        formless = languages.Language("xx", same_letters={}, default_pseudonyms=RU.default_pseudonyms)
+        self.assertEqual(key.name(groups(Interview(transcript=transcript), [Evidence((2, 3), "person", "t")], formless)[0], formless), "Наталью Орлову")
 
 
 if __name__ == "__main__":

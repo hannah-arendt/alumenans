@@ -66,7 +66,6 @@ body{
 }
 .workspace{flex:1; min-height:0}
 .anonymizer-view{display:flex; flex-direction:column}
-.context-bar{padding-block:9px}
 
 button{
   font-family:var(--sans); font-size:13.5px; color:var(--ink);
@@ -79,13 +78,6 @@ button:disabled{opacity:.38; cursor:default}
 button:focus-visible{outline:2px solid var(--org); outline-offset:2px}
 button.primary{background:var(--ink); color:var(--paper-raised); border-color:var(--ink)}
 button.primary:hover:not(:disabled){background:#000}
-
-.src{font-size:12.5px; color:var(--ink-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px}
-.counter{
-  font-family:var(--mono); font-size:12.5px; color:var(--ink-soft);
-  letter-spacing:0; white-space:nowrap;
-}
-.counter b{color:var(--ink); font-weight:600}
 
 /* ---------- transcription ---------- */
 .transcriber-workspace{overflow-y:auto; background:var(--paper)}
@@ -426,67 +418,52 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 .scan-note{color:var(--ink-soft); font-size:12.5px}
 
 
-/* ---------- entity marks ---------- */
-.ent{
-  cursor:pointer; border-radius:1px; padding:1px 0;
-  border-bottom:2px solid transparent;
-  transition:background .1s;
-}
-.ent:focus-visible{outline:2px solid var(--ink); outline-offset:1px}
-.ent[data-cat=person]{background:var(--person-fill); border-bottom-color:var(--person-line)}
-.ent[data-cat=org]{background:var(--org-fill); border-bottom-color:var(--org-line)}
-.ent[data-cat=place]{background:var(--place-fill); border-bottom-color:var(--place-line)}
-.ent[data-cat=contact]{background:var(--contact-fill); border-bottom-color:var(--contact-line)}
-.ent[data-cat=birth]{background:var(--date-fill); border-bottom-color:var(--date-line)}
-.ent[data-cat=age]{background:var(--age-fill); border-bottom-color:var(--age-line)}
-.ent[data-cat=money]{background:var(--money-fill); border-bottom-color:var(--money-line)}
-.ent[data-cat=sensitive]{background:var(--sens-fill); border-bottom-color:var(--sens-line)}
-.ent[data-cat=other]{background:var(--other-fill); border-bottom-color:var(--other-line)}
+/* ---------- the chips: one place each ---------- */
+[data-cat=person]{--c:var(--person)} [data-cat=org]{--c:var(--org)} [data-cat=place]{--c:var(--place)}
+[data-cat=contact]{--c:var(--contact)} [data-cat=age]{--c:var(--age)} [data-cat=birth]{--c:var(--date)}
+[data-cat=other]{--c:var(--other)}
 
-.ent.done{
-  border-bottom:none; padding:1px 5px; border-radius:2px;
-  font-family:var(--sans); font-size:.86em; letter-spacing:0;
-  color:#fff;
+/* The lines stand wide enough apart for the label above a chip. */
+.anonymizer-view .proof-turn-text{line-height:2.3}
+/* One look for a place, wherever it is shown. Dashed: free, nobody
+   decided. Filled: fixed and masked. A solid outline: fixed and left
+   visible. */
+.chip{
+  position:relative; border-radius:4px; padding:1px 4px; cursor:pointer;
+  border:1.5px solid var(--c); color:var(--c);
+  -webkit-box-decoration-break:clone; box-decoration-break:clone;
+  transition:background .12s, color .12s, border-color .12s;
 }
-.ent.done[data-cat=person]{background:var(--person)}
-.ent.done[data-cat=org]{background:var(--org)}
-.ent.done[data-cat=place]{background:var(--place)}
-.ent.done[data-cat=contact]{background:var(--contact)}
-.ent.done[data-cat=birth]{background:var(--date)}
-.ent.done[data-cat=age]{background:var(--age)}
-.ent.done[data-cat=money]{background:var(--money)}
-.ent.done[data-cat=sensitive]{background:var(--sens)}
-.ent.done[data-cat=other]{background:var(--other)}
-
-.ent.kept{background:transparent !important; border-bottom:1px dotted var(--ink-faint)}
-.ent.active{box-shadow:0 0 0 2px var(--ink)}
+.chip.free{border-style:dashed}
+.chip.masked{background:var(--c); color:#fff; font-family:var(--sans); font-size:.86em; font-weight:600}
+.chip.sel{box-shadow:0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent)}
+.chip.sel.free, .chip.sel.visible{background:color-mix(in srgb, var(--c) 14%, #fff)}
+/* The chips of the selected group show the words that were masked. */
+.chip.reveal{
+  background:color-mix(in srgb, var(--c) 14%, #fff); color:var(--c);
+  font-family:inherit; font-size:inherit; font-weight:400;
+}
+.chip .ps{
+  position:absolute; left:0; top:-14px; font:700 10px/1.2 var(--sans); cursor:text;
+  background:var(--c); color:#fff; border-radius:3px; padding:0 4px; white-space:nowrap;
+}
+.chip.dim{border-color:#cfd2c8; color:var(--ink-faint); background:transparent}
+.chip.dim.masked{background:#dfe1d9; color:var(--ink-soft)}
+.chip.flash{animation:chip-flash .9s}
+@keyframes chip-flash{
+  0%,60%{box-shadow:0 0 0 6px color-mix(in srgb, var(--c) 45%, transparent)}
+  100%{box-shadow:none}
+}
+.proof-speaker .chip{font:inherit; padding:1px 3px}
 
 /* ---------- right rail ---------- */
 .rail{
   width:440px; flex:none; border-left:1px solid var(--rule);
   display:flex; flex-direction:column; background:var(--paper-raised);
 }
-.rail-scroll{overflow-y:auto; flex:1}
-
 .rail-note{margin:0 0 9px; font-size:11.5px; color:var(--ink-soft)}
-
-.block{padding:20px 22px; border-bottom:1px solid var(--rule-soft)}
-.block h3{
-  margin:0 0 14px; font-size:10.5px; font-weight:700;
-  letter-spacing:0; text-transform:uppercase; color:var(--ink-faint);
-}
-
-.cat-row{
-  display:flex; align-items:center; gap:10px; width:100%;
-  padding:6px 8px; margin:0 -8px; border:none; background:none;
-  text-align:left; border-radius:2px;
-}
-.swatch{width:11px; height:11px; border-radius:2px; flex:none}
-.cat-name{flex:1; font-size:13.5px}
-.cat-num{font-family:var(--mono); font-size:12px; color:var(--ink-soft)}
-.cat-num .dim{color:var(--ink-faint)}
-.cat-sep{height:1px; background:var(--rule-soft); margin:12px -8px 10px}
 .deep{padding:16px 22px; border-bottom:1px solid var(--rule-soft)}
+.deep:empty{display:none}
 .setup-row{display:flex; align-items:center; gap:9px; font-size:13.5px}
 .spin{
   width:11px; height:11px; flex:none; border-radius:50%;
@@ -495,14 +472,6 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 .spin.bad{border-color:var(--contact); animation:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
-.deep-box{
-  width:16px; height:16px; flex:none; border:1px solid #9ea395; border-radius:2px;
-  background:#fff; display:flex; align-items:center; justify-content:center;
-  font-size:11px; color:#fff; line-height:1;
-}
-.deep-box.on{background:var(--ink); border-color:var(--ink)}
-.deep-row .lbl{font-size:13.5px; flex:1}
-.deep-state{font-family:var(--mono); font-size:11px; color:var(--ink-faint)}
 .deep p{margin:8px 0 0; font-size:11.5px; color:var(--ink-faint); line-height:1.5}
 .deep .err{color:var(--contact); word-break:break-word}
 .speaker-row{display:grid; grid-template-columns:1fr; gap:5px; margin-top:10px}
@@ -513,29 +482,6 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 }
 .speaker-row input:focus{outline:none; border-color:var(--ink)}
 
-/* ---------- editor card ---------- */
-.card{padding:20px 22px; border-bottom:1px solid var(--rule-soft); background:#fff}
-.card .orig{
-  font-family:var(--serif); font-size:19px; line-height:1.35;
-  margin:0 0 4px; word-break:break-word;
-}
-.card .meta{font-size:12px; color:var(--ink-soft); margin:0 0 14px}
-.forms{
-  font-family:var(--mono); font-size:11.5px; color:var(--ink-soft);
-  line-height:1.65; margin:0 0 14px; max-height:80px; overflow-y:auto;
-}
-.card input[type=text]{
-  width:100%; font-family:var(--sans); font-size:14.5px; color:var(--ink);
-  padding:9px 11px; border:1px solid #b9bdb2; border-radius:2px;
-  background:var(--paper-raised); margin-bottom:10px;
-}
-.card input:focus{outline:none; border-color:var(--ink); background:#fff}
-.recat{display:flex; gap:5px; flex-wrap:wrap; margin:0 0 12px}
-.recat button{padding:4px 9px; font-size:11.5px; border-radius:2px; flex:none; min-width:0}
-.recat button.on{background:var(--ink); color:var(--paper-raised); border-color:var(--ink)}
-.card-actions{display:flex; gap:8px; flex-wrap:wrap}
-.card-actions button{flex:1; min-width:96px; padding:8px 6px; font-size:12.5px}
-.hint{font-size:11.5px; color:var(--ink-faint); margin:12px 0 0; line-height:1.55}
 kbd{
   font-family:var(--mono); font-size:10.5px; background:#e3e5dd;
   border:1px solid var(--rule); border-radius:2px; padding:1px 4px;
@@ -543,14 +489,88 @@ kbd{
 
 .empty{padding:24px 22px; font-size:13.5px; color:var(--ink-soft); line-height:1.6}
 
-/* ---------- the key (signature block) ---------- */
-.key{background:var(--key-bg); color:var(--key-ink); flex:none; max-height:44%; display:flex; flex-direction:column}
-.key-head{padding:16px 22px 12px; border-bottom:1px solid #3a3e33; flex:none}
-.key-head h3{
-  margin:0 0 8px; font-size:10.5px; font-weight:700;
-  letter-spacing:0; text-transform:uppercase; color:var(--key-faint);
+/* ---------- the key ---------- */
+.key{flex:1; min-height:0; overflow-y:auto; padding-bottom:60px; font-size:13.5px}
+.key-head{
+  position:sticky; top:0; z-index:2; background:var(--paper-raised);
+  border-bottom:1px solid var(--rule); padding:10px 14px;
+  display:flex; align-items:center; gap:10px;
 }
-.key-warn{font-size:11.5px; line-height:1.55; color:#C9A227; margin:0}
+.key-head h3{margin:0; font-size:14px}
+.key-progress{color:var(--ink-soft); font-size:12.5px; flex:1}
+.key button{padding:3px 9px; font-size:12.5px}
+
+.key-category{
+  display:flex; align-items:center; gap:7px; padding:7px 14px 4px;
+  font-size:11.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase;
+  color:var(--c); cursor:pointer; user-select:none;
+  border-top:1px solid var(--rule-soft); margin-top:4px;
+}
+.key-category.kind{
+  padding-left:30px; border-top:0; margin-top:0;
+  font-weight:600; text-transform:none; letter-spacing:0; font-size:12.5px;
+}
+.key-category .swatch{width:9px; height:9px; border-radius:2px; background:var(--c)}
+.key-category .n{color:var(--ink-soft); font-weight:400}
+
+.key-row{
+  position:relative; display:flex; align-items:center; gap:6px;
+  padding:3px 10px 3px 14px; cursor:pointer; border-left:3px solid transparent;
+}
+.key-row.in-kind{padding-left:30px}
+.key-row:hover{background:var(--paper)}
+.key-row.sel{background:color-mix(in srgb, var(--c) 8%, #fff); border-left-color:var(--c)}
+/* The same three looks as the chips, small. */
+.key-mark{width:11px; height:11px; border-radius:3px; border:1.5px solid var(--c); flex:none}
+.key-mark.free{border-style:dashed}
+.key-mark.masked{background:var(--c)}
+.key-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.key-row.free .key-name{font-weight:600}
+.key-badge{
+  font-size:10.5px; color:var(--ink-soft); border:1px solid var(--rule);
+  border-radius:8px; padding:0 5px; white-space:nowrap;
+}
+.key-new{
+  font-size:10.5px; font-weight:600; color:var(--c); border:1.5px dashed var(--c);
+  border-radius:8px; padding:0 5px; white-space:nowrap;
+}
+.key-count{color:var(--ink-soft); font-size:12px; white-space:nowrap}
+.key-arrow{color:var(--ink-soft)}
+.key-pseudonym{
+  width:118px; flex:none; font:inherit; color:var(--ink);
+  border:1px solid transparent; border-radius:4px; padding:2px 5px; background:transparent;
+}
+.key-pseudonym:hover{border-color:var(--rule)}
+.key-pseudonym:focus{border-color:var(--c); outline:none; background:#fff}
+.key-pseudonym::placeholder{color:var(--ink-faint); font-style:italic}
+/* On the selected row the field is white with a border: it is what a
+   person edits most. */
+.key-row.sel .key-pseudonym{background:#fff; border-color:color-mix(in srgb, var(--c) 45%, #fff)}
+.key-row.sel .key-pseudonym::placeholder{color:var(--ink-soft)}
+
+.key-detail{
+  padding:4px 12px 10px 30px; border-left:3px solid var(--c);
+  background:color-mix(in srgb, var(--c) 5%, #fff);
+}
+.key-wordings{font-size:12.5px; color:var(--ink-soft); margin-bottom:4px}
+.key-places{max-height:250px; overflow-y:auto}
+.key-place{
+  display:flex; gap:6px; align-items:baseline; font-size:12.5px;
+  padding:2px 0; color:var(--ink-soft); cursor:pointer;
+}
+.key-place > span:first-child{flex:1}
+.key-place:hover{color:var(--ink)}
+.key-place b{color:var(--c)}
+.key-place.free b{border-bottom:1.5px dashed var(--c)}
+.key-actions{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap}
+.key-actions button{white-space:nowrap}
+.key-actions small{opacity:.7}
+
+.key-dismissed{--c:var(--ink-soft)}
+.key-dismissed .key-row{cursor:default}
+.key-dismissed .key-name{color:var(--ink-soft); text-decoration:line-through}
+.key-dismissed-empty{padding:2px 14px 6px 30px; color:var(--ink-soft); font-size:12.5px}
+
 .pass-dialog{
   border:1px solid var(--rule); border-radius:6px; padding:0;
   background:var(--paper-raised); color:var(--ink); max-width:380px;
@@ -565,29 +585,6 @@ kbd{
   flex:1; font-family:var(--mono); font-size:12px; padding:5px 8px;
   background:var(--paper); color:var(--ink); border:1px solid var(--rule); border-radius:4px;
 }
-/* List of occurrences in a finding's card: where exactly to replace. */
-.occurrences{
-  margin:10px 0 2px; border-top:1px solid var(--rule-soft); padding-top:8px;
-  max-height:210px; overflow-y:auto;
-}
-.occurrences-head{
-  font-size:11px; letter-spacing:.03em; text-transform:uppercase;
-  color:var(--ink-faint); margin-bottom:6px;
-}
-.occurrence{
-  display:flex; gap:8px; align-items:flex-start;
-  padding:4px 0; cursor:pointer; font-size:12px; line-height:1.5;
-}
-.occurrence input{margin-top:3px; flex:none}
-.occurrence-text{color:var(--ink-soft)}
-.occurrence-text b{color:var(--ink); font-weight:600}
-.occurrence.off .occurrence-text{opacity:.45; text-decoration:line-through}
-div.occurrence{cursor:default}
-.occurrence-remove{flex:none; padding:0 6px; font-size:13px; line-height:1.4}
-.same-as{font-size:12.5px; color:var(--ink-soft); margin:10px 0 12px; line-height:1.5}
-.same-as button{margin-left:6px; padding:2px 8px; font-size:11.5px}
-.card select{width:100%; margin:2px 0 4px; padding:6px 8px; font-size:12.5px}
-
 .pass-buttons{display:flex; justify-content:flex-end; gap:8px; margin-top:4px}
 /* The window's main action is visible at once: the other buttons in the program
    look the same, and without highlighting a person hunts for the right one. */
@@ -620,7 +617,9 @@ div.occurrence{cursor:default}
 .anon-menu button{
   background:none; border:none; color:inherit; text-align:left; cursor:pointer;
   font:inherit; font-size:12.5px; padding:5px 12px;
+  display:flex; gap:14px; justify-content:space-between;
 }
+.anon-menu button small{color:var(--ink-soft)}
 .anon-menu button:hover{background:var(--paper)}
 .study-version{font-size:11px; opacity:.6; font-family:var(--mono); margin-right:8px}
 .study-words-list{display:flex; flex-wrap:wrap; gap:6px}
@@ -634,24 +633,6 @@ div.occurrence{cursor:default}
 }
 .study-word button:hover{opacity:1}
 
-.key-list{overflow-y:auto; padding:4px 0; flex:1}
-.key-item{
-  display:flex; gap:12px; padding:8px 22px; font-family:var(--mono); font-size:11.5px;
-  border-bottom:1px solid var(--rule); line-height:1.4;
-}
-button.key-item{
-  width:100%; background:none; border:none; border-bottom:1px solid var(--rule);
-  border-radius:0; color:inherit; text-align:left; cursor:pointer;
-}
-button.key-item:hover, .key-item.active{background:#31352a}
-.key-item .n{color:var(--key-faint); flex:none}
-.key-item .from{flex:1; color:#fff; word-break:break-word}
-.key-item .to{color:var(--key-faint); word-break:break-word}
-.key-foot{padding:12px 22px; border-top:1px solid #3a3e33; flex:none; display:flex; gap:8px}
-.key-foot button{border-color:#454a3c; color:var(--key-ink); flex:1; font-size:12px}
-.key-foot button:hover:not(:disabled){background:#31352a; border-color:#5c6250}
-.key-empty{padding:16px 22px; font-size:12px; color:var(--key-faint); line-height:1.6}
-
 @media (max-width:1000px){
   .transcriber-main{padding:36px 28px 70px}
   .proof-layout{grid-template-columns:minmax(0,1fr) 220px}
@@ -661,7 +642,6 @@ button.key-item:hover, .key-item.active{background:#31352a}
   .stage{flex-direction:column}
   .rail{width:auto; border-left:none; border-top:1px solid var(--rule)}
   .sheet{padding:28px 22px 60px}
-  .key{max-height:none}
 }
 @media (max-width:700px){
   .appbar{align-items:flex-start; flex-wrap:wrap}

@@ -300,14 +300,15 @@ class OpenInterviewTests(unittest.TestCase):
     def test_the_text_is_searched_when_the_tab_asks_and_not_again_for_a_decision(self):
         interview = self.anonymizing()
         self.assertIsNone(interview.view()["anonymization"])
+        with self.assertRaises(EditError):
+            interview.mask(0, "w3-3", None)  # nothing was searched
         with patch("alumenans.open_interview.detect", wraps=detect) as search:
             view = interview.anonymization()["anonymization"]
-            self.assertEqual([found["span"] for found in view["open"]], [(3, 3), (5, 5), (6, 6)])
             self.assertEqual(
-                [(s["spans"], s["entity"], s["category"], s["pseudonym"]) for s in view["suggestions"]],
-                [(((3, 3), (6, 6)), None, "person", "Персона 1"), (((5, 5),), None, "place", "Место 1")],
+                [(group["key"], group["category"], group["pseudonym"], group["decision"]) for group in view["groups"]],
+                [("w3-3", "person", "Персона 1", None), ("w5-5", "place", "Место 1", None)],
             )
-            accepted = interview.accept(0, [(3, 3)], None, "person", "Персона 1")
+            masked = interview.mask(0, "w3-3", None)
             interview.anonymization()
             self.assertEqual(search.call_count, 1)
             # The text changed: the findings are those of another text.
@@ -318,63 +319,107 @@ class OpenInterviewTests(unittest.TestCase):
             interview.anonymization(fresh=True)
             self.assertEqual(search.call_count, 3)
 
-        view = accepted["anonymization"]
-        self.assertEqual(accepted["changed"], [])
-        self.assertEqual(view["mentions"], [{"span": (3, 3), "entity": 1, "shown": "Персона 1"}])
+        self.assertEqual((masked["changed"], masked["about"], masked["revision"]), ([], "e1", 1))
         self.assertEqual(
-            view["entities"],
-            [{"id": 1, "category": "person", "pseudonym": "Персона 1", "wordings": ["Зарема"], "mentions": 1}],
+            masked["anonymization"]["groups"][0],
+            {
+                "key": "e1",
+                "at": (0, 2),
+                "category": "person",
+                "name": "Зарема",
+                "named": False,
+                "decision": "masked",
+                "pseudonym": "Персона 1",
+                "typed": False,
+                "wordings": ["Зарема"],
+                "places": [
+                    {"key": "w3-3", "span": (3, 3), "speaker": None, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
+                    {"key": "w6-6", "span": (6, 6), "speaker": None, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
+                ],
+            },
         )
-        # What is left of the group is now suggested for the entity.
-        self.assertEqual(view["suggestions"][0]["spans"], ((6, 6),))
-        self.assertEqual(view["suggestions"][0]["entity"], 1)
         self.assert_saved()
 
-    def test_decisions_about_names_are_steps_that_are_saved(self):
+    def decisions(self, reply):
+        """Each group of the key as (key, decision, pseudonym, the keys of
+        its free places)."""
+
+        return [
+            (group["key"], group["decision"], group["pseudonym"],
+             [place["key"] for place in group["places"] if not place["fixed"]])
+            for group in reply["anonymization"]["groups"]
+        ]
+
+    def test_decisions_about_groups_are_steps_that_are_saved(self):
         interview = self.anonymizing()
         interview.anonymization()
-        interview.accept(0, [(3, 3), (6, 6)], None, "person", "Персона 1")
-        view = interview.accept(1, [(5, 5)], None, "place:city", None)["anonymization"]
-        self.assertEqual(view["open"], [])
-        self.assertEqual([mention["shown"] for mention in view["mentions"]], ["Персона 1", None, "Персона 1"])
+        interview.mask(0, "w3-3", "Соседка")
+        reply = interview.leave_visible(1, "w5-5")
+        self.assertEqual(
+            self.decisions(reply), [("e1", "masked", "Соседка", []), ("e2", "visible", "Место 1", [])]
+        )
+        self.assertEqual(reply["anonymization"]["groups"][0]["typed"], True)
+        self.assertEqual(reply["anonymization"]["groups"][1]["places"][0]["shown"], None)
 
-        view = interview.set_pseudonym(2, 2, "Город 1")["anonymization"]
-        self.assertEqual(view["mentions"][1]["shown"], "Города 1.")
-        view = interview.set_category(3, 2, "place:region")["anonymization"]
-        self.assertEqual(view["entities"][1]["category"], "place:region")
-        view = interview.remove_mention(4, (6, 6))["anonymization"]
-        self.assertEqual([found["span"] for found in view["open"]], [(6, 6)])
-        view = interview.dismiss(5, [(6, 6)], "personal_data")["anonymization"]
-        self.assertEqual(view["open"], [])
-        view = interview.mark(6, (2, 2), "other")["anonymization"]
-        self.assertEqual(view["mentions"][0], {"span": (2, 2), "entity": 3, "shown": "[скрыто]"})
-        view = interview.join_entities(7, 3, 1)["anonymization"]
-        self.assertEqual([entity["id"] for entity in view["entities"]], [1, 2])
+        reply = interview.mask(2, "e2", None)
+        self.assertEqual(reply["anonymization"]["groups"][1]["places"][0]["shown"], "Места 1.")
+        reply = interview.set_category(3, "e2", "place:city")
+        self.assertEqual(self.decisions(reply)[1], ("e2", "masked", "Город 1", []))
+        # Not personal data: the mentions go, and the wording is listed.
+        reply = interview.dismiss(4, [(3, 3), (6, 6)], "personal_data")
+        self.assertEqual([group["key"] for group in reply["anonymization"]["groups"]], ["e2"])
+        self.assertEqual(reply["anonymization"]["dismissed"], [{"text": "Зарема", "spans": [(3, 3), (6, 6)]}])
+        # Put back, the places are free again.
+        reply = interview.restore(5, [(3, 3)])
+        self.assertEqual(self.decisions(reply)[0], ("w3-3", None, "Персона 1", ["w3-3"]))
+        self.assertEqual(reply["anonymization"]["dismissed"], [{"text": "Зарема", "spans": [(6, 6)]}])
+        # Marked by hand: masked at once, in a group of its own.
+        reply = interview.mark(6, (2, 2), "other")
+        self.assertEqual((reply["about"], self.decisions(reply)[0]), ("e3", ("e3", "masked", "[скрыто]", [])))
+        reply = interview.join(7, "w3-3", "e3")
+        self.assertEqual(
+            (reply["about"], self.decisions(reply)), ("e3", [("e3", "masked", "[скрыто]", []), ("e2", "masked", "Город 1", [])])
+        )
         self.assert_saved()
-        self.assertEqual(interview.undo()["anonymization"]["mentions"][0]["entity"], 3)
+        self.assertEqual(len(interview.undo()["anonymization"]["groups"]), 3)
         self.assert_saved()
 
-    def test_a_named_speaker_stands_under_the_pseudonym(self):
+    def test_a_new_place_of_a_saved_group_is_taken_in(self):
+        interview = self.anonymizing()
+        interview.anonymization()
+        interview.mask(0, "w3-3", None)
+        interview.retext(1, 2, "Зарема приедет завтра. Зарема рада.")
+        reply = interview.anonymization()
+        new = reply["anonymization"]["groups"][0]["places"][-1]["key"]
+        self.assertEqual(self.decisions(reply)[0], ("e1", "masked", "Персона 1", [new]))
+        reply = interview.take_in(reply["revision"], "e1")
+        self.assertEqual(self.decisions(reply)[0], ("e1", "masked", "Персона 1", []))
+        self.assert_saved()
+
+    def test_a_speakers_name_is_a_place_of_the_key(self):
         interview = self.anonymizing()
         self.assertEqual(interview.view()["labels"], [(1, "Спикер 1"), (2, "Спикер 2")])
         interview.anonymization()
         named = interview.name_speaker(0, 1, "Зарема")
-        self.assertEqual(named["labels"], [(1, "Персона 1"), (2, "Спикер 2")])
-        # Proofreading shows the name itself.
+        # Nothing is decided by the naming: the turns show the name.
+        self.assertEqual(named["labels"], [(1, "Зарема"), (2, "Спикер 2")])
         self.assertEqual(named["names"], [(1, "Зарема")])
-        view = named["anonymization"]
-        self.assertEqual(view["speakers"], [{"speaker": 1, "name": "Зарема", "entity": 1}])
-        # The same name in the text is suggested for the speaker's entity.
-        self.assertEqual((view["suggestions"][0]["spans"], view["suggestions"][0]["entity"]), (((3, 3), (6, 6)), 1))
-        self.assertEqual(interview.set_pseudonym(1, 1, "")["labels"][0], (1, "Зарема"))
-        self.assertEqual(interview.name_speaker(2, 1, "")["labels"][0], (1, "Спикер 1"))
+        self.assertEqual(self.decisions(named)[0], ("s1", None, "Персона 1", ["s1", "w3-3", "w6-6"]))
+        masked = interview.mask(1, "s1", None)
+        self.assertEqual(masked["labels"][0], (1, "Персона 1"))
+        self.assertEqual(
+            masked["anonymization"]["groups"][0]["places"][0],
+            {"key": "s1", "span": None, "speaker": 1, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
+        )
+        self.assertEqual(interview.leave_visible(2, "e1")["labels"][0], (1, "Зарема"))
+        self.assertEqual(interview.name_speaker(3, 1, "")["labels"][0], (1, "Спикер 1"))
         self.assert_saved()
 
     def test_undo_first_shows_the_tab_where_the_step_was_made(self):
         interview = self.anonymizing()
         interview.anonymization()
         interview.set_topic(0, 2, "")
-        interview.accept(1, [(5, 5)], None, "place:city", "Город 1")
+        interview.mask(1, "w5-5", None)
         # Asked from proofreading: nothing changes, the reply says where to look.
         shown = interview.undo("proofreading")
         self.assertEqual((shown["switch"], shown["revision"]), ("anonymization", 2))
@@ -387,13 +432,15 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertNotIn("switch", interview.undo("anonymization"))
         self.assert_saved()
 
-    def test_the_anonymized_interview_is_had_only_when_nothing_is_open(self):
+    def test_the_anonymized_interview_is_had_only_when_no_place_is_free(self):
         interview = self.anonymizing()
+        interview.name_speaker(0, 2, "Анна")
         with self.assertRaises(OpenFindings) as refused:
             interview.anonymized()
-        self.assertEqual(refused.exception.count, 3)
-        interview.accept(0, [(3, 3), (6, 6)], None, "person", "Персона 1")
-        interview.dismiss(1, [(5, 5)], "personal_data")
+        self.assertEqual(refused.exception.count, 4)
+        interview.mask(1, "w3-3", None)
+        interview.dismiss(2, [(5, 5)], "personal_data")
+        interview.leave_visible(3, "s2")
         self.assertIs(interview.anonymized(), interview.value)
 
     # -- everything together -------------------------------------------------------

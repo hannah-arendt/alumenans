@@ -9,7 +9,9 @@ Undo and redo last as long as the interview is open.
 
 Personal data is searched for only when the anonymization tab asks, and the
 findings are kept for as long as the text stays the same: what the person
-does in that tab changes decisions, not the text.
+does in that tab changes decisions, not the text. What the person does
+there is said of a group of the key (`alumenans.detection.groups`), named
+by the key the page was given for it.
 """
 
 from __future__ import annotations
@@ -31,24 +33,18 @@ from alumenans import rendering
 from alumenans.detection import groups
 from alumenans.detection.findings import Evidence, detect, open_findings
 from alumenans.detection.groups import Group
-from alumenans.document.interview import (
-    PERSON,
-    PERSONAL_DATA,
-    EntityId,
-    Interview,
-    Masked,
-    Visible,
-)
+from alumenans.document.interview import PERSONAL_DATA, EntityId, Interview
 from alumenans.document.transcript import (
     Span,
     Transcript,
     Turn,
     TurnId,
     changed_turns,
+    span_words,
 )
-from alumenans.languages import PSEUDONYM_KEYS, Language
+from alumenans.languages import Language
 from alumenans.storage.interview_store import Details, InterviewStore
-from alumenans.text import letters
+from alumenans.text import bare, letters
 
 
 class StaleRevision(Exception):
@@ -57,7 +53,7 @@ class StaleRevision(Exception):
 
 
 class OpenFindings(Exception):
-    """The anonymized text was asked for while findings are undecided: it
+    """The anonymized text was asked for while places are undecided: it
     would carry real names. `count` says how many."""
 
     def __init__(self, count: int) -> None:
@@ -111,10 +107,6 @@ class OpenInterview:
 
         with self._lock:
             self._store.save_context(guide, notes)
-
-    def keep_key_archive(self, archive: bytes, entries: int) -> None:
-        with self._lock:
-            self._store.save_key_archive(archive, entries)
 
     def close(self) -> None:
         with self._lock:
@@ -240,115 +232,119 @@ class OpenInterview:
         with self._lock:
             return self._report(self._value)
 
-    def accept(
-        self,
-        revision: int,
-        spans: Sequence[Span],
-        entity: EntityId | None,
-        category: str = "",
-        pseudonym: str | None = None,
-    ) -> dict:
-        """These words name `entity`; or, without one, a new entity of this
-        category, masked under this pseudonym, or with none left visible."""
+    def mask(self, revision: int, group: str, pseudonym: str | None) -> dict:
+        """Masks a group: under this pseudonym, or with none under the one
+        it had or the one worked out for it."""
 
-        def change(interview: Interview) -> Interview:
-            if entity is None:
-                return actions.add_entity(interview, spans, category, _decision(pseudonym))
-            return actions.add_mentions(interview, spans, entity)
+        return self._decide(revision, groups.mask, group, pseudonym)
 
-        return self._act(revision, change, tab=ANONYMIZATION)
+    def leave_visible(self, revision: int, group: str) -> dict:
+        return self._decide(revision, groups.leave_visible, group)
+
+    def take_in(self, revision: int, group: str) -> dict:
+        """Fixes the new places a saved group shows in it."""
+
+        return self._decide(revision, groups.take_in, group)
+
+    def set_category(self, revision: int, group: str, category: str) -> dict:
+        return self._decide(revision, groups.set_category, group, category)
+
+    def join(self, revision: int, group: str, into: str) -> dict:
+        """Two groups are one; `into` keeps its category and decision."""
+
+        return self._decide(revision, groups.join, group, into)
 
     def mark(self, revision: int, span: Span, category: str) -> dict:
         """The person marks words the program did not find, here and
         wherever else they stand: they name an entity that reads alike, or
         a new one, which is masked."""
 
-        return self._act(
-            revision,
-            lambda interview: groups.mark(interview, span, category, self._language),
-            tab=ANONYMIZATION,
-        )
+        def change(interview: Interview) -> tuple[Interview, EntityId]:
+            marked = groups.mark(interview, span, category, self._language)
+            [entity] = [mention.entity for mention in marked.mentions if mention.span == span]
+            return marked, entity
+
+        return self._act(revision, change, tab=ANONYMIZATION)
 
     def dismiss(self, revision: int, spans: Sequence[Span], of: str) -> dict:
         """The person's "no" to what the program said about each span: a
         kind of proofreading flag, or personal data."""
 
+        if of == PERSONAL_DATA:
+            return self._act(
+                revision,
+                lambda interview: groups.dismiss(interview, self._findings(interview), spans),
+                tab=ANONYMIZATION,
+            )
         return self._act(
-            revision,
-            lambda interview: actions.dismiss(interview, spans, of),
-            tab=ANONYMIZATION if of == PERSONAL_DATA else PROOFREADING,
+            revision, lambda interview: actions.dismiss(interview, spans, of), tab=PROOFREADING
         )
 
-    def remove_mention(self, revision: int, span: Span) -> dict:
-        return self._act(
-            revision, lambda interview: actions.remove_mention(interview, span), tab=ANONYMIZATION
-        )
-
-    def set_category(self, revision: int, entity: EntityId, category: str) -> dict:
-        return self._act(
-            revision,
-            lambda interview: actions.set_category(interview, entity, category),
-            tab=ANONYMIZATION,
-        )
-
-    def set_pseudonym(self, revision: int, entity: EntityId, pseudonym: str | None) -> dict:
-        """None or blank leaves the entity visible."""
+    def restore(self, revision: int, spans: Sequence[Span]) -> dict:
+        """Takes back the "not personal data" said about each span."""
 
         return self._act(
-            revision,
-            lambda interview: actions.set_decision(interview, entity, _decision(pseudonym)),
-            tab=ANONYMIZATION,
-        )
-
-    def join_entities(self, revision: int, entity: EntityId, into: EntityId) -> dict:
-        return self._act(
-            revision,
-            lambda interview: actions.join_entities(interview, entity, into),
-            tab=ANONYMIZATION,
+            revision, lambda interview: actions.restore(interview, spans), tab=ANONYMIZATION
         )
 
     def name_speaker(self, revision: int, speaker: int, name: str) -> dict:
-        """The speaker's real name; blank takes it back. A name given for
-        the first time is a new entity, which is masked."""
+        """The speaker's real name; blank takes it back."""
 
-        def change(interview: Interview) -> Interview:
-            interview = actions.name_speaker(interview, speaker, name)
-            named = interview.speakers.get(speaker)
-            if named is None or named.entity is not None:
-                return interview
-            return actions.add_entity(interview, [], PERSON, speakers=[speaker])
-
-        return self._act(revision, change, tab=PROOFREADING)
+        return self._act(
+            revision,
+            lambda interview: actions.name_speaker(interview, speaker, name),
+            tab=PROOFREADING,
+        )
 
     def anonymized(self) -> Interview:
-        """The interview, once nothing the search found is left undecided:
-        what the anonymized text, the key and the export are made from.
-        Raises OpenFindings otherwise."""
+        """The interview, once no place the search found is left undecided:
+        what the anonymized text is made from. Raises OpenFindings
+        otherwise."""
 
         self.anonymization()
         with self._lock:
-            transcript, findings = self._found
             interview = self._value
-            if transcript is not interview.transcript:
+            if self._found[0] is not interview.transcript:
                 raise StaleRevision()
-            left = len(open_findings(interview, findings))
+            left = sum(len(group.free) for group in self._groups())
             if left:
                 raise OpenFindings(left)
             return interview
 
     # -- how ------------------------------------------------------------------
 
+    def _decide(self, revision: int, command: Callable, group: str, *more) -> dict:
+        """One of the commands on a group of the key."""
+
+        return self._act(
+            revision,
+            lambda interview: command(interview, self._findings(interview), self._language, group, *more),
+            tab=ANONYMIZATION,
+        )
+
+    def _findings(self, interview: Interview) -> list[Evidence]:
+        """What the search found in the text of the interview."""
+
+        if self._found is None or self._found[0] is not interview.transcript:
+            raise EditError("the text has not been searched as it stands")
+        return self._found[1]
+
     def _act(
         self,
         revision: int,
-        edit: Callable[[Interview], Interview],
+        edit: Callable[[Interview], Interview | tuple[Interview, EntityId]],
         tab: str | None = None,
     ) -> dict:
+        """One step. `edit` gives the interview after it, and may name the
+        entity the step was about: the reply names its group as `about`."""
+
         with self._lock:
             before = self._value
             if revision != before.revision:
                 raise StaleRevision()
-            after = edit(before)
+            after, about = edit(before), None
+            if isinstance(after, tuple):
+                after, about = after
             if after is not before:
                 # One step, of however many changes it was made.
                 after = replace(after, revision=before.revision + 1)
@@ -356,7 +352,7 @@ class OpenInterview:
                 self._undo.append((before, tab))
                 self._redo.clear()
                 self._value = after
-            return self._report(before)
+            return {**self._report(before), "about": about and f"e{about}"}
 
     def _restore(self, source: list, other: list, tab: str | None) -> dict:
         before = self._value
@@ -373,23 +369,14 @@ class OpenInterview:
             self._value = after
         return self._report(before)
 
-    def _anonymization_view(self) -> dict | None:
-        """None while the text has not been searched as it stands now."""
+    def _groups(self) -> list[Group] | None:
+        """The groups of the interview; None while the text has not been
+        searched as it stands now."""
 
         interview = self._value
         if self._found is None or self._found[0] is not interview.transcript:
             return None
         still_open = open_findings(interview, self._found[1])
-        return _view(interview, self._groups(), still_open, self._language)
-
-    def _groups(self) -> list[Group]:
-        """The groups of the interview. Until the text is searched as it
-        stands now, they are the entities alone."""
-
-        interview = self._value
-        still_open = []
-        if self._found is not None and self._found[0] is interview.transcript:
-            still_open = open_findings(interview, self._found[1])
         return groups.groups(interview, still_open, self._language)
 
     def _report(self, before: Interview) -> dict:
@@ -398,12 +385,15 @@ class OpenInterview:
         What is small is sent whole: the topic marks as (turn, title), the
         names the person gave the speakers as (speaker, name), what stands
         in front of each speaker's turns in the anonymized text as
-        (speaker, label), and what the anonymization tab shows."""
+        (speaker, label), and what the anonymization tab shows, or none
+        while the text has not been searched as it stands now."""
 
         interview = self._value
         transcript = interview.transcript
         changed, _ = changed_turns(before.transcript, transcript)
-        masks = groups.masks(self._groups())
+        found = self._groups()
+        # Before the search the pseudonyms are those of the entities alone.
+        masks = groups.masks(groups.groups(interview, (), self._language) if found is None else found)
         return {
             "revision": interview.revision,
             "order": [turn.id for turn in transcript.turns],
@@ -414,76 +404,61 @@ class OpenInterview:
                 (speaker, rendering.speaker_label(interview, speaker, masks, self._language))
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
-            "anonymization": self._anonymization_view(),
+            "anonymization": None if found is None else _view(interview, found, self._language),
             "can_undo": bool(self._undo),
             "can_redo": bool(self._redo),
         }
 
 
-def _decision(pseudonym: str | None) -> Masked | Visible:
-    """What the page means by a pseudonym: none or blank leaves visible."""
-
-    return Masked(pseudonym) if (pseudonym or "").strip() else Visible()
-
-
-def _view(
-    interview: Interview, found: list[Group], still_open: list[Evidence], language: Language
-) -> dict:
-    """The decisions about personal data and what is still to decide, for
-    the page. Spans are (first word, last word)."""
+def _view(interview: Interview, found: list[Group], language: Language) -> dict:
+    """The key, for the page: the groups in the order of the text, each
+    with its places, and what the person said is not personal data, by
+    wording. Spans are (first word, last word)."""
 
     transcript = interview.transcript
-    masks = groups.masks(found)
-    shown = rendering.replacements(interview, masks, language)
-    wordings = rendering.wordings_by_entity(interview)
-    mentioned: dict[EntityId, int] = {}
-    for mention in interview.mentions:
-        mentioned[mention.entity] = mentioned.get(mention.entity, 0) + 1
-    suggested = []
-    for group in found:
-        spans = tuple(place.span for place in group.places if place.span and not place.fixed)
-        if spans:
-            suggested.append(
-                {
-                    "spans": spans,
-                    "entity": group.entity and group.entity.id,
-                    "category": group.category,
-                    # For an entity, what it is masked under, if it is.
-                    "pseudonym": masks.get(group.entity.id) if group.entity else group.pseudonym,
-                }
-            )
+    shown = rendering.replacements(interview, groups.masks(found), language)
+    dismissed: dict[str, list[Span]] = {}
+    for dismissal in sorted(
+        (dismissal for dismissal in interview.dismissals if dismissal.of == PERSONAL_DATA),
+        key=lambda dismissal: transcript.positions[dismissal.span[0]],
+    ):
+        words = span_words(transcript, dismissal.span)
+        dismissed.setdefault(bare(" ".join(word.text for word in words)), []).append(dismissal.span)
     return {
-        "mentions": [
-            {"span": mention.span, "entity": mention.entity, "shown": shown.get(mention.span)}
-            for mention in sorted(
-                interview.mentions, key=lambda mention: transcript.positions[mention.span[0]]
-            )
-        ],
-        "open": [
-            {"span": finding.span, "category": finding.category}
-            for finding in still_open
-        ],
-        "suggestions": suggested,
-        "entities": [
+        "groups": [
             {
-                "id": entity.id,
-                "category": entity.category,
-                "pseudonym": masks.get(entity.id),
-                "wordings": wordings.get(entity.id, []),
-                "mentions": mentioned.get(entity.id, 0),
+                "key": group.key,
+                "at": group.at,
+                "category": group.category,
+                "name": groups.name(group, language),
+                # Whether the person gave the name.
+                "named": bool(group.entity and group.entity.name),
+                # None for a group nobody saved.
+                "decision": None if group.entity is None else "masked" if group.masked else "visible",
+                # What it is masked under, or would be, and whether the person typed it.
+                "pseudonym": group.pseudonym,
+                "typed": bool(group.masked and group.entity.decision.pseudonym),
+                "wordings": group.wordings,
+                "places": [
+                    {
+                        "key": place.key,
+                        "span": place.span,
+                        "speaker": place.speaker,
+                        "text": place.text,
+                        "fixed": place.fixed,
+                        # What stands in the text in its place, if it is masked.
+                        "shown": (
+                            (shown.get(place.span) if place.span else group.pseudonym)
+                            if place.fixed and group.masked
+                            else None
+                        ),
+                    }
+                    for place in group.places
+                ],
             }
-            for entity in interview.entities.values()
+            for group in found
         ],
-        "speakers": [
-            {"speaker": speaker, "name": named.name, "entity": named.entity}
-            for speaker, named in sorted(interview.speakers.items())
-        ],
-        # What a new entity of each category would be called.
-        "pseudonyms": {
-            category: groups.new_pseudonym(found, category, language)
-            for category in PSEUDONYM_KEYS
-            if category != "speaker"
-        },
+        "dismissed": [{"text": text, "spans": spans} for text, spans in dismissed.items()],
     }
 
 
