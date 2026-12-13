@@ -70,3 +70,34 @@ test("a word belongs to the fixed place where a free one lies over it", () => {
   assert.equal(found.get(3).place, long);
   assert.equal(found.get(1), undefined);
 });
+
+const {dropCommand, samePseudonym} = await import("../../src/alumenans/resources/page/groups.js");
+
+test("a drop means what is held and where: a group or one place of it", () => {
+  const held = {group: "e1", category: "place:city", place: null, speaker: false};
+  assert.deepEqual(dropCommand(held, "category:place"), {command: "category", category: "place"});
+  assert.deepEqual(dropCommand(held, "category:person"), {command: "category", category: "person"});
+  assert.equal(dropCommand(held, "category:place:city"), null);
+  assert.deepEqual(dropCommand(held, "group:w3-4"), {command: "merge", into: "w3-4"});
+  assert.equal(dropCommand(held, "group:e1"), null);
+  assert.deepEqual(dropCommand(held, "dismissed"), {command: "dismiss"});
+  assert.equal(dropCommand(held, ""), null);
+  const place = {...held, place: "w7-7"};
+  assert.deepEqual(dropCommand(place, "group:e2"), {command: "move", into: "e2"});
+  assert.equal(dropCommand(place, "group:e1"), null);
+  assert.equal(dropCommand(place, "category:person"), null);
+  assert.deepEqual(dropCommand(place, "dismissed"), {command: "dismiss"});
+  // A speaker's name is not thrown out, alone or with its group.
+  assert.equal(dropCommand({...held, speaker: true}, "dismissed"), null);
+  assert.equal(dropCommand({...place, place: "s2", speaker: true}, "dismissed"), null);
+});
+
+test("the same pseudonym on two masked groups is noticed, unless it is in brackets", () => {
+  const masked = (key, pseudonym, decision = "masked") => ({key, pseudonym, decision, places: []});
+  const groups = [masked("e1", "Guest"), masked("e2", "Guest"), masked("e3", "[age]"), masked("e4", "[age]"),
+                  masked("e5", "Host", "visible"), masked("e6", "Host")];
+  assert.equal(samePseudonym(groups, groups[0]).key, "e2");
+  assert.equal(samePseudonym(groups, groups[2]), null);
+  assert.equal(samePseudonym(groups, groups[5]), null);
+  assert.equal(samePseudonym(groups, groups[4]), null);
+});

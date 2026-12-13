@@ -202,7 +202,9 @@ class OpenInterview:
     def undo(self, tab: str | None = None) -> dict:
         """Takes back the last step. Asked from a tab where that step
         cannot be seen, it changes nothing and replies with `switch`, the
-        tab to show; asked again from there, it undoes."""
+        tab to show; asked again from there, it undoes. The reply names,
+        as `about`, the first group of the key that the step changed, so
+        that the page can show what was undone."""
 
         with self._lock:
             return self._restore(self._undo, self._redo, tab)
@@ -253,6 +255,23 @@ class OpenInterview:
         """Two groups are one; `into` keeps its category and decision."""
 
         return self._decide(revision, groups.join, group, into)
+
+    def rename(self, revision: int, group: str, name: str) -> dict:
+        """The person's own name for a group; blank gives it back the name
+        taken from the text."""
+
+        return self._decide(revision, groups.rename, group, name)
+
+    def move_out(self, revision: int, place: str) -> dict:
+        """Moves a place out of its group: it is free again, and the
+        grouping says where it shows."""
+
+        return self._decide(revision, groups.move_out, place)
+
+    def move_place(self, revision: int, place: str, into: str) -> dict:
+        """Puts a place into the group `into`."""
+
+        return self._decide(revision, groups.move_place, place, into)
 
     def mark(self, revision: int, span: Span, category: str) -> dict:
         """The person marks words the program did not find, here and
@@ -314,7 +333,7 @@ class OpenInterview:
     # -- how ------------------------------------------------------------------
 
     def _decide(self, revision: int, command: Callable, group: str, *more) -> dict:
-        """One of the commands on a group of the key."""
+        """One of the commands on a group of the key, or on a place."""
 
         return self._act(
             revision,
@@ -363,10 +382,14 @@ class OpenInterview:
             # A new revision, so that the page can tell this interview from
             # the one that had the same number before.
             after = replace(earlier, revision=before.revision + 1)
+            had = self._groups()
             self._store.save(after, before)
             source.pop()
             other.append((before, where))
             self._value = after
+            now = self._groups()
+            changed = None if had is None or now is None else groups.differing(had, now)
+            return {**self._report(before), "about": changed and changed.key}
         return self._report(before)
 
     def _groups(self) -> list[Group] | None:

@@ -396,6 +396,30 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(self.decisions(reply)[0], ("e1", "masked", "Персона 1", []))
         self.assert_saved()
 
+    def test_places_are_moved_groups_renamed_and_undo_says_what_it_was_about(self):
+        interview = self.anonymizing()
+        interview.anonymization()
+        reply = interview.move_out(0, "w6-6")
+        self.assertEqual(
+            (reply["about"], self.decisions(reply)),
+            ("e1", [("e1", "masked", "Персона 1", []), ("w5-5", None, "Место 1", ["w5-5"]),
+                    ("w6-6", None, "Персона 2", ["w6-6"])]),
+        )
+        reply = interview.move_place(1, "w6-6", "w5-5")
+        self.assertEqual((reply["about"], self.decisions(reply)[1]), ("e2", ("e2", "masked", "Место 1", [])))
+        reply = interview.rename(2, "e2", "The town")
+        self.assertEqual(
+            [(group["name"], group["named"]) for group in reply["anonymization"]["groups"]],
+            [("Зарема", False), ("The town", True)],
+        )
+        # Undo names the group the undone step was about, as it is now.
+        self.assertEqual(interview.undo("anonymization")["about"], "e2")
+        self.assertEqual(interview.undo("anonymization")["about"], "w5-5")
+        undone = interview.undo("anonymization")
+        self.assertEqual((undone["about"], self.decisions(undone)[0][0]), ("w3-3", "w3-3"))
+        self.assertEqual(interview.redo("anonymization")["about"], "e1")
+        self.assert_saved()
+
     def test_a_speakers_name_is_a_place_of_the_key(self):
         interview = self.anonymizing()
         self.assertEqual(interview.view()["labels"], [(1, "Спикер 1"), (2, "Спикер 2")])

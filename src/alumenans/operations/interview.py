@@ -221,6 +221,29 @@ def interview_join_entities(state: Open, revision: int, group: str, into: str):
 
 
 @operation(Open)
+def interview_rename(state: Open, revision: int, group: str, name: str = ""):
+    """The person's own name for a group; a blank one gives it back the
+    name taken from the text."""
+
+    return state.interview.rename(revision, group, name)
+
+
+@operation(Open)
+def interview_move_out(state: Open, revision: int, place: str):
+    """Moves a place out of its group. It is free again: the reply's key
+    says where it shows now."""
+
+    return state.interview.move_out(revision, place)
+
+
+@operation(Open)
+def interview_move_place(state: Open, revision: int, place: str, into: str):
+    """Puts a place into the group `into`."""
+
+    return state.interview.move_place(revision, place, into)
+
+
+@operation(Open)
 def interview_mark(state: Open, revision: int, span: Span, category: str):
     return state.interview.mark(revision, span, category)
 

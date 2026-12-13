@@ -231,6 +231,86 @@ def join(
     return _fixed(interview, gone.places if gone.entity is None else gone.free, entity), entity
 
 
+def rename(
+    interview: Interview, findings: list[Evidence], language: Language, key: str, name: str
+) -> tuple[Interview, EntityId]:
+    """The person gives a group a name of their own; a blank one gives it
+    back the name taken from the text."""
+
+    interview, entity = _saved(interview, _group(interview, findings, language, key))
+    return actions.rename(interview, entity, name), entity
+
+
+def move_out(
+    interview: Interview, findings: list[Evidence], language: Language, place: str
+) -> tuple[Interview, EntityId]:
+    """The person moves a place out of its group. The group it leaves is
+    saved, the place is not of it from now on, and it is free again: the
+    grouping says where it shows, and nothing is saved there.
+
+    Words that no detector found cannot be free. They are fixed at once in
+    the entity they read alike with, else in a new one."""
+
+    group, moved = _place(interview, findings, language, place)
+    if len(group.places) < 2:
+        raise EditError("the only place of a group is not moved out of it")
+    interview, entity = _saved(interview, group)
+    if moved.span is None:
+        return actions.move_out(interview, speakers=[moved.speaker]), entity
+    interview = actions.move_out(interview, [moved.span])
+    transcript = interview.transcript
+    found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
+    if not any(word.id in found for word in span_words(transcript, moved.span)):
+        home = _reads_like(interview, moved.span, group.category, language)
+        if home is None:
+            interview = actions.add_entity(interview, [moved.span], group.category)
+        else:
+            interview = actions.add_mentions(interview, [moved.span], home)
+    return interview, entity
+
+
+def move_place(
+    interview: Interview, findings: list[Evidence], language: Language, place: str, into: str
+) -> tuple[Interview, EntityId]:
+    """The person puts a place into a group they name. Both groups are
+    saved by it: the one it leaves, if places are left in it, and the one
+    it goes to, where it is fixed. The step is about the group it left,
+    else about the one it went to."""
+
+    group, moved = _place(interview, findings, language, place)
+    target = _group(interview, findings, language, into)
+    if group.key == target.key:
+        raise EditError("the place is in that group")
+    left = None
+    if len(group.places) > 1:
+        interview, left = _saved(interview, group)
+    interview, entity = _saved(interview, target)
+    return _fixed(interview, [moved], entity), left or entity
+
+
+def _place(
+    interview: Interview, findings: list[Evidence], language: Language, key: str
+) -> tuple[Group, Place]:
+    for group in groups(interview, open_findings(interview, findings), language):
+        for place in group.places:
+            if place.key == key:
+                return group, place
+    raise EditError(f"no place {key}")
+
+
+def differing(before: list[Group], after: list[Group]) -> Group | None:
+    """The first group of `after`, in the order of the text, that `before`
+    did not have as it is: with these places, each fixed or free, and what
+    the person said of it. A pseudonym that was only worked out anew does
+    not count."""
+
+    def said(group: Group):
+        return group.entity, tuple((place.key, place.fixed) for place in group.places)
+
+    had = {said(group) for group in before}
+    return next((group for group in after if said(group) not in had), None)
+
+
 def dismiss(interview: Interview, findings: list[Evidence], spans: list[Span]) -> Interview:
     """The person says that the words of each span are not personal data.
     Words that no detector found have nothing to say no to: what the person
@@ -289,9 +369,16 @@ def mark(interview: Interview, span: Span, category: str, language: Language) ->
     this category that it reads alike with, else in a new one, which is
     masked. So is every other place where the same words stand."""
 
+    return actions.mark(interview, span, category, _reads_like(interview, span, category, language))
+
+
+def _reads_like(interview: Interview, span: Span, category: str, language: Language) -> EntityId | None:
+    """The entity that words of this category would show in if they were a
+    free place; None if they read like none."""
+
     places = _places(interview, [Evidence(span, category, HAND)], language)
-    marked = next(place for place in places if place.entity is None and place.place.span == span)
-    return actions.mark(interview, span, category, _home(marked, places, interview))
+    asked = next(place for place in places if place.entity is None and place.place.span == span)
+    return _home(asked, places, interview)
 
 
 # ---------------------------------------------------------------------------

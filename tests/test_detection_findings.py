@@ -502,6 +502,83 @@ class CommandTests(unittest.TestCase):
         with self.assertRaises(EditError):
             key.join(saved, self.findings, RU, "e1", "e1")
 
+    def test_a_place_moved_out_is_free_again_and_lands_by_how_it_reads(self):
+        # Out of a group nobody saved: the group is saved, masked, without it.
+        out, entity = key.move_out(self.start, self.findings, RU, "w11-11")
+        self.assertEqual(entity, 1)
+        self.assertEqual(
+            self.shown(out)[:1] + self.shown(out)[2:3],
+            [("e1", Masked(), ["w1-2", "w6-6"]), ("w11-11", None, ["w11-11?"])],
+        )
+        # A speaker's name too.
+        named, _ = key.move_out(self.start, self.findings, RU, "s2")
+        self.assertEqual(self.shown(named)[1:3], [("e1", Masked(), ["w4-4", "w9-9"]), ("s2", None, ["s2?"])])
+        # Where another saved group reads like it, it waits there as new.
+        two = add_entity(self.start, [(6, 6), (11, 11)], "person")
+        two = add_entity(two, [(1, 2)], "person", Visible())
+        moved, entity = key.move_out(two, self.findings, RU, "w6-6")
+        self.assertEqual(entity, 1)
+        self.assertEqual(
+            self.shown(moved)[:3],
+            [("e2", Visible(), ["w1-2", "w6-6?"]), ("w4-4", None, ["w4-4?", "s2?", "w9-9?"]), ("e1", Masked(), ["w11-11"])],
+        )
+        with self.assertRaises(EditError):
+            key.move_out(moved, self.findings, RU, "w11-11")  # the only place it has
+        with self.assertRaises(EditError):
+            key.move_out(moved, self.findings, RU, "w99-99")
+
+    def test_words_no_detector_found_are_fixed_again_when_moved_out(self):
+        marked = mark(mark(self.start, (15, 15), "person", RU), (3, 3), "person", RU)
+        marked = add_mentions(marked, [(3, 3)], 1)
+        self.assertEqual(self.shown(marked)[1], ("e1", Masked(), ["w3-3", "w15-15"]))
+        out, entity = key.move_out(marked, self.findings, RU, "w3-3")
+        self.assertEqual(entity, 1)
+        self.assertEqual(
+            [shown for shown in self.shown(out) if shown[0].startswith("e")],
+            [("e3", Masked(), ["w3-3"]), ("e1", Masked(), ["w15-15"])],
+        )
+
+    def test_a_place_put_into_a_group_is_fixed_there_and_both_groups_are_saved(self):
+        moved, about = key.move_place(self.start, self.findings, RU, "w11-11", "w4-4")
+        self.assertEqual(about, 1)
+        self.assertEqual(
+            self.shown(moved)[:2],
+            [("e1", Masked(), ["w1-2", "w6-6"]), ("e2", Masked(), ["w4-4", "s2", "w9-9", "w11-11"])],
+        )
+        # The only place of its group: that group is gone, and the step is
+        # about the one it went to. The speaker's name goes like any place.
+        town, about = key.move_place(moved, self.findings, RU, "w13-13", "e1")
+        self.assertEqual((about, len(self.shown(town))), (1, 2))
+        name, _ = key.move_place(town, self.findings, RU, "s2", "e1")
+        self.assertEqual(name.speakers[2].entity, 1)
+        # Back into a group it was moved out of: what was said later wins.
+        out, _ = key.move_out(moved, self.findings, RU, "w6-6")
+        self.assertEqual(len(out.aparts), 1)
+        back, _ = key.move_place(out, self.findings, RU, "w6-6", "e1")
+        self.assertEqual((back.aparts, self.shown(back)[0]), (frozenset(), ("e1", Masked(), ["w1-2", "w6-6"])))
+        with self.assertRaises(EditError):
+            key.move_place(moved, self.findings, RU, "w4-4", "e2")
+
+    def test_a_renamed_group_is_saved(self):
+        named, entity = key.rename(self.start, self.findings, RU, "w13-13", " the  town ")
+        self.assertEqual(named.entities[entity].name, "the town")
+        self.assertEqual(named.entities[entity].decision, Masked())
+        self.assertEqual(key.rename(named, self.findings, RU, "e1", "")[0].entities[1].name, None)
+
+    def test_the_group_a_step_changed_is_the_first_that_differs(self):
+        before = groups(self.start, self.findings, RU)
+        masked, _ = key.mask(self.start, self.findings, RU, "w4-4", None)
+        after = groups(masked, open_findings(masked, self.findings), RU)
+        self.assertEqual(key.differing(before, after).key, "e1")
+        self.assertEqual(key.differing(after, before).key, "w4-4")
+        self.assertIsNone(key.differing(before, before))
+        # Numbers that only shifted do not count.
+        visible, _ = key.leave_visible(self.start, self.findings, RU, "w1-2")
+        after = groups(visible, open_findings(visible, self.findings), RU)
+        self.assertEqual([group.pseudonym for group in after][1], "Персона 1")
+        self.assertEqual(key.differing(before, after).key, "e1")
+        self.assertEqual(key.differing(after, before).key, "w1-2")
+
     def test_what_is_not_personal_data_is_answered_where_it_was_found_and_only_goes_where_it_was_not(self):
         marked = mark(self.start, (15, 15), "other", RU)
         saved = add_entity(marked, [(4, 4)], "person")

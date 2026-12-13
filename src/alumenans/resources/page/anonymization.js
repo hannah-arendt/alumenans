@@ -10,6 +10,7 @@ import {saveNotesAndGuide} from "./proofreading.js";
 import {
   ALL_CATEGORIES,
   baseCategory,
+  dropCommand,
   enterCommand,
   filedUnder,
   hasFree,
@@ -18,6 +19,7 @@ import {
   lookOfGroup,
   nextUndecided,
   placesByWord,
+  samePseudonym,
   typedCommand
 } from "./groups.js";
 
@@ -32,6 +34,7 @@ export const ANON = {
   error:"",
   selected:null,       // the key of the selected group
   folded:new Set(["dismissed"]),   // the categories the person folded
+  toastTimer:0,
 };
 
 /* The categories a person can choose when marking by hand, each with what
@@ -162,9 +165,13 @@ function rowHtml(group, places, inKind){
   const fresh = group.decision ? group.places.filter(place => !place.fixed) : [];
   const key = escAttr(group.key);
   let html = `<div class="key-row ${look}${chosen ? " sel" : ""}${inKind ? " in-kind" : ""}"
-        data-cat="${baseCategory(group.category)}" data-g="${key}">
+        data-cat="${baseCategory(group.category)}" data-g="${key}" data-drop="group:${key}">
+      <span class="key-grip" title="${escAttr(tr("key.drag_group"))}">⠿</span>
       <span class="key-mark ${look}"></span>
-      <span class="key-name" title="${escAttr(group.wordings.join(" · "))}">${esc(group.name)}</span>
+      ${chosen
+        ? `<input class="key-rename" data-g="${key}" spellcheck="false" autocomplete="off"
+                  value="${escAttr(group.name)}" title="${escAttr(tr("key.rename"))}">`
+        : `<span class="key-name" title="${escAttr(group.wordings.join(" · "))}">${esc(group.name)}</span>`}
       ${hasSpeaker(group) ? `<span class="key-badge">${tr("key.speaker")}</span>` : ""}
       ${fresh.length ? `<span class="key-new">${tr("key.new_n", {n: fresh.length})}</span>` : ""}
       <span class="key-count">${group.wordings.length > 1 ? "+" + (group.wordings.length - 1) + " · " : ""}×${group.places.length}</span>
@@ -177,18 +184,23 @@ function rowHtml(group, places, inKind){
   /* The selected group is open: its wordings, its places (a new one first),
      and what can be decided. */
   const listed = [...group.places].sort((a, b) => Number(a.fixed) - Number(b.fixed));
+  const several = group.places.length > 1;
   const enter = fresh.length ? tr("key.take_in", {n: fresh.length}) : look === "free" ? tr("key.mask") : "";
   html += `<div class="key-detail" data-cat="${baseCategory(group.category)}">
       ${group.wordings.length > 1 ? `<div class="key-wordings">${group.wordings.map(esc).join(" · ")}</div>` : ""}
       <div class="key-places">${listed.map(place => {
         const around = place.span ? inContext(places, place.span) : null;
         return `<div class="key-place${place.fixed ? "" : " free"}" data-goto="${escAttr(place.key)}">
+          ${several ? `<span class="key-grip" title="${escAttr(tr("key.drag_place"))}">⠿</span>` : ""}
           <span>${around
             ? `…${esc(around.before)} <b>${esc(place.text)}</b> ${esc(around.after)}…`
             : `<b>${esc(place.text)}</b>, ${tr("key.speaker_name", {n: place.speaker})}`}</span>
           ${place.fixed || !group.decision ? "" : `<span class="key-new">${tr("key.new")}</span>`}
+          ${several ? `<button class="key-out" data-out="${escAttr(place.key)}"
+                               title="${escAttr(tr("key.move_out"))}">⤵</button>` : ""}
         </div>`;
       }).join("")}</div>
+      ${several ? `<div class="key-hint">⤵ ${tr("key.move_out")}</div>` : ""}
       <div class="key-actions">
         ${enter ? `<button class="primary" data-act="enter">${esc(enter)} <small>⏎</small></button>` : ""}
         ${look === "visible" && !fresh.length
@@ -217,13 +229,14 @@ function renderKey(){
     const mine = groups.filter(group => filedUnder(group.category) === category.key);
     const within = category.kind ? mine.length
       : groups.filter(group => baseCategory(group.category) === category.key).length;
-    html += `<div class="key-category${category.kind ? " kind" : ""}" data-cat="${base}" data-fold="${category.key}">
+    html += `<div class="key-category${category.kind ? " kind" : ""}" data-cat="${base}" data-fold="${category.key}"
+                  data-drop="category:${category.key}">
         <span class="swatch"></span>${tr(category.name)} <span class="n">${within || ""}</span></div>`;
     if (!ANON.folded.has(category.key)) html += mine.map(group => rowHtml(group, places, category.kind)).join("");
   }
   const shut = ANON.folded.has("dismissed");
   html += `<div class="key-dismissed" data-cat="other">
-      <div class="key-category" data-fold="dismissed"><span class="swatch"></span>${tr("key.not_pd")}
+      <div class="key-category" data-fold="dismissed" data-drop="dismissed"><span class="swatch"></span>${tr("key.not_pd")}
         <span class="n">${view.dismissed.length || ""}</span><span class="n">${shut ? "▸" : "▾"}</span></div>
       ${shut ? "" : view.dismissed.length
         ? view.dismissed.map((entry, index) => `<div class="key-row"><span class="key-name">${esc(entry.text)}</span>
@@ -231,14 +244,18 @@ function renderKey(){
             <button data-restore="${index}">${tr("key.put_back")}</button></div>`).join("")
         : `<div class="key-dismissed-empty">${tr("key.dismissed_empty")}</div>`}</div>`;
   /* Drawing again replaces every field: the caret goes back where it was. */
-  const active = document.activeElement;
-  const held = active && active.classList && active.classList.contains("key-pseudonym") ? active.dataset.g : null;
+  const held = fieldOf(document.activeElement);
   const top = box.scrollTop;
   box.innerHTML = html;
   box.scrollTop = top;
-  const again = held && box.querySelector(`.key-pseudonym[data-g="${held}"]`);
+  const again = held && box.querySelector(`.${held.classList[0]}[data-g="${held.dataset.g}"]`);
   if (again) again.focus();
 }
+
+/* The field of the key an element is, if it is one: a group's pseudonym or
+   its name. */
+const fieldOf = element =>
+  element && element.matches && element.matches(".key-pseudonym, .key-rename") ? element : null;
 
 /* While the search is running, this must be visible: otherwise a person
    will think everything was found. */
@@ -312,9 +329,12 @@ function selectNext(at){
    replies with what the tab shows now, and with the group it was about,
    which stays selected. */
 export async function anonAct(call){
+  const was = ANON.selected;
   const reply = await sendEdit(call, {check:false});
   if (!reply.ok && reply.kind !== "stale" && reply.error) alert(reply.error);
-  if (reply.ok && reply.about) ANON.selected = reply.about;
+  /* Unless the person selected something else while it was on its way. */
+  reply.stayed = ANON.selected === was;
+  if (reply.ok && reply.about && reply.stayed) ANON.selected = reply.about;
   if (!ANON.view) void searchPersonalData();
   else renderAnon();
   return reply;
@@ -325,12 +345,22 @@ export async function anonAct(call){
 async function decide(group, call){
   const had = hasFree(group);
   const reply = await anonAct(call);
-  if (reply.ok && had) selectNext(group.at);
+  if (reply.ok && had && reply.stayed) selectNext(group.at);
   return reply;
 }
 
-const mask = (group, pseudonym = null) =>
-  decide(group, revision => app.interview_mask(revision, group.key, pseudonym));
+/* Masks a group. A typed pseudonym that another masked group has may mean
+   that the two are one: the toast offers to merge them. */
+async function mask(group, pseudonym = null){
+  const reply = await decide(group, revision => app.interview_mask(revision, group.key, pseudonym));
+  const masked = reply.ok && pseudonym && groupOf(reply.about);
+  const same = masked && samePseudonym(ANON.view.groups, masked);
+  if (same){
+    toast(tr("toast.same_pseudonym", {pseudonym: masked.pseudonym, name: same.name}), false,
+          tr("toast.merge"), () => merge(groupOf(masked.key), groupOf(same.key)));
+  }
+  return reply;
+}
 const leaveVisible = group =>
   decide(group, revision => app.interview_leave_visible(revision, group.key));
 
@@ -343,11 +373,77 @@ function enter(group){
   selectNext(group.at);
 }
 
-function dismissGroup(group){
+async function dismissGroup(group){
   if (hasSpeaker(group)) return;
   const spans = group.places.map(place => place.span);
-  return decide(group, revision => app.interview_dismiss(revision, spans, "personal_data"));
+  const reply = await decide(group, revision => app.interview_dismiss(revision, spans, "personal_data"));
+  if (reply.ok) toast(tr("toast.not_pd", {name: group.name}), true);
 }
+
+async function dismissPlace(place){
+  if (!place.span) return;
+  const reply = await anonAct(revision => app.interview_dismiss(revision, [place.span], "personal_data"));
+  if (reply.ok) toast(tr("toast.not_pd", {name: place.text}), true);
+}
+
+async function setCategory(group, category){
+  const reply = await anonAct(revision => app.interview_set_category(revision, group.key, category));
+  if (reply.ok) toast(tr("toast.category", {name: group.name, category: categoryName(category)}), true);
+}
+
+/* Two groups are one: the one joined into keeps its category, pseudonym
+   and decision, and stays selected and open. */
+async function merge(group, into){
+  const reply = await anonAct(revision => app.interview_join_entities(revision, group.key, into.key));
+  if (reply.ok) toast(tr("toast.merged", {name: group.name, into: into.name}), true);
+}
+
+const placeOf = key => {
+  for (const group of ANON.view ? ANON.view.groups : []){
+    const place = group.places.find(item => item.key === key);
+    if (place) return {group, place};
+  }
+  return null;
+};
+
+/* "Move out of this group": the place is free again, and the application
+   says where it shows now. The toast tells the person. */
+async function moveOut(place){
+  const reply = await anonAct(revision => app.interview_move_out(revision, place.key));
+  const now = reply.ok && placeOf(place.key);
+  if (!now) return;
+  const message = now.group.places.length < 2 ? tr("toast.out_alone", {text: place.text})
+    : tr(now.group.decision ? "toast.out_new" : "toast.out_like", {text: place.text, name: now.group.name});
+  toast(message, true);
+}
+
+async function movePlace(place, into){
+  const reply = await anonAct(revision => app.interview_move_place(revision, place.key, into.key));
+  if (reply.ok) toast(tr("toast.moved", {text: place.text, name: into.name}), true);
+}
+
+/* The person's own name for a group. Emptied, it is the one taken from the
+   text again. */
+function rename(group, value){
+  const name = value.trim();
+  if (name === group.name || (!name && !group.named)) return;
+  return anonAct(revision => app.interview_rename(revision, group.key, name));
+}
+
+/* A line at the bottom of the window that goes away after a few seconds.
+   With `undo` it offers to take the step back; or it offers `action`,
+   called `label`. */
+function toast(message, undo, label, action){
+  const box = $("toast");
+  if (undo){ label = tr("toast.undo"); action = undoAnon; }
+  box.innerHTML = `<span>${esc(message)}</span>${label ? `<button type="button">${esc(label)}</button>` : ""}`;
+  if (label) box.querySelector("button").onclick = () => { hideToast(); void action(); };
+  box.hidden = false;
+  clearTimeout(ANON.toastTimer);
+  ANON.toastTimer = setTimeout(hideToast, 6000);
+}
+
+function hideToast(){ $("toast").hidden = true; }
 
 async function putBack(entry){
   const reply = await anonAct(revision => app.interview_restore(revision, entry.spans));
@@ -379,14 +475,31 @@ function groupItems(group){
       .filter(category => category.key !== filedUnder(group.category))
       .map(category => ({
         label:(category.kind ? "\u2003" : "") + tr(category.name),
-        run:() => anonAct(revision => app.interview_set_category(revision, group.key, category.key))
+        run:() => setCategory(group, category.key)
       }))},
-    others.length && {label:tr("key.merge_with"), more:() => others.map(other => ({
+    others.length && {label:tr("key.merge_into"), more:() => others.map(other => ({
       label:other.name,
       note:other.decision === "masked" ? other.pseudonym : "",
-      run:() => anonAct(revision => app.interview_join_entities(revision, group.key, other.key))
+      run:() => merge(group, other)
     }))},
     !hasSpeaker(group) && {label:tr("key.group_not_pd"), run:() => dismissGroup(group)}
+  ].filter(Boolean);
+}
+
+/* The menu of a chip: what can be done to this place, then to its group. */
+function placeItems(group, place){
+  const others = ANON.view.groups.filter(other => other.key !== group.key);
+  return [
+    {head:tr("key.this_place", {text: place.text})},
+    group.places.length > 1 && {label:tr("key.move_out"), run:() => moveOut(place)},
+    others.length && {label:tr("key.move_to_group"), more:() => others.map(other => ({
+      label:other.name,
+      note:other.decision === "masked" ? other.pseudonym : "",
+      run:() => movePlace(place, other)
+    }))},
+    place.span && {label:tr("key.place_not_pd"), run:() => dismissPlace(place)},
+    {head:tr("key.the_group", {name: group.name})},
+    ...groupItems(group)
   ].filter(Boolean);
 }
 
@@ -436,8 +549,11 @@ export function openAnonMenu(event){
   const group = on && groupOf(on.dataset.g);
   if (!group) return;
   event.preventDefault();
-  if (ANON.selected !== group.key) selectInAnon(group.key, on.classList.contains("chip") ? "key" : null);
-  showMenu([{head:group.name}, ...groupItems(group)], event.clientX, event.clientY);
+  const chip = on.classList.contains("chip");
+  if (ANON.selected !== group.key) selectInAnon(group.key, chip ? "key" : null);
+  const place = chip && group.places.find(item => item.key === on.dataset.p);
+  showMenu(place ? placeItems(group, place) : [{head:group.name}, ...groupItems(group)],
+           event.clientX, event.clientY);
 }
 
 /* ---------- the events of the tab ---------- */
@@ -472,9 +588,14 @@ export function keyClicked(event){
     return;
   }
   if (target.dataset.restore){ void putBack(ANON.view.dismissed[Number(target.dataset.restore)]); return; }
+  if (target.dataset.out){
+    const found = placeOf(target.dataset.out);
+    if (found) void moveOut(found.place);
+    return;
+  }
   const place = target.closest("[data-goto]");
   if (place){ showPlace(place.dataset.goto); return; }
-  if (target.classList.contains("key-pseudonym") || target.closest(".key-detail")) return;
+  if (fieldOf(target) || target.closest(".key-detail")) return;
   const row = target.closest(".key-row[data-g]");
   if (row){
     if (ANON.selected !== row.dataset.g) selectInAnon(row.dataset.g, "text");
@@ -497,12 +618,14 @@ export function keyFocused(event){
   if (again){ again.focus(); again.select(); }
 }
 
-/* Leaving the field says what was typed in it. */
+/* Leaving a field says what was typed in it. */
 export function keyLeft(event){
-  const field = event.target;
-  if (!field.classList.contains("key-pseudonym") || field.dataset.done) return;
+  const field = fieldOf(event.target);
+  if (!field || field.dataset.done) return;
   const group = groupOf(field.dataset.g);
-  if (group) void commitPseudonym(group, field.value, false);
+  if (!group) return;
+  if (field.classList.contains("key-rename")) void rename(group, field.value);
+  else void commitPseudonym(group, field.value, false);
 }
 
 /* The keys of the tab. In a pseudonym's field Enter says what was typed
@@ -514,11 +637,11 @@ export function anonKeyPressed(event){
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const menu = $("anonMenu");
   if (event.key === "Escape" && !menu.hidden){ hideAnonMenu(); return; }
-  const field = event.target.classList && event.target.classList.contains("key-pseudonym") ? event.target : null;
+  const field = fieldOf(event.target);
   const group = field ? groupOf(field.dataset.g) : selectedGroup();
   if (event.key === "Tab"){
     event.preventDefault();
-    if (field){ field.dataset.done = "1"; field.blur(); }
+    if (field) field.blur();   // which says what was typed in it
     selectNext(group ? group.at : null);
     return;
   }
@@ -527,7 +650,8 @@ export function anonKeyPressed(event){
       event.preventDefault();
       field.dataset.done = "1";
       field.blur();
-      void commitPseudonym(group, field.value, true);
+      if (field.classList.contains("key-rename")) void rename(group, field.value);
+      else void commitPseudonym(group, field.value, true);
     } else if (event.key === "Escape"){
       field.dataset.done = "1";
       field.blur();
@@ -558,8 +682,86 @@ export async function searchPersonalData(fresh = false){
   renderAnon();
 }
 
-export async function undoAnon(){ return undoIn("anonymization", tab => app.interview_undo(tab)); }
-export async function redoAnon(){ return undoIn("anonymization", tab => app.interview_redo(tab)); }
+/* Undo and redo are the one history the tabs share. Here they also select
+   the group the step was about: after Enter has moved on, that is the way
+   back to the group one has just left. */
+async function stepIn(step){
+  hideToast();
+  const reply = await undoIn("anonymization", step);
+  if (reply.ok && reply.about && groupOf(reply.about)) selectInAnon(reply.about, "both");
+  return reply;
+}
+export function undoAnon(){ return stepIn(tab => app.interview_undo(tab)); }
+export function redoAnon(){ return stepIn(tab => app.interview_redo(tab)); }
+
+/* ---------- dragging ----------
+   A group is dragged by its handle onto a category, onto another group or
+   onto "not personal data"; one place by its own handle onto a group or
+   onto "not personal data". Built on pointer events, not on the browser's
+   drag and drop, which the window's two engines treat differently. */
+const DRAG = {held:null};
+/* What a drop target says while something is held over it. */
+const DROP_SAYS = {category:"drop.category", merge:"drop.merge", move:"drop.move", dismiss:"drop.dismiss"};
+
+export function keyGripPressed(event){
+  const grip = event.target.closest(".key-grip");
+  if (!grip || event.button !== 0) return;
+  event.preventDefault();
+  const line = grip.closest(".key-place");
+  const found = line ? placeOf(line.dataset.goto) : null;
+  const group = found ? found.group : groupOf(grip.closest(".key-row").dataset.g);
+  if (!group) return;
+  const ghost = document.createElement("div");
+  ghost.className = "key-ghost";
+  ghost.dataset.cat = baseCategory(group.category);
+  ghost.textContent = found ? found.place.text : group.name;
+  document.body.append(ghost);
+  DRAG.held = {
+    dragged:{
+      group:group.key, category:group.category, place:found ? found.place.key : null,
+      speaker:found ? found.place.speaker != null : hasSpeaker(group)
+    },
+    ghost, drop:null
+  };
+  dragMoved(event);
+}
+
+export function dragMoved(event){
+  const held = DRAG.held;
+  if (!held) return;
+  held.ghost.style.left = event.clientX + 12 + "px";
+  held.ghost.style.top = event.clientY + 8 + "px";
+  document.querySelectorAll(".key .drop").forEach(node => node.classList.remove("drop"));
+  const under = document.elementFromPoint(event.clientX, event.clientY);
+  const target = under && under.closest("[data-drop]");
+  held.drop = target ? dropCommand(held.dragged, target.dataset.drop) : null;
+  if (held.drop){
+    target.classList.add("drop");
+    target.dataset.says = tr(DROP_SAYS[held.drop.command]);
+  }
+  /* Near its edge the key scrolls under what is held. */
+  const key = $("key");
+  const box = key.getBoundingClientRect();
+  if (event.clientY < box.top + 50) key.scrollTop -= 14;
+  if (event.clientY > box.bottom - 50) key.scrollTop += 14;
+}
+
+export function dragEnded(){
+  const held = DRAG.held;
+  if (!held) return;
+  DRAG.held = null;
+  held.ghost.remove();
+  document.querySelectorAll(".key .drop").forEach(node => node.classList.remove("drop"));
+  const drop = held.drop;
+  const group = groupOf(held.dragged.group);
+  const found = held.dragged.place ? placeOf(held.dragged.place) : null;
+  if (!drop || !group || (held.dragged.place && !found)) return;
+  const into = drop.into ? groupOf(drop.into) : null;
+  if (drop.command === "category") void setCategory(group, drop.category);
+  else if (drop.command === "merge" && into) void merge(group, into);
+  else if (drop.command === "move" && into) void movePlace(found.place, into);
+  else if (drop.command === "dismiss") void (found ? dismissPlace(found.place) : dismissGroup(group));
+}
 
 /* The detectors of the study's language load in the background once
    proofreading begins; until they have, the tab says so and does not search. */

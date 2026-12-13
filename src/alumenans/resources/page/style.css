@@ -520,12 +520,34 @@ kbd{
 .key-row.in-kind{padding-left:30px}
 .key-row:hover{background:var(--paper)}
 .key-row.sel{background:color-mix(in srgb, var(--c) 8%, #fff); border-left-color:var(--c)}
+.key-row.drop, .key-category.drop{
+  outline:2px solid var(--c); outline-offset:-2px; background:color-mix(in srgb, var(--c) 16%, #fff);
+}
+/* What a drop here would do. */
+.key-row.drop .key-pseudonym, .key-row.drop .key-arrow{visibility:hidden}
+.key-row.drop::after{content:attr(data-says); color:var(--c); font-size:12px; position:absolute; right:14px}
+.key-category.drop::after{
+  content:attr(data-says); margin-left:auto; font-weight:400; text-transform:none; letter-spacing:0;
+}
+.key-grip{cursor:grab; color:#c4c7bd; font-size:14px; padding:0 2px; touch-action:none; user-select:none; flex:none}
+.key-row:hover .key-grip, .key-place:hover .key-grip{color:var(--ink-soft)}
+.key-ghost{
+  position:fixed; z-index:60; pointer-events:none; background:#fff; border:1.5px solid var(--c); color:var(--c);
+  border-radius:6px; padding:2px 8px; box-shadow:0 4px 14px rgba(0,0,0,.18); font-size:13.5px;
+}
 /* The same three looks as the chips, small. */
 .key-mark{width:11px; height:11px; border-radius:3px; border:1.5px solid var(--c); flex:none}
 .key-mark.free{border-style:dashed}
 .key-mark.masked{background:var(--c)}
 .key-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.key-row.free .key-name{font-weight:600}
+.key-row.free .key-name, .key-row.free .key-rename{font-weight:600}
+/* The name of the selected group: plain text until it is clicked. */
+.key-rename{
+  flex:1; min-width:0; font:inherit; color:var(--ink); text-overflow:ellipsis;
+  border:1px solid transparent; border-radius:4px; padding:1px 4px; margin-left:-5px; background:transparent;
+}
+.key-rename:hover{border-color:var(--rule)}
+.key-rename:focus{border-color:var(--c); outline:none; background:#fff}
 .key-badge{
   font-size:10.5px; color:var(--ink-soft); border:1px solid var(--rule);
   border-radius:8px; padding:0 5px; white-space:nowrap;
@@ -558,7 +580,10 @@ kbd{
   display:flex; gap:6px; align-items:baseline; font-size:12.5px;
   padding:2px 0; color:var(--ink-soft); cursor:pointer;
 }
-.key-place > span:first-child{flex:1}
+.key-place > span:not([class]){flex:1}
+.key button.key-out{border:0; background:none; color:var(--ink-soft); padding:0 4px; font-size:15px; line-height:1}
+.key button.key-out:hover{color:var(--c); background:none}
+.key-hint{font-size:12px; color:var(--ink-soft); margin-top:4px}
 .key-place:hover{color:var(--ink)}
 .key-place b{color:var(--c)}
 .key-place.free b{border-bottom:1.5px dashed var(--c)}
@@ -620,6 +645,17 @@ kbd{
   display:flex; gap:14px; justify-content:space-between;
 }
 .anon-menu button small{color:var(--ink-soft)}
+/* A line that says what just happened, and offers to take it back. */
+.toast{
+  position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:70;
+  background:var(--ink); color:var(--paper-raised); border-radius:6px; padding:8px 14px; font-size:13.5px;
+  display:flex; gap:14px; align-items:center; box-shadow:0 6px 20px rgba(0,0,0,.25);
+}
+.toast button{
+  border:none; background:none; padding:0; color:#F2D98B; font-size:inherit;
+  text-decoration:underline; white-space:nowrap;
+}
+.toast button:hover:not(:disabled){background:none}
 .anon-menu button:hover{background:var(--paper)}
 .study-version{font-size:11px; opacity:.6; font-family:var(--mono); margin-right:8px}
 .study-words-list{display:flex; flex-wrap:wrap; gap:6px}

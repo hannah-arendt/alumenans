@@ -41,9 +41,12 @@ import {
 import {
   anonKeyPressed,
   anonTextClicked,
+  dragEnded,
+  dragMoved,
   hideAnonMenu,
   keyClicked,
   keyFocused,
+  keyGripPressed,
   keyLeft,
   openAnonMenu,
   openAnonymizer,
@@ -348,6 +351,9 @@ $("sheet").addEventListener("click", anonTextClicked);
 $("key").addEventListener("click", keyClicked);
 $("key").addEventListener("focusin", keyFocused);
 $("key").addEventListener("focusout", keyLeft);
+$("key").addEventListener("pointerdown", keyGripPressed);
+window.addEventListener("pointermove", dragMoved);
+window.addEventListener("pointerup", dragEnded);
 $("anonymizerView").addEventListener("contextmenu", openAnonMenu);
 document.addEventListener("keydown", event => {
   if (!$("anonymizerView").hidden && !document.querySelector("dialog[open]")) anonKeyPressed(event);

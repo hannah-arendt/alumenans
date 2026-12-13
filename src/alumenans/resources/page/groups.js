@@ -83,6 +83,35 @@ export function placesByWord(groups, wordsOf){
   return found;
 }
 
+/* What a drop means. `dragged` is what the person holds: a group, by its
+   key and category, or one `place` of it; `speaker` says whether a
+   speaker's name is in what is held. `target` is what it is over:
+   "group:<key>", "category:<key>", "dismissed", or nothing. Null where
+   nothing can be dropped.
+
+   A group goes onto a category (it changes category), onto another group
+   (the two are one) or onto "not personal data". One place goes onto
+   another group or onto "not personal data". A speaker's name cannot be
+   thrown out. */
+export function dropCommand(dragged, target){
+  const [kind, ...rest] = String(target || "").split(":");
+  const what = rest.join(":");
+  if (kind === "dismissed") return dragged.speaker ? null : {command:"dismiss"};
+  if (kind === "group") return what === dragged.group ? null : {command:dragged.place ? "move" : "merge", into:what};
+  if (kind === "category" && !dragged.place && what !== filedUnder(dragged.category)){
+    return {command:"category", category:what};
+  }
+  return null;
+}
+
+/* Another masked group that has this pseudonym already. A pseudonym in
+   brackets is shared on purpose. */
+export function samePseudonym(groups, group){
+  if (group.decision !== "masked" || group.pseudonym.startsWith("[")) return null;
+  return groups.find(other => other.key !== group.key
+    && other.decision === "masked" && other.pseudonym === group.pseudonym) || null;
+}
+
 /* What a typed pseudonym asks for: "visible" when a masked group's field
    was emptied, "mask" when it says something new, null when nothing is to
    be done. */
