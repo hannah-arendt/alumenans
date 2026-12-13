@@ -207,7 +207,7 @@ function rowHtml(group, places, inKind){
           ? `<button data-act="mask">${esc(tr("key.mask_as", {pseudonym: group.pseudonym}))}</button>` : ""}
         ${look !== "visible" || fresh.length
           ? `<button data-act="visible">${tr("key.leave_visible")} <small>␣</small></button>` : ""}
-        ${hasSpeaker(group) ? "" : `<button data-act="dismiss">${tr("key.not_pd")} <small>Del</small></button>`}
+        ${hasSpeaker(group) ? "" : `<button data-act="dismiss" title="${escAttr(tr("key.not_pd"))}">${tr("key.not_pd_short")} <small>Del</small></button>`}
       </div>
     </div>`;
   return html;
