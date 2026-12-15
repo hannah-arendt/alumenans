@@ -322,24 +322,30 @@ def remove_mention(interview: Interview, span: Span) -> Interview:
     return _changed(interview, mentions=interview.mentions - {_mention(interview, span)})
 
 
-def move_out(
-    interview: Interview, spans: Iterable[Span] = (), speakers: Iterable[int] = ()
+def keep_apart(
+    interview: Interview, entity: EntityId, spans: Iterable[Span] = (), speakers: Iterable[int] = ()
 ) -> Interview:
-    """The person moves places out of their entities: the words of each
-    span, and the names of these speakers, name them no longer, and are
-    apart from them from now on. What they name instead is not said."""
+    """The words of each span, and the names of these speakers, are not of
+    this entity, whether they named it or only read as if they did. A
+    mention of it on those words goes, and a speaker's name names it no
+    longer."""
 
-    moved = [_mention(interview, span) for span in spans]
+    _entity(interview, entity)
+    spans = list(spans)
+    for span in spans:
+        _place(interview.transcript, span)
     named = dict(interview.speakers)
     for speaker in speakers:
-        name = named.get(speaker)
-        if name is None or name.entity is None:
-            raise EditError(f"the name of speaker {speaker} names no entity")
-        named[speaker] = replace(name, entity=None, apart=name.apart | {name.entity})
+        if speaker not in named:
+            raise EditError(f"speaker {speaker} has no name")
+        name = named[speaker]
+        named[speaker] = replace(
+            name, entity=None if name.entity == entity else name.entity, apart=name.apart | {entity}
+        )
     return _changed(
         interview,
-        mentions=interview.mentions - set(moved),
-        aparts=interview.aparts | {Apart(mention.span, mention.entity) for mention in moved},
+        mentions=interview.mentions - {Mention(span, entity) for span in spans},
+        aparts=interview.aparts | {Apart(span, entity) for span in spans},
         speakers=named,
     )
 
@@ -437,18 +443,15 @@ def name_speaker(interview: Interview, speaker: int, name: str) -> Interview:
 
 def dismiss(interview: Interview, spans: Sequence[Span], of: str) -> Interview:
     """The person's "no" to what the program said about each span. Words
-    that are not personal data name nothing: a mention on any of them
-    goes."""
+    that are not personal data name nothing: a mention of exactly those
+    words goes. One that only shares words with them stays: the "no" was to
+    another wording."""
 
-    transcript = interview.transcript
-    places = [_place(transcript, span) for span in spans]
+    for span in spans:
+        _place(interview.transcript, span)
     mentions = interview.mentions
     if of == PERSONAL_DATA:
-        mentions = frozenset(
-            mention
-            for mention in mentions
-            if not any(_overlap(_place(transcript, mention.span), place) for place in places)
-        )
+        mentions = frozenset(mention for mention in mentions if mention.span not in spans)
     added = {Dismissal(span, of) for span in spans}
     return _changed(interview, mentions=mentions, dismissals=interview.dismissals | added)
 
@@ -484,7 +487,8 @@ def _changed(interview: Interview, **fields) -> Interview:
     """The interview with these fields, as the next revision. Entities left
     without a mention and without a speaker are removed, and with them what
     was apart from them. What the person said last wins: a mention of an
-    entity takes back that its words were apart from it."""
+    entity takes back that words it covers were apart from it. Words that
+    reach beyond the mention stay apart: they are another wording."""
 
     after = replace(interview, **fields)
     transcript = after.transcript
@@ -501,7 +505,7 @@ def _changed(interview: Interview, **fields) -> Interview:
             for apart in after.aparts
             if apart.entity in named
             and not any(
-                _overlap(_place(transcript, apart.span), place)
+                _within(_place(transcript, apart.span), place)
                 for place in mentioned.get(apart.entity, ())
             )
         ),
@@ -537,6 +541,12 @@ def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
 def _span(transcript: Transcript, place: tuple[int, int, int]) -> Span:
     words = transcript.turns[place[0]].words
     return words[place[1]].id, words[place[2]].id
+
+
+def _within(one: tuple[int, int, int], other: tuple[int, int, int]) -> bool:
+    """Whether every word of one place is a word of the other."""
+
+    return one[0] == other[0] and other[1] <= one[1] and one[2] <= other[2]
 
 
 def _overlap(one: tuple[int, int, int], other: tuple[int, int, int]) -> bool:

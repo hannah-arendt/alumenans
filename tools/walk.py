@@ -165,6 +165,19 @@ anonymization.selectInAnon(null);
 await anonymization.undoAnon();
 note("undo takes the decision back and selects the group it was about", [key(), anonymization.ANON.selected]);
 
+// Words selected in the text: a button by them says they can be marked.
+const range = document.createRange();
+range.selectNodeContents(document.querySelector('#anonTurns [data-w="3"]'));
+getSelection().removeAllRanges();
+getSelection().addRange(range);
+anonymization.placeMarkHint();
+const hint = document.getElementById("markHint");
+hint.click();
+note("selected words get a button that opens what they can be marked as",
+     [!document.getElementById("anonMenu").hidden, hint.hidden, document.querySelectorAll("#anonMenu button").length > 5]);
+anonymization.hideAnonMenu();
+getSelection().removeAllRanges();
+
 // One more name, so that there are two groups: a place is moved, groups are merged.
 await transcript.sendEdit(revision => app.interview_mark(revision, [3, 3], "person"));
 anonymization.renderAnon();
@@ -376,6 +389,7 @@ EXPECTED = {
     "put back, it is free again and selected": [None, True],
     "a typed pseudonym masks it": [[["person", "Guest", "masked"]], True],
     "undo takes the decision back and selects the group it was about": [[["person", "Персона 1", None]], "w9-10"],
+    "selected words get a button that opens what they can be marked as": [True, True, True],
     "words marked by hand are a masked group at once": [["masked", ["w3-3"]], [None, ["w9-10"]]],
     "a right-click on a chip offers what can be done to the place and to its group": True,
     "a place moved to another group is fixed there": [[["masked", ["w3-3", "w9-10"]]], True],

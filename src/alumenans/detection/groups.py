@@ -255,9 +255,11 @@ def move_out(
     if len(group.places) < 2:
         raise EditError("the only place of a group is not moved out of it")
     interview, entity = _saved(interview, group)
+    # A new place of a saved group was never fixed in it: it is only kept
+    # apart from now on.
     if moved.span is None:
-        return actions.move_out(interview, speakers=[moved.speaker]), entity
-    interview = actions.move_out(interview, [moved.span])
+        return actions.keep_apart(interview, entity, speakers=[moved.speaker]), entity
+    interview = actions.keep_apart(interview, entity, [moved.span])
     transcript = interview.transcript
     found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
     if not any(word.id in found for word in span_words(transcript, moved.span)):

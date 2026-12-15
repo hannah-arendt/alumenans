@@ -527,6 +527,33 @@ function showMenu(items, x, y){
 
 export function hideAnonMenu(){ $("anonMenu").hidden = true; }
 
+/* What to mark the selected words as. */
+function showHandMenu(x, y){
+  hideMarkHint();
+  showMenu([{head:tr("hand.head")}, ...HAND_CATEGORIES.map(category => ({
+    label:tr(category.name), run:() => markSelection(category.key)
+  }))], x, y);
+}
+
+/* Words the search missed are marked by selecting them. Nothing in the
+   text says so, so a small button appears by the words once they are
+   selected; it opens what a right-click on them opens. */
+export function placeMarkHint(){
+  const hint = $("markHint");
+  if (!anonSelection() || !$("anonMenu").hidden){ hint.hidden = true; return; }
+  const box = window.getSelection().getRangeAt(0).getBoundingClientRect();
+  hint.hidden = false;
+  hint.style.left = Math.max(8, Math.min(box.right - hint.offsetWidth, window.innerWidth - hint.offsetWidth - 8)) + "px";
+  hint.style.top = Math.min(box.bottom + 6, window.innerHeight - hint.offsetHeight - 8) + "px";
+}
+
+export function hideMarkHint(){ $("markHint").hidden = true; }
+
+export function markHintClicked(){
+  const box = $("markHint").getBoundingClientRect();
+  showHandMenu(box.left, box.top);
+}
+
 /* A right-click: on selected words, what to mark them as; on a chip or a
    row of the key, what can be done to its group. Elsewhere the ordinary
    menu. */
@@ -541,9 +568,7 @@ export function openAnonMenu(event){
   if (inChip) window.getSelection().removeAllRanges();
   if (marked && !inChip){
     event.preventDefault();
-    showMenu([{head:tr("hand.head")}, ...HAND_CATEGORIES.map(category => ({
-      label:tr(category.name), run:() => markSelection(category.key)
-    }))], event.clientX, event.clientY);
+    showHandMenu(event.clientX, event.clientY);
     return;
   }
   const group = on && groupOf(on.dataset.g);

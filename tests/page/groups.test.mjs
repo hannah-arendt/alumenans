@@ -57,8 +57,8 @@ test("a typed pseudonym masks, an emptied one leaves visible, the same one does 
   assert.equal(typedCommand(masked, ""), "visible");
   assert.equal(typedCommand(visible, ""), null);
   assert.equal(typedCommand(visible, "Person 1"), "mask");
-  // A masked group with a new place: the same pseudonym takes the place in.
-  assert.equal(typedCommand({...masked, places: [words(1, 1, true), words(4, 4, false)]}, "Person 1"), "mask");
+  // A field left as it was asks for nothing, also when the group shows a new place.
+  assert.equal(typedCommand({...masked, places: [words(1, 1, true), words(4, 4, false)]}, "Person 1"), null);
 });
 
 test("a word belongs to the fixed place where a free one lies over it", () => {

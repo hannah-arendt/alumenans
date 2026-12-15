@@ -25,8 +25,8 @@ from alumenans.document.interview import (
     edit,
     follow,
     join_entities,
+    keep_apart,
     mark,
-    move_out,
     name_speaker,
     remove_mention,
     remove_topic,
@@ -142,7 +142,7 @@ class FollowTests(unittest.TestCase):
 
     def test_what_is_apart_moves_with_its_words(self):
         before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
-        before = move_out(before, [(2, 3)])
+        before = keep_apart(before, 1, [(2, 3)])
         corrected = checked(retext(before, 1, "звонил мне Ваня Петров"))
         self.assertEqual(corrected.aparts, {Apart((corrected.transcript.turns[0].words[2].id, 3), 1)})
         split = checked(edit(before, SplitTurn(1, 2)))
@@ -272,24 +272,41 @@ class AnonymizationTests(unittest.TestCase):
 
     def test_a_place_moved_out_names_nothing_and_is_apart_from_what_it_left(self):
         start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
-        moved = checked(move_out(start, [(4, 4)]))
+        moved = checked(keep_apart(start, 1, [(4, 4)]))
         self.assertEqual(mentioned(moved), [("Иван Петров", 1)])
         self.assertEqual(moved.aparts, {Apart((4, 4), 1)})
-        with self.assertRaises(EditError):
-            move_out(moved, [(4, 4)])
+        self.assertIs(keep_apart(moved, 1, [(4, 4)]), moved)
         # Put into another entity, it stays apart from the first.
         other = checked(add_entity(moved, [(4, 4)], "person"))
         self.assertEqual(other.aparts, {Apart((4, 4), 1)})
         # What the person says later wins: put back, it is apart no longer.
         self.assertEqual(checked(add_mentions(other, [(4, 4)], 1)).aparts, frozenset())
         # The last place moved out leaves no entity to be apart from.
-        alone = checked(move_out(moved, [(2, 3)]))
+        alone = checked(keep_apart(moved, 1, [(2, 3)]))
         self.assertEqual((alone.entities, alone.aparts), ({}, frozenset()))
+
+    def test_words_are_kept_apart_from_an_entity_they_never_named(self):
+        start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3)], "person")
+        apart = checked(keep_apart(start, 1, [(4, 4)]))
+        self.assertEqual((apart.mentions, apart.aparts), (start.mentions, {Apart((4, 4), 1)}))
+        self.assertIs(keep_apart(apart, 1, [(4, 4)]), apart)
+        # A longer wording over a mention stays apart; a mention over it takes that back.
+        longer = checked(keep_apart(add_entity(start, [(4, 4)], "person"), 2, [(4, 5)]))
+        self.assertEqual(longer.aparts, {Apart((4, 5), 2)})
+        short = checked(keep_apart(start, 1, [(2, 2)]))
+        self.assertEqual((mentioned(short), short.aparts), ([("Иван Петров", 1)], frozenset()))
+        # A speaker's name too, whether it named another entity or none.
+        named = add_entity(name_speaker(start, 2, "Иван"), [], "person", speakers=[2])
+        kept = checked(keep_apart(named, 1, speakers=[2]))
+        self.assertEqual(kept.speakers, {2: SpeakerName("Иван", 2, frozenset({1}))})
+        for spans, speakers, entity in (([(4, 4)], [], 7), ([(3, 4)], [], 1), ([], [1], 1)):
+            with self.assertRaises(EditError):
+                keep_apart(named, entity, spans, speakers)
 
     def test_what_was_apart_from_a_joined_entity_is_apart_from_the_one_joined_into(self):
         start = interview_of("Иван и Иван и Ваня")
         start = add_entity(start, [(1, 1), (3, 3)], "person")
-        start = add_entity(move_out(start, [(3, 3)]), [(5, 5)], "person")
+        start = add_entity(keep_apart(start, 1, [(3, 3)]), [(5, 5)], "person")
         joined = checked(join_entities(start, 1, 2))
         self.assertEqual(joined.aparts, {Apart((3, 3), 2)})
         # Unless it is one of the two: joining them says they belong together.
@@ -313,11 +330,14 @@ class OtherDecisionTests(unittest.TestCase):
         start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
         flagged = checked(dismiss(start, [(2, 2)], PROOFREADING))
         self.assertEqual(flagged.mentions, start.mentions)
-        thrown = checked(dismiss(flagged, [(2, 2), (4, 4)], PERSONAL_DATA))
+        thrown = checked(dismiss(flagged, [(2, 3), (4, 4)], PERSONAL_DATA))
         self.assertEqual((thrown.mentions, thrown.entities), (frozenset(), {}))
-        back = checked(restore(thrown, [(2, 2)]))
+        back = checked(restore(thrown, [(2, 3)]))
         self.assertEqual(back.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((4, 4), PERSONAL_DATA)})
-        self.assertIs(restore(back, [(2, 2)]), back)
+        self.assertIs(restore(back, [(2, 3)]), back)
+        # A mention that only shares words with them stays: the "no" was to another wording.
+        for other in ((3, 3), (1, 2), (1, 3)):
+            self.assertEqual(checked(dismiss(start, [other], PERSONAL_DATA)).mentions, start.mentions)
 
     def test_topic_marks_are_placed_renamed_and_removed(self):
         start = interview_of("раз", "два")
@@ -354,10 +374,9 @@ class OtherDecisionTests(unittest.TestCase):
     def test_a_speakers_name_is_moved_like_any_place(self):
         start = name_speaker(interview_of("раз", "два Ирина"), 2, "Ирина")
         start = add_entity(start, [(3, 3)], "person", speakers=[2])
-        out = checked(move_out(start, speakers=[2]))
+        out = checked(keep_apart(start, 1, speakers=[2]))
         self.assertEqual(out.speakers, {2: SpeakerName("Ирина", None, frozenset({1}))})
-        with self.assertRaises(EditError):
-            move_out(out, speakers=[2])
+        self.assertIs(keep_apart(out, 1, speakers=[2]), out)
         # In an entity of its own, it is still apart from the first.
         own = checked(add_entity(out, [], "person", speakers=[2]))
         self.assertEqual(own.speakers, {2: SpeakerName("Ирина", 2, frozenset({1}))})
@@ -487,9 +506,8 @@ class AnySequenceOfActionsTests(unittest.TestCase):
             return add_mentions(before, [span], rng.choice(entities), speakers=named)
         if kind == "remove" and before.mentions:
             return remove_mention(before, rng.choice(sorted(before.mentions, key=str)).span)
-        if kind == "out" and before.mentions:
-            held = [speaker for speaker in named if before.speakers[speaker].entity]
-            return move_out(before, [rng.choice(sorted(before.mentions, key=str)).span], held)
+        if kind == "out" and entities:
+            return keep_apart(before, rng.choice(entities), [span], named)
         if kind == "join" and entities:
             return join_entities(before, rng.choice(entities), rng.choice(entities))
         if kind == "decision" and entities:

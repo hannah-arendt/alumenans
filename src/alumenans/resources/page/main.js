@@ -44,12 +44,15 @@ import {
   dragEnded,
   dragMoved,
   hideAnonMenu,
+  hideMarkHint,
   keyClicked,
   keyFocused,
   keyGripPressed,
   keyLeft,
+  markHintClicked,
   openAnonMenu,
   openAnonymizer,
+  placeMarkHint,
   redoAnon,
   renderAnon,
   renderSetup,
@@ -355,6 +358,16 @@ $("key").addEventListener("pointerdown", keyGripPressed);
 window.addEventListener("pointermove", dragMoved);
 window.addEventListener("pointerup", dragEnded);
 $("anonymizerView").addEventListener("contextmenu", openAnonMenu);
+/* The hint by selected words: placed when the mouse lets go of them, gone
+   when nothing is selected or the text moves under it. */
+$("sheet").addEventListener("mouseup", () => setTimeout(placeMarkHint));
+$("sheet").addEventListener("scroll", hideMarkHint);
+document.addEventListener("selectionchange", () => {
+  if (window.getSelection().isCollapsed) hideMarkHint();
+});
+// Pressing the hint must not take the selection it is about.
+$("markHint").addEventListener("mousedown", event => event.preventDefault());
+$("markHint").addEventListener("click", markHintClicked);
 document.addEventListener("keydown", event => {
   if (!$("anonymizerView").hidden && !document.querySelector("dialog[open]")) anonKeyPressed(event);
 });

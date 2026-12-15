@@ -114,10 +114,11 @@ export function samePseudonym(groups, group){
 
 /* What a typed pseudonym asks for: "visible" when a masked group's field
    was emptied, "mask" when it says something new, null when nothing is to
-   be done. */
+   be done. A field left as it was asks for nothing, whatever the group
+   shows: selecting saves nothing. */
 export function typedCommand(group, value){
   const typed = value.trim();
   if (!typed) return group.decision === "masked" ? "visible" : null;
-  if (group.decision === "masked" && typed === group.pseudonym && !hasFree(group)) return null;
+  if (group.decision === "masked" && typed === group.pseudonym) return null;
   return "mask";
 }

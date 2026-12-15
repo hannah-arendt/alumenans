@@ -19,7 +19,7 @@ from alumenans.document.interview import (
     add_entity,
     add_mentions,
     dismiss,
-    move_out,
+    keep_apart,
     name_speaker,
     rename,
     retext,
@@ -295,7 +295,7 @@ class GroupTests(unittest.TestCase):
         saved = add_entity(Interview(transcript=transcript), [(1, 2)], "person")
         saved = add_entity(saved, [(4, 5), (7, 7)], "person")
         # Out of the second, it reads like the first; out of both, like nothing.
-        once = move_out(saved, [(7, 7)])
+        once = keep_apart(saved, 2, [(7, 7)])
         self.assertEqual(
             self.grouped(once, findings),
             [
@@ -303,7 +303,7 @@ class GroupTests(unittest.TestCase):
                 (["Наталья Сидорова"], [], 2, "person", "Персона 2"),
             ],
         )
-        twice = move_out(add_mentions(once, [(7, 7)], 1), [(7, 7)])
+        twice = keep_apart(add_mentions(once, [(7, 7)], 1), 1, [(7, 7)])
         self.assertEqual(
             self.grouped(twice, findings)[2], ([], ["Наталья"], None, "person", "Персона 3")
         )
@@ -342,7 +342,7 @@ class GroupTests(unittest.TestCase):
             [(["Зарема"], ["Зарема?", "Зарема Ахмедова."], 1, "person", "Персона 1")],
         )
         # Moved out, the name is a group of its own.
-        out = move_out(add_mentions(by_text, [], 1, speakers=[2]), speakers=[2])
+        out = keep_apart(add_mentions(by_text, [], 1, speakers=[2]), 1, speakers=[2])
         self.assertEqual(self.grouped(out, [])[0], ([], ["Зарема"], None, "person", "Персона 1"))
         # A name that reads like nothing in the text stands alone.
         other = name_speaker(named, 1, "Анна")
@@ -386,7 +386,7 @@ class GroupTests(unittest.TestCase):
         self.assertEqual(new.entities[2].decision, Masked())
         # Not in one of another category, and not in one it was moved out of.
         self.assertEqual(mark(start, (4, 4), "org", RU).entities.keys(), {1, 2})
-        out = move_out(known, [(4, 4)])
+        out = keep_apart(known, 1, [(4, 4)])
         self.assertEqual(mark(out, (4, 4), "person", RU).entities.keys(), {1, 2})
 
     def test_a_decision_outlives_the_finding_and_a_new_finding_is_open(self):
@@ -526,6 +526,38 @@ class CommandTests(unittest.TestCase):
             key.move_out(moved, self.findings, RU, "w11-11")  # the only place it has
         with self.assertRaises(EditError):
             key.move_out(moved, self.findings, RU, "w99-99")
+
+    def test_a_new_place_of_a_saved_group_is_moved_out_without_having_been_in_it(self):
+        saved = add_entity(self.start, [(1, 2)], "person", Visible())
+        saved = add_entity(saved, [(4, 4)], "person")
+        self.assertEqual(self.shown(saved)[:2], [
+            ("e1", Visible(), ["w1-2", "w6-6?", "w11-11?"]), ("e2", Masked(), ["w4-4", "s2?", "w9-9?"]),
+        ])
+        out, entity = key.move_out(saved, self.findings, RU, "w6-6")
+        self.assertEqual((entity, out.mentions, len(out.aparts)), (1, saved.mentions, 1))
+        self.assertEqual(self.shown(out)[0], ("e1", Visible(), ["w1-2", "w11-11?"]))
+        self.assertIn(("w6-6", None, ["w6-6?"]), self.shown(out))
+        # A speaker's name that waits as new.
+        name, entity = key.move_out(saved, self.findings, RU, "s2")
+        self.assertEqual((entity, name.speakers[2].apart), (2, {2}))
+        self.assertIn(("s2", None, ["s2?"]), self.shown(name))
+
+    def test_a_new_place_that_lies_over_a_fixed_one_is_moved_out_and_replaces_it_when_saved(self):
+        saved = add_entity(self.start, [(1, 1)], "person")
+        self.assertEqual(self.shown(saved)[0], ("e1", Masked(), ["w1-1", "w1-2?", "w6-6?"]))
+        out, _ = key.move_out(saved, self.findings, RU, "w1-2")
+        # The longer wording is another group now; the short place is still fixed.
+        self.assertEqual(self.shown(out)[:2], [("e1", Masked(), ["w1-1", "w6-6?"]), ("w1-2", None, ["w1-2?", "w11-11?"])])
+        # Masked, it takes the place of the short one: no word is in two saved places.
+        masked, entity = key.mask(out, self.findings, RU, "w1-2", None)
+        self.assertEqual(self.shown(masked)[0], (f"e{entity}", Masked(), ["w1-2", "w6-6?", "w11-11"]))
+        self.assertEqual(masked.entities.keys(), {entity})
+
+    def test_a_new_place_that_is_not_personal_data_leaves_the_fixed_one_it_lies_over(self):
+        saved = add_entity(self.start, [(1, 1)], "person")
+        self.assertEqual(self.shown(saved)[0], ("e1", Masked(), ["w1-1", "w1-2?", "w6-6?"]))
+        thrown = key.dismiss(saved, self.findings, [(1, 2)])
+        self.assertEqual(self.shown(thrown)[0], ("e1", Masked(), ["w1-1", "w6-6?"]))
 
     def test_words_no_detector_found_are_fixed_again_when_moved_out(self):
         marked = mark(mark(self.start, (15, 15), "person", RU), (3, 3), "person", RU)

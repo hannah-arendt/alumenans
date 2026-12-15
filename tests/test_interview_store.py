@@ -19,7 +19,7 @@ from alumenans.document.interview import (
     dismiss,
     edit,
     join_entities,
-    move_out,
+    keep_apart,
     name_speaker,
     remove_mention,
     rename,
@@ -153,8 +153,8 @@ class InterviewStoreTests(unittest.TestCase):
                         lambda: set_decision(current, dice.choice(entities), Visible()),
                         lambda: rename(current, dice.choice(entities), dice.choice(texts)),
                         lambda: remove_mention(current, (word, word)),
-                        lambda: move_out(current, [(word, word)]),
-                        lambda: move_out(current, speakers=[turn.speaker]),
+                        lambda: keep_apart(current, dice.choice(entities), [(word, word)]),
+                        lambda: keep_apart(current, dice.choice(entities), speakers=[turn.speaker]),
                         lambda: dismiss(current, [(word, word)], dice.choice([PROOFREADING, PERSONAL_DATA])),
                         lambda: set_topic(current, turn.id, dice.choice(texts)),
                         lambda: name_speaker(current, turn.speaker, dice.choice(texts)),
@@ -221,12 +221,12 @@ class InterviewStoreTests(unittest.TestCase):
         start = Interview(transcript=machine)
         decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
         decided = add_entity(decided, [(6, 7)], "place:city", Visible())
-        decided = rename(move_out(decided, [(4, 4)]), 2, "The town")
+        decided = rename(keep_apart(decided, 1, [(4, 4)]), 2, "The town")
         decided = dismiss(decided, [(2, 3)], PROOFREADING)
         decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
         decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
         decided = add_mentions(name_speaker(decided, 2, "Maria"), [], 1, speakers=[2])
-        decided = name_speaker(move_out(decided, speakers=[2]), 1, "Anna")
+        decided = name_speaker(keep_apart(decided, 1, speakers=[2]), 1, "Anna")
         decided = add_mentions(decided, [], 1, speakers=[1])
         self.assertEqual((len(decided.aparts), decided.speakers[2].apart), (1, {1}))
         validate(decided)

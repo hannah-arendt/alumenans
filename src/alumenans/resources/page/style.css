@@ -645,6 +645,13 @@ kbd{
   display:flex; gap:14px; justify-content:space-between;
 }
 .anon-menu button small{color:var(--ink-soft)}
+/* By words selected in the anonymization text: what they can be marked as. */
+.mark-hint{
+  position:fixed; z-index:45; padding:3px 9px; font-size:12.5px;
+  background:var(--ink); color:var(--paper-raised); border-color:var(--ink);
+  border-radius:4px; box-shadow:0 4px 14px rgba(0,0,0,.2);
+}
+.mark-hint:hover:not(:disabled){background:#000; border-color:#000}
 /* A line that says what just happened, and offers to take it back. */
 .toast{
   position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:70;
