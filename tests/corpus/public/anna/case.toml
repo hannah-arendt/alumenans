@@ -1,0 +1,10 @@
+# One recording of the test corpus. See tests/corpus/README.md.
+
+# The recording, relative to this folder.
+audio = "anna.m4a"
+
+# Language of the recording.
+language = "ru"
+
+# Number of people speaking.
+speakers = 2

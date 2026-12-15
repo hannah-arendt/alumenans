@@ -101,7 +101,6 @@ def read_case(number: int, case: corpus.Case) -> Read:
     from alumenans.document.transcript import from_machine_turns
 
     corpus._detection_models(case.pack)
-    corpus._reset_shared_state(case)
     text = case.reference_path.read_text(encoding="utf-8")
     reference, marks = corpus.parse_marked_reference(text, case.pack)
     spoken = [(turn, found) for turn, found in zip(reference.turns, marks) if turn.text.strip()]

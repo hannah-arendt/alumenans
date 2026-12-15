@@ -660,7 +660,7 @@ def proofread_whole(corpus, case):
     One turn, because the person's turns are not cut where the machine's
     are; the words and their times are what is being checked."""
 
-    machine_turns = corpus.load_transcript(case)["turns"]
+    machine_turns = corpus.accepted_transcript(case)["turns"]
     words = [word for turn in machine_turns for word in turn.get("words") or ()]
     machine = from_machine_turns([{"speaker": 1, "words": words}])
     reference, _ = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"), case.pack)

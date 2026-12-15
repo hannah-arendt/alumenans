@@ -1,0 +1,194 @@
+{
+ "groups": [
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 16,
+     "text": "Юля",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 935,
+     "text": "BTB",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 1125,
+     "text": "Ваня Зайчик",
+     "turn": 6
+    },
+    {
+     "start": 1158,
+     "text": "Ваней Зайчиком",
+     "turn": 6
+    },
+    {
+     "start": 1702,
+     "text": "Ваней Зайчиком",
+     "turn": 6
+    },
+    {
+     "start": 1785,
+     "text": "Ваню",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "other",
+   "places": [
+    {
+     "start": 1405,
+     "text": "навальнятами",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 1540,
+     "text": "Навального",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1841,
+     "text": "московском",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 2236,
+     "text": "России",
+     "turn": 6
+    },
+    {
+     "start": 3393,
+     "text": "России",
+     "turn": 6
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 3511,
+     "text": "Сербию",
+     "turn": 6
+    },
+    {
+     "start": 274,
+     "text": "Сербией",
+     "turn": 8
+    },
+    {
+     "start": 288,
+     "text": "Сербии",
+     "turn": 8
+    },
+    {
+     "start": 773,
+     "text": "Сербию",
+     "turn": 8
+    },
+    {
+     "start": 974,
+     "text": "Сербию",
+     "turn": 8
+    },
+    {
+     "start": 43,
+     "text": "Сербии",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 264,
+     "text": "Грузией",
+     "turn": 8
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 711,
+     "text": "Новосибирске",
+     "turn": 8
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 840,
+     "text": "Панчево",
+     "turn": 8
+    },
+    {
+     "start": 202,
+     "text": "Панчево",
+     "turn": 9
+    },
+    {
+     "start": 42,
+     "text": "Панчево",
+     "turn": 10
+    },
+    {
+     "start": 87,
+     "text": "Панчево",
+     "turn": 10
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 904,
+     "text": "Белградом",
+     "turn": 8
+    },
+    {
+     "start": 55,
+     "text": "Белграде",
+     "turn": 10
+    },
+    {
+     "start": 262,
+     "text": "Белграде",
+     "turn": 10
+    }
+   ]
+  }
+ ]
+}

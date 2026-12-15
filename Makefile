@@ -13,7 +13,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-bucket corpus-push corpus-pull worker-help startup-check set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private worker-help startup-check set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -49,29 +49,48 @@ self-test: $(PY) ## Check the install works, without a window or models (what CI
 walk: $(PY) ## Walk through the real page in a hidden window, in a temporary study (after a change to how the page and Python talk)
 	PYTHONPATH=src $(PY) tools/walk.py
 
-corpus: $(PY) ## Test corpus of real recordings (A="list" | "transcribe" | "draft" | "run" | "accept" | "metrics")
+corpus: $(PY) ## Test corpus of real recordings (A="list" | "transcribe" | "run" | "accept" | "metrics" | ...)
 	PYTHONPATH=src $(PY) tools/corpus.py $(or $(A),list)
 
-# The private cases are in no repository. Whoever keeps theirs in a Google
-# Cloud Storage bucket names it in ALUMENANS_CORPUS_BUCKET (gs://name, no
-# trailing slash) and mirrors it with the two targets below, which need gcloud.
-# Neither deletes anything, and of two copies of a file the newer one stays.
+# Recordings are in no repository: they are too big. Those of the public
+# cases are in a Google Cloud Storage bucket that anyone can read. The private
+# cases are whole in another bucket, which whoever keeps them names in
+# ALUMENANS_CORPUS_BUCKET (gs://name, no trailing slash); without it the
+# private part is left alone. The two targets below need gcloud. Neither
+# deletes anything, and of two copies of a file the newer one stays.
+CORPUS_PUBLIC_BUCKET := gs://al-alumenans-corpus-public
+CORPUS_PUBLIC  := tests/corpus/public
 CORPUS_PRIVATE := tests/corpus/private
-CORPUS_RSYNC   := gcloud storage rsync --skip-if-dest-has-newer-mtime --exclude='(^|/)out/|\.DS_Store$$'
+CORPUS_RSYNC   := gcloud storage rsync --skip-if-dest-has-newer-mtime
+# What is left out of a copy: of a private case its scratch output, of a
+# public case everything but the recording.
+CORPUS_WHOLE   := --exclude='(^|/)out/|\.DS_Store$$'
+CORPUS_AUDIO   := --exclude='^(?!.*\.(m4a|mp3|wav|ogg|mp4)$$)'
+CORPUS_BUCKETS := public $(if $(ALUMENANS_CORPUS_BUCKET),private)
 
-corpus-bucket:
-	@test -n "$(ALUMENANS_CORPUS_BUCKET)" || { echo "Set ALUMENANS_CORPUS_BUCKET to the bucket of your private cases (see tests/corpus/README.md)."; exit 1; }
+corpus-push: $(CORPUS_BUCKETS:%=corpus-push-%) ## Copy the public recordings, and the private cases, to their buckets
 
-corpus-push: corpus-bucket ## Copy the private cases to the bucket in ALUMENANS_CORPUS_BUCKET
-	@for manifest in $(CORPUS_PRIVATE)/*/case.toml; do \
+corpus-pull: $(CORPUS_BUCKETS:%=corpus-pull-%) ## Copy the public recordings, and the private cases, from their buckets
+
+corpus-push-public:
+	@for manifest in $(wildcard $(CORPUS_PUBLIC)/*/case.toml); do \
 		name=$$(basename $$(dirname $$manifest)); \
-		$(CORPUS_RSYNC) --recursive $(CORPUS_PRIVATE)/$$name $(ALUMENANS_CORPUS_BUCKET)/$$name || exit 1; \
+		$(CORPUS_RSYNC) $(CORPUS_AUDIO) --recursive $(CORPUS_PUBLIC)/$$name $(CORPUS_PUBLIC_BUCKET)/$$name || exit 1; \
 	done
-	@$(CORPUS_RSYNC) $(CORPUS_PRIVATE) $(ALUMENANS_CORPUS_BUCKET)
 
-corpus-pull: corpus-bucket ## Copy the private cases from the bucket in ALUMENANS_CORPUS_BUCKET
+corpus-push-private:
+	@for manifest in $(wildcard $(CORPUS_PRIVATE)/*/case.toml); do \
+		name=$$(basename $$(dirname $$manifest)); \
+		$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(CORPUS_PRIVATE)/$$name $(ALUMENANS_CORPUS_BUCKET)/$$name || exit 1; \
+	done
+	@$(CORPUS_RSYNC) $(CORPUS_WHOLE) $(CORPUS_PRIVATE) $(ALUMENANS_CORPUS_BUCKET)
+
+corpus-pull-public:
+	@$(CORPUS_RSYNC) --recursive $(CORPUS_PUBLIC_BUCKET) $(CORPUS_PUBLIC)
+
+corpus-pull-private:
 	@mkdir -p $(CORPUS_PRIVATE)
-	@$(CORPUS_RSYNC) --recursive $(ALUMENANS_CORPUS_BUCKET) $(CORPUS_PRIVATE)
+	@$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(ALUMENANS_CORPUS_BUCKET) $(CORPUS_PRIVATE)
 
 worker-help: $(PY) ## Show the transcription worker's command-line options
 	$(PY) -m alumenans.transcription.worker --help

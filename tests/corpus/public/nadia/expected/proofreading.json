@@ -1,0 +1,786 @@
+{
+ "flags": [
+  {
+   "id": "flag-1-1",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.508,
+   "span": [
+    1,
+    1
+   ],
+   "suggestion": "к",
+   "text": "X"
+  },
+  {
+   "id": "flag-36-36",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.385,
+   "span": [
+    36,
+    36
+   ],
+   "suggestion": "Ага А-а",
+   "text": "Ага.—-а"
+  },
+  {
+   "id": "flag-71-71",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    71,
+    71
+   ],
+   "suggestion": null,
+   "text": "анонимизировано"
+  },
+  {
+   "id": "flag-197-197",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.471,
+   "span": [
+    197,
+    197
+   ],
+   "suggestion": "увидела",
+   "text": "увиздела"
+  },
+  {
+   "id": "flag-206-206",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    206,
+    206
+   ],
+   "suggestion": null,
+   "text": "Пакмана"
+  },
+  {
+   "id": "flag-266-266",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    266,
+    266
+   ],
+   "suggestion": null,
+   "text": "131-й"
+  },
+  {
+   "id": "flag-311-311",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.586,
+   "span": [
+    311,
+    311
+   ],
+   "suggestion": "передники",
+   "text": "передникие"
+  },
+  {
+   "id": "flag-348-348",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.533,
+   "span": [
+    348,
+    348
+   ],
+   "suggestion": null,
+   "text": "Bacic"
+  },
+  {
+   "id": "flag-402-402",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.294,
+   "span": [
+    402,
+    402
+   ],
+   "suggestion": null,
+   "text": "Cosmopolitan"
+  },
+  {
+   "id": "flag-463-463",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.681,
+   "span": [
+    463,
+    463
+   ],
+   "suggestion": "лина",
+   "text": "лижна"
+  },
+  {
+   "id": "flag-466-466",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.315,
+   "span": [
+    466,
+    466
+   ],
+   "suggestion": "вижу в",
+   "text": "виж"
+  },
+  {
+   "id": "flag-467-467",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.36,
+   "span": [
+    467,
+    467
+   ],
+   "suggestion": "бэйсике",
+   "text": "бэсике"
+  },
+  {
+   "id": "flag-469-469",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.331,
+   "span": [
+    469,
+    469
+   ],
+   "suggestion": "бейсик",
+   "text": "бесик"
+  },
+  {
+   "id": "flag-566-566",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    566,
+    566
+   ],
+   "suggestion": null,
+   "text": "бакалаври"
+  },
+  {
+   "id": "flag-580-580",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    580,
+    580
+   ],
+   "suggestion": "Бакалавре",
+   "text": "Балавре"
+  },
+  {
+   "id": "flag-601-601",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.42,
+   "span": [
+    601,
+    601
+   ],
+   "suggestion": null,
+   "text": "Бертранейер"
+  },
+  {
+   "id": "flag-607-607",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    607,
+    607
+   ],
+   "suggestion": "Цюрихе",
+   "text": "Цурихе"
+  },
+  {
+   "id": "flag-610-610",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.798,
+   "span": [
+    610,
+    610
+   ],
+   "suggestion": "Т Х",
+   "text": "этоХ"
+  },
+  {
+   "id": "flag-612-612",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.388,
+   "span": [
+    612,
+    612
+   ],
+   "suggestion": null,
+   "text": "TЭH"
+  },
+  {
+   "id": "flag-644-644",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    644,
+    644
+   ],
+   "suggestion": "рассказал",
+   "text": "рассказавал"
+  },
+  {
+   "id": "flag-657-657",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.601,
+   "span": [
+    657,
+    657
+   ],
+   "suggestion": null,
+   "text": "Шалытов"
+  },
+  {
+   "id": "flag-757-757",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    757,
+    757
+   ],
+   "suggestion": "Эллинкой",
+   "text": "Элинкой"
+  },
+  {
+   "id": "flag-767-767",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.414,
+   "span": [
+    767,
+    767
+   ],
+   "suggestion": "как",
+   "text": "как-как"
+  },
+  {
+   "id": "flag-815-815",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    815,
+    815
+   ],
+   "suggestion": null,
+   "text": "я-я-я"
+  },
+  {
+   "id": "flag-893-893",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    893,
+    893
+   ],
+   "suggestion": null,
+   "text": "очень-очень"
+  },
+  {
+   "id": "flag-965-965",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.389,
+   "span": [
+    965,
+    965
+   ],
+   "suggestion": null,
+   "text": "пост-дог"
+  },
+  {
+   "id": "flag-966-966",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.575,
+   "span": [
+    966,
+    966
+   ],
+   "suggestion": null,
+   "text": "Пост-Dг"
+  },
+  {
+   "id": "flag-1009-1009",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.582,
+   "span": [
+    1009,
+    1009
+   ],
+   "suggestion": "поездок",
+   "text": "пздок"
+  },
+  {
+   "id": "flag-1039-1039",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.503,
+   "span": [
+    1039,
+    1039
+   ],
+   "suggestion": null,
+   "text": "ГЛазани.а"
+  },
+  {
+   "id": "flag-1054-1054",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1054,
+    1054
+   ],
+   "suggestion": null,
+   "text": "Кунчак"
+  },
+  {
+   "id": "flag-1131-1131",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.489,
+   "span": [
+    1131,
+    1131
+   ],
+   "suggestion": null,
+   "text": "поздоков"
+  },
+  {
+   "id": "flag-1143-1143",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.541,
+   "span": [
+    1143,
+    1143
+   ],
+   "suggestion": "всю",
+   "text": "всюда"
+  },
+  {
+   "id": "flag-1160-1160",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.557,
+   "span": [
+    1160,
+    1160
+   ],
+   "suggestion": "В",
+   "text": "Ва"
+  },
+  {
+   "id": "flag-1161-1161",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.615,
+   "span": [
+    1161,
+    1161
+   ],
+   "suggestion": "стати",
+   "text": "стади"
+  },
+  {
+   "id": "flag-1162-1162",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.692,
+   "span": [
+    1162,
+    1162
+   ],
+   "suggestion": null,
+   "text": "Conнеeticd"
+  },
+  {
+   "id": "flag-1169-1169",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.265,
+   "span": [
+    1169,
+    1169
+   ],
+   "suggestion": null,
+   "text": "Ньюхевен"
+  },
+  {
+   "id": "flag-1183-1183",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.509,
+   "span": [
+    1183,
+    1183
+   ],
+   "suggestion": "интегрировалась",
+   "text": "интеервировалась"
+  },
+  {
+   "id": "flag-1184-1184",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.37,
+   "span": [
+    1184,
+    1184
+   ],
+   "suggestion": "в Университете",
+   "text": "вУниверситете"
+  },
+  {
+   "id": "flag-1185-1185",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1185,
+    1185
+   ],
+   "suggestion": null,
+   "text": "Райс"
+  },
+  {
+   "id": "flag-1189-1189",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.731,
+   "span": [
+    1189,
+    1189
+   ],
+   "suggestion": null,
+   "text": "Питзсбурге"
+  },
+  {
+   "id": "flag-1194-1194",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.406,
+   "span": [
+    1194,
+    1194
+   ],
+   "suggestion": null,
+   "text": "Корнеге"
+  },
+  {
+   "id": "flag-1195-1195",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.318,
+   "span": [
+    1195,
+    1195
+   ],
+   "suggestion": "Мелен",
+   "text": "Мелан"
+  },
+  {
+   "id": "flag-1214-1214",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.582,
+   "span": [
+    1214,
+    1214
+   ],
+   "suggestion": null,
+   "text": "Масатюсицы"
+  },
+  {
+   "id": "flag-1216-1216",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1216,
+    1216
+   ],
+   "suggestion": null,
+   "text": "собеседовалась"
+  },
+  {
+   "id": "flag-1218-1218",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1218,
+    1218
+   ],
+   "suggestion": null,
+   "text": "MIT"
+  },
+  {
+   "id": "flag-1303-1303",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.731,
+   "span": [
+    1303,
+    1303
+   ],
+   "suggestion": null,
+   "text": "Пнтока"
+  },
+  {
+   "id": "flag-1307-1307",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1307,
+    1307
+   ],
+   "suggestion": null,
+   "text": "Солар"
+  },
+  {
+   "id": "flag-1308-1308",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.547,
+   "span": [
+    1308,
+    1308
+   ],
+   "suggestion": "Ле Дама",
+   "text": "Лезама"
+  },
+  {
+   "id": "flag-1311-1311",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.671,
+   "span": [
+    1311,
+    1311
+   ],
+   "suggestion": null,
+   "text": "профессорMIT"
+  },
+  {
+   "id": "flag-1316-1316",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.293,
+   "span": [
+    1316,
+    1316
+   ],
+   "suggestion": null,
+   "text": "ресч"
+  },
+  {
+   "id": "flag-1320-1320",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.571,
+   "span": [
+    1320,
+    1320
+   ],
+   "suggestion": "я",
+   "text": "вид-я"
+  },
+  {
+   "id": "flag-1390-1390",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.309,
+   "span": [
+    1390,
+    1390
+   ],
+   "suggestion": null,
+   "text": "трали-вали"
+  },
+  {
+   "id": "flag-1478-1478",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.461,
+   "span": [
+    1478,
+    1478
+   ],
+   "suggestion": "что",
+   "text": "чтоё"
+  },
+  {
+   "id": "flag-1498-1498",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.557,
+   "span": [
+    1498,
+    1498
+   ],
+   "suggestion": "ему",
+   "text": "иему"
+  },
+  {
+   "id": "flag-1513-1513",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1513,
+    1513
+   ],
+   "suggestion": "э-э-э я",
+   "text": "э-э-э-я"
+  },
+  {
+   "id": "flag-1579-1579",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.457,
+   "span": [
+    1579,
+    1579
+   ],
+   "suggestion": "Можно",
+   "text": "моожно"
+  },
+  {
+   "id": "flag-1592-1592",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.39,
+   "span": [
+    1592,
+    1592
+   ],
+   "suggestion": "непросто",
+   "text": "не-непросто"
+  }
+ ]
+}

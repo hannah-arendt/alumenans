@@ -1,84 +1,122 @@
 # Test corpus
 
 Real recordings that the pipeline is run on, stage by stage. `tools/corpus.py`
-does the work; `tests/test_corpus.py` runs the same checks as tests and skips
-them on a machine that has no recordings.
+does the work; `tests/test_corpus.py` runs the same check as tests and skips
+it on a machine that has no cases.
 
-- `private/` is ignored by git. Recordings that must not be published go here.
-- `public/` is committed. It is empty until there are recordings that can be shared.
-
-Another folder of cases can be added with the `ALUMENANS_CORPUS` environment
-variable.
+- `public/` is committed, all but the recordings.
+- `private/` is ignored by git. Cases that must not be published go here.
 
 ## One case
 
 ```
-private/my-interview/
-  case.toml                  what the recording is (written by `new`)
-  recording.m4a              the recording
-  notes.txt                  optional: the researcher's notes
-  cache/transcript.json      machine transcript (written by `transcribe`)
-  reference.txt              the transcript as a person hears it, personal data marked
-  expected/<stage>.json      accepted output of each stage (written by `accept`)
-  expected/baseline.json     accepted quality numbers (written by `accept`)
-  out/<stage>.json           current output, for looking at a diff (ignored by git)
+public/my-interview/
+  case.toml                   the recording's file name, language, number of speakers
+  recording.m4a               the recording (never in git: see "Where a case is kept")
+  reference.txt               the transcript as a person hears it, personal data marked
+  expected/transcript.json    the accepted machine transcript
+  expected/proofreading.json  the accepted proofreading flags on that transcript
+  expected/detection.json     the accepted findings of personal data in the reference's words
+  expected/grouping.json      the accepted groups of the reference's marks
+  out/<stage>.json            an output that differs from the accepted one (ignored by git)
 ```
 
-Three roles: a person provides `case.toml`, the recording and
-`reference.txt`; the machine produces `cache/` and `expected/`, which are
-committed for a public case; `out/` is scratch.
+A person provides `case.toml`, the recording and `reference.txt`. The program
+has four stages, each with one input:
+
+| Stage | Reads | Runs on |
+|---|---|---|
+| `transcript` | the recording | `transcribe` only: it is slow and needs the speech models |
+| `proofreading` | `expected/transcript.json` | `run`, the tests |
+| `detection` | `reference.txt`, without its marks | `run`, the tests |
+| `grouping` | `reference.txt`, with its marks but not their numbers | `run`, the tests |
+
+The search for personal data reads the reference and not the machine
+transcript, because in the app anonymization comes after proofreading.
+Grouping reads the reference's marks and not what the search found, so that
+it is judged on its own: it is given every mark as a finding, as when a
+person opens the key and has decided nothing yet.
+
+`expected/` holds the output of each stage that a person accepted. An output
+that differs from it waits in `out/` until it is accepted or the code is
+changed back; an empty `out/` means nothing waits. That is the only check
+there is: the output of a stage is the accepted one.
+
+## The numbers
+
+The numbers say how far an output is from the reference. They are computed
+when they are asked for and kept nowhere.
+
+| Number | Of the stage | Says |
+|---|---|---|
+| `wer` | `transcript` | the share of the reference's words the transcript got wrong |
+| `speaker_error_rate` | `transcript` | the share of speech given to the wrong voice |
+| `flag_precision` | `proofreading` | the share of the flags that are on a word the reference corrects |
+| `flag_recall` | `proofreading` | the share of the words the reference corrects that have a flag |
+| `detection_recall` | `detection` | the share of the reference's marks that were found |
+| `detection_precision` | `detection` | the share of the findings that are on a mark |
+| `category_accuracy` | `detection` | of the marks that were found, the share with the right category |
+| `grouping_precision` | `grouping` | of the pairs of marks the program put in one group, the share that name one thing |
+| `grouping_recall` | `grouping` | of the pairs of marks that name one thing, the share the program put in one group |
+
+No test judges them. A number moves only when an output or the reference
+does; a changed output is shown with the numbers that moved, before and
+after, and accepting it is the decision that the new numbers are fine.
+
+## Commands
+
+```
+make corpus A=list                        # the cases and what each one has
+make corpus A="new my-interview"          # creates private/my-interview/case.toml (--public for the other part)
+make corpus A="transcribe my-interview"   # slow: speech recognition; shows what changed in the turns
+make corpus A=run                         # proofreading, detection and grouping: what changed, with a diff and the numbers
+make corpus A=accept                      # what waits in out/ becomes the accepted output
+make corpus A=metrics                     # the numbers of the accepted output
+make corpus A=flags                       # the flags and the speech model's confidence against the wrong words
+make corpus A=sources                     # what each source of the personal-data search adds
+make test T=tests.test_corpus
+```
+
+A command that is given no case name takes every case. `accept` runs
+nothing: it moves the files that `transcribe` and `run` left in `out/`, so
+what is accepted is what was looked at. After a new transcript is accepted,
+run again: the flags are made on the accepted transcript.
+
+The models are taken from this checkout's models folder (`src/models/`).
+`python -m alumenans.models ru` puts the models of a language there.
+`ALUMENANS_MODELS` names another models folder, such as an installed copy's.
+
+`sources` prints Markdown tables and lists to read
+(`tools/corpus_sources.py`). It names cases by number, in the order of
+`list`; the lists still quote the recordings. It keeps what each source
+returned in the case's `out/` folder, so only the first run is slow.
 
 ## Adding a recording
 
 ```
-make corpus A="new my-interview"         # creates private/my-interview/case.toml
+make corpus A="new my-interview"
 #   copy the recording into the folder, set its name and the speaker count in case.toml
-make corpus A="transcribe my-interview"  # slow: speech recognition, once
-make corpus A="accept my-interview"      # records the current output as the starting point
-make corpus A="draft my-interview"       # writes a first reference.txt to correct
+make corpus A="transcribe my-interview"
+make corpus A="accept my-interview"
+make corpus A="draft my-interview"        # writes reference.draft.txt
+#   correct the draft and rename it to reference.txt
+make corpus A="run my-interview"
+make corpus A="accept my-interview"
 ```
-
-The models are taken from this checkout's models folder (`src/models/`).
-`python -m alumenans.models ru` puts the models of a language there: it moves
-what an earlier version of the program downloaded and downloads the rest.
-`--models DIR` or `ALUMENANS_MODELS` names another models folder, such as an
-installed copy's.
-
-## Sharing private cases
-
-`private/` is in no repository, so people who work on the same private cases
-need another way to pass them around. One is a Google Cloud Storage bucket
-that only they can read:
-
-```
-export ALUMENANS_CORPUS_BUCKET=gs://my-bucket   # in the shell profile; no trailing slash
-make corpus-pull                                # the bucket's cases into private/
-make corpus-push                                # the cases of private/ into the bucket
-```
-
-Both need `gcloud`, signed in to an account that may use the bucket. `push`
-copies the folders that have a `case.toml`, without `out/`, and the files
-directly in `private/`, such as a README; any other folder stays on the
-machine. Neither command deletes anything. Of two copies of a file the newer
-one stays, so pull before changing a reference and push after.
 
 ## The reference
 
-`reference.txt` is what the quality numbers are measured against, so a person
-has to make it. `draft` writes a starting point: the machine transcript, one
-line per turn, with the personal data the program found already marked.
+`reference.txt` is what the numbers are measured against, so a person has to
+make it. `draft` writes a starting point, `reference.draft.txt`: the accepted
+machine transcript, one line per turn, with the personal data the program
+found already marked. Nothing reads a draft. When it is checked, rename it to
+`reference.txt`.
 
 ```
-[00:04.0] Спикер 2: Меня зовут {{person:Мария Иванова}}, я живу в {{place:Казани}}.
-[00:12.0] Спикер 1: Вы знакомы с {{person:Нютой Федермессер}}?
+[00:04.0] Спикер 2: Меня зовут {{Мария Иванова|person#1}}, я живу в {{Казани|place:city#2}}.
+[00:12.0] Спикер 1: {{Маша|person#1}}, вы знакомы с {{Нютой Федермессер|person#3}}?
 [00:16.5]
 ```
-
-A new case is a draft: `case.toml` says `draft = true`. A draft is left
-out of the tests, and a command that is given no case name skips it (`run`,
-`accept`, `sources` and the others), so its numbers are never taken for
-measurements. Name the case to work on it. Delete the line when the
-reference is checked.
 
 Correct it while listening to the recording:
 
@@ -87,17 +125,24 @@ Correct it while listening to the recording:
   If two people speak within one line, split it into two lines; an approximate
   timecode for the new line is enough.
 - **Personal data.** Every name, place, organisation, contact, age or date of
-  birth goes in `{{category:fragment}}`, whether or not you would mask it.
+  birth goes in `{{fragment|category}}`, whether or not you would mask it.
   Categories: `person`, `org`, `place`, `contact`, `age`, `birth`, `other`.
+  A place may say its kind, `{{Казани|place:city}}`; the numbers are measured
+  on the category alone. An adjective made from a place is a mention of it
+  (`{{московском|place:city}}`); the name of a language is not.
   Add marks the program missed, delete marks that are wrong, fix wrong categories.
   The mark says what the fragment is. Whether to mask it is the researcher's
   decision in each study and is not recorded here: the program is judged on
   finding and classifying, not on guessing that decision.
+- **What a mark names.** A number at the end, `{{Маша|person#1}}`,
+  says which person, place or other thing the fragment names: marks with the
+  same number name the same one. The numbers themselves mean nothing. A draft
+  has none; a mark without a number takes no part in the grouping numbers.
 - The last line is a lone timecode: where the recording ends.
 
-Because the draft starts from the machine's own words, the error rate measured
-against it comes out a little too low: an error nobody noticed stays in the
-reference.
+Because the draft starts from the machine's own words and findings, the
+numbers measured against it come out a little too good: an error nobody
+noticed stays in the reference.
 
 ### Correcting it in the app
 
@@ -106,7 +151,9 @@ The app is the easier place to listen and correct. Open the recording there
 tab accept every real finding with the right category, mark what the program
 missed, and dismiss the false findings. Masking is not needed: an entity that
 is left visible is marked just the same. A finding that is neither accepted
-nor dismissed is not a mark. Then:
+nor dismissed is not a mark. Check the key as well: each group there becomes
+a number in the reference, so every place of a group must name the same
+thing, and no two groups the same one. Then:
 
 ```
 make corpus A="reference my-interview --study /path/to/study-folder"
@@ -116,39 +163,33 @@ It asks for the study password, reads the interview file that the app keeps in
 the study folder, and writes `reference.txt` from it, replacing the one that
 was there.
 
-## Checking
+## Where a case is kept
+
+Recordings are never in git: they are too big. Everything else of a public
+case is committed.
+
+| Part | `case.toml`, `reference.txt`, `expected/` | The recording |
+|---|---|---|
+| `public/` | git | a bucket that anyone can read; its address is in the `Makefile` |
+| `private/` | a bucket that only the people who work on these cases can read | the same bucket |
 
 ```
-make corpus A=run        # what changed since the accepted output, with a diff
-make corpus A=metrics    # the quality numbers, next to the baseline
-make corpus A=flags      # how well the proofreading flags point at the wrong words
-make corpus A=sources    # what each source of the personal-data search adds, and its filter
-make corpus A=accept     # the current output and numbers become the accepted ones
-make test T=tests.test_corpus
+make corpus-pull    # the buckets' files into the folders
+make corpus-push    # the folders' files into the buckets
 ```
 
-A changed stage output is not necessarily a regression. It says the output is
-different: read the diff, and accept it if the change is intended. The quality
-numbers are the judge: the test fails when one of them is worse than the
-baseline by more than the margin (`margin` in `case.toml`, 0.01 by default).
+Both need `gcloud`. Without more, they do the public part only: `pull` gets
+the recordings, which is needed only to transcribe again, and `push` sends
+the recordings and needs the right to write to that bucket.
 
-`sources` prints Markdown tables and lists to read
-(`tools/corpus_sources.py`). It names cases by number, in the order of
-`list`, so that a report can be kept without the names of private cases; the
-lists still quote the recordings. It keeps what each source returned
-in the case's `out/` folder, so only the first run is slow.
+For the private part, name its bucket:
 
-The `flag_quality` stage is a measurement kept as a snapshot. A word of the
-transcript is wrong when the reference has another word in its place, or none
-(fillers are compared in one spelling). The stage counts the flags that are on
-a wrong word and the wrong words that have a flag, and counts the words and
-the wrong words by the speech model's confidence. A change in the flags then
-shows in the diff as a change in these counts. No test judges them: more flags
-on wrong words and fewer flags elsewhere pull against each other, and which
-is worth more is for a person to say.
+```
+export ALUMENANS_CORPUS_BUCKET=gs://my-bucket   # in the shell profile; no trailing slash
+```
 
-## What is not covered yet
-
-Half of anonymization (contacts and identification numbers, grouping, pseudonyms,
-the replacement itself) runs in the page's JavaScript, which these tests cannot
-call. The `detection` stage and the detection numbers cover the Python half only.
+`push` then also copies the private folders that have a `case.toml`, without
+`out/`, and the files directly in `private/`, such as a README; any other
+folder stays on the machine. Neither command deletes anything. Of two copies
+of a file the newer one stays, so pull before changing a reference and push
+after.
