@@ -24,7 +24,16 @@ from pathlib import Path
 # The SQLCipher driver under the stdlib name: its exceptions are its own.
 from sqlcipher3 import dbapi2 as sqlite3
 
-from alumenans.document.interview import Dismissal, Entity, Interview, Mention, SpeakerName
+from alumenans.document.interview import (
+    Apart,
+    Dismissal,
+    Entity,
+    Interview,
+    Masked,
+    Mention,
+    SpeakerName,
+    Visible,
+)
 from alumenans.document.transcript import Author, Transcript, Turn, Word, changed_turns
 from alumenans.i18n import t
 from alumenans.interview_name import parse_interview_name
@@ -34,7 +43,7 @@ from alumenans.storage.cipher import StudySecret
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -98,7 +107,9 @@ CREATE TABLE interview (
 CREATE TABLE entities (
     id        INTEGER PRIMARY KEY,
     category  TEXT NOT NULL,
-    pseudonym TEXT              -- NULL: left visible
+    masked    INTEGER NOT NULL, -- 0: left visible
+    pseudonym TEXT,             -- the one the person typed; NULL: worked out
+    name      TEXT              -- what the person calls it, if anything
 );
 
 -- A run of words that names an entity.
@@ -106,6 +117,14 @@ CREATE TABLE mentions (
     first_word INTEGER PRIMARY KEY,
     last_word  INTEGER NOT NULL,
     entity     INTEGER NOT NULL REFERENCES entities (id)
+);
+
+-- A run of words that the person moved out of an entity.
+CREATE TABLE aparts (
+    first_word INTEGER NOT NULL,
+    last_word  INTEGER NOT NULL,
+    entity     INTEGER NOT NULL REFERENCES entities (id),
+    PRIMARY KEY (first_word, last_word, entity)
 );
 
 -- A run of words the program pointed at, where the person said no: to a
@@ -123,11 +142,13 @@ CREATE TABLE topic_marks (
     title   TEXT NOT NULL
 );
 
--- A speaker's real name, and the entity it names.
+-- A speaker's real name, the entity it names, if the person said which,
+-- and the entities the person moved it out of.
 CREATE TABLE speakers (
     speaker INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
-    entity  INTEGER NOT NULL REFERENCES entities (id)
+    entity  INTEGER REFERENCES entities (id),
+    apart   TEXT NOT NULL -- entity identifiers, as a JSON list
 );
 
 -- The anonymization key, only as the password-protected archive that was
@@ -258,17 +279,24 @@ class InterviewStore:
                 Mention((first, last), entity)
                 for first, last, entity in connection.execute("SELECT * FROM mentions")
             ),
+            aparts=frozenset(
+                Apart((first, last), entity)
+                for first, last, entity in connection.execute("SELECT * FROM aparts")
+            ),
             dismissals=frozenset(
                 Dismissal((first, last), of)
                 for first, last, of in connection.execute("SELECT * FROM dismissals")
             ),
             entities={
-                row[0]: Entity(*row) for row in connection.execute("SELECT * FROM entities")
+                entity: Entity(entity, category, Masked(pseudonym) if masked else Visible(), name)
+                for entity, category, masked, pseudonym, name in connection.execute(
+                    "SELECT * FROM entities"
+                )
             },
             topics=dict(connection.execute("SELECT * FROM topic_marks")),
             speakers={
-                speaker: SpeakerName(name, entity)
-                for speaker, name, entity in connection.execute("SELECT * FROM speakers")
+                speaker: SpeakerName(name, entity, frozenset(json.loads(apart)))
+                for speaker, name, entity, apart in connection.execute("SELECT * FROM speakers")
             },
             revision=revision,
             next_entity_id=next_entity_id,
@@ -385,19 +413,33 @@ class InterviewStore:
         def differs(name: str) -> bool:
             return previous is None or getattr(interview, name) != getattr(previous, name)
 
-        if differs("mentions") or differs("entities") or differs("speakers"):
-            # Mentions and speakers refer to entities, so they leave first
-            # and return last.
+        if any(map(differs, ("mentions", "aparts", "entities", "speakers"))):
+            # The others refer to entities, so they leave first and return
+            # last.
             connection.execute("DELETE FROM mentions")
+            connection.execute("DELETE FROM aparts")
             connection.execute("DELETE FROM speakers")
             rewrite(
                 "entities",
-                [(entity.id, entity.category, entity.pseudonym) for entity in interview.entities.values()],
+                [
+                    (
+                        entity.id,
+                        entity.category,
+                        isinstance(entity.decision, Masked),
+                        getattr(entity.decision, "pseudonym", None),
+                        entity.name,
+                    )
+                    for entity in interview.entities.values()
+                ],
             )
             rewrite("mentions", [(*mention.span, mention.entity) for mention in interview.mentions])
+            rewrite("aparts", [(*apart.span, apart.entity) for apart in interview.aparts])
             rewrite(
                 "speakers",
-                [(speaker, named.name, named.entity) for speaker, named in interview.speakers.items()],
+                [
+                    (speaker, named.name, named.entity, json.dumps(sorted(named.apart)))
+                    for speaker, named in interview.speakers.items()
+                ],
             )
         if differs("dismissals"):
             rewrite(

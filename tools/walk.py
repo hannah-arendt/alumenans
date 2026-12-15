@@ -132,8 +132,93 @@ note("the study remembers a word", (await app.study_add_word("gizmo")).words);
 await anonymization.openAnonymizer();
 await until("the search for personal data",
             () => !anonymization.ANON.scanning && (anonymization.ANON.view || anonymization.ANON.error), 120000);
-note("the anonymization tab shows the search", [anonymization.ANON.error, Array.isArray(anonymization.ANON.view.suggestions)]);
-note("(what the search suggested)", anonymization.ANON.view.suggestions.map(item => [item.category, item.pseudonym]));
+// In a block: the names here are of these steps only.
+{
+const key = () => anonymization.ANON.view.groups.map(group => [group.category, group.pseudonym, group.decision]);
+const firstChip = () => document.querySelector("#anonTurns .chip");
+const press = (key, code) => document.dispatchEvent(new KeyboardEvent("keydown", {key, code: code || key, bubbles: true}));
+note("the anonymization tab shows the key", [anonymization.ANON.error, key()]);
+note("a group nobody decided on is a dashed chip", firstChip().className);
+firstChip().click();
+note("a click selects it, opens it in the key and saves nothing",
+     [anonymization.ANON.selected, !!document.querySelector("#key .key-detail"), key()[0][2]]);
+press("Enter");
+await until("the mask", () => key()[0][2] === "masked");
+note("Enter masks it under the pseudonym worked out for it", [key(), firstChip().classList.contains("masked")]);
+press(" ", "Space");
+await until("the group left visible", () => key()[0][2] === "visible");
+note("Space leaves it visible", firstChip().className);
+press("Delete");
+await until("the group thrown out", () => !key().length);
+note("Delete says it is not personal data", [firstChip(), anonymization.ANON.view.dismissed.map(entry => entry.spans.length)]);
+document.querySelector('#key [data-fold="dismissed"]').click();
+document.querySelector("#key [data-restore]").click();
+await until("the place put back", () => key().length);
+note("put back, it is free again and selected", [key()[0][2], anonymization.ANON.selected !== null]);
+const field = document.querySelector("#key .key-pseudonym");
+field.focus();
+field.value = "Guest";
+field.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+await until("the typed pseudonym", () => key()[0][2] === "masked");
+note("a typed pseudonym masks it", [key(), anonymization.ANON.view.groups[0].typed]);
+anonymization.selectInAnon(null);
+await anonymization.undoAnon();
+note("undo takes the decision back and selects the group it was about", [key(), anonymization.ANON.selected]);
+
+// Words selected in the text: a button by them says they can be marked.
+const range = document.createRange();
+range.selectNodeContents(document.querySelector('#anonTurns [data-w="3"]'));
+getSelection().removeAllRanges();
+getSelection().addRange(range);
+anonymization.placeMarkHint();
+const hint = document.getElementById("markHint");
+hint.click();
+note("selected words get a button that opens what they can be marked as",
+     [!document.getElementById("anonMenu").hidden, hint.hidden, document.querySelectorAll("#anonMenu button").length > 5]);
+anonymization.hideAnonMenu();
+getSelection().removeAllRanges();
+
+// One more name, so that there are two groups: a place is moved, groups are merged.
+await transcript.sendEdit(revision => app.interview_mark(revision, [3, 3], "person"));
+anonymization.renderAnon();
+const groups = () => anonymization.ANON.view.groups.map(group => [group.decision, group.places.map(place => place.key)]);
+note("words marked by hand are a masked group at once", groups());
+const marked = anonymization.ANON.view.groups[0].key;
+const menuOn = node => node.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
+const pick = async label => {
+  const items = [...document.querySelectorAll("#anonMenu button")];
+  items.find(item => item.textContent.includes(label)).click();
+};
+menuOn(document.querySelector('#anonTurns .chip[data-g="' + marked + '"]'));
+note("a right-click on a chip offers what can be done to the place and to its group",
+     [...document.querySelectorAll("#anonMenu button")].length > 4);
+await pick(tr("key.move_to_group"));
+document.querySelector("#anonMenu button").click();
+await until("the place moved", () => groups().length === 1);
+note("a place moved to another group is fixed there", [groups(), !document.getElementById("toast").hidden]);
+await anonymization.undoAnon();
+note("and undo brings its group back", groups().length);
+// A drag: the row of one group, by its handle, onto the row of the other.
+const at = node => { const box = node.getBoundingClientRect(); return {clientX: box.left + box.width / 2, clientY: box.top + box.height / 2}; };
+const grip = document.querySelector('#key .key-row[data-g="' + marked + '"] .key-grip');
+grip.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, button: 0, ...at(grip)}));
+const onto = document.querySelector('#key .key-row[data-drop]:not([data-g="' + marked + '"])');
+window.dispatchEvent(new PointerEvent("pointermove", at(onto)));
+note("a group held over another says what a drop would do", [onto.classList.contains("drop"), onto.dataset.says]);
+window.dispatchEvent(new PointerEvent("pointerup", at(onto)));
+await until("the merge", () => groups().length === 1);
+note("dropped, the two are one group, which is selected",
+     [groups()[0][1].length, anonymization.ANON.selected === anonymization.ANON.view.groups[0].key]);
+const rename = document.querySelector("#key .key-rename");
+rename.focus();
+rename.value = "The guest";
+rename.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+await until("the name", () => anonymization.ANON.view.groups[0].named);
+note("the group is called what the person typed", anonymization.ANON.view.groups[0].name);
+document.querySelector("#key [data-out]").click();
+await until("the place moved out", () => groups().length === 2);
+note("moved out, words marked by hand are a masked group of their own again", groups());
+}
 
 // A recording without work: chosen, transcribed, and then it is an interview.
 inList("Interview_02").click();
@@ -295,7 +380,24 @@ EXPECTED = {
     "a call that does not fit the operation fails": "failed",
     "an operation that does not exist is an error": "Error",
     "the study remembers a word": ["gizmo"],
-    "the anonymization tab shows the search": ["", True],
+    "the anonymization tab shows the key": ["", [["person", "Персона 1", None]]],
+    "a group nobody decided on is a dashed chip": "chip free",
+    "a click selects it, opens it in the key and saves nothing": ["w9-10", True, None],
+    "Enter masks it under the pseudonym worked out for it": [[["person", "Персона 1", "masked"]], True],
+    "Space leaves it visible": "chip visible sel",
+    "Delete says it is not personal data": [None, [1]],
+    "put back, it is free again and selected": [None, True],
+    "a typed pseudonym masks it": [[["person", "Guest", "masked"]], True],
+    "undo takes the decision back and selects the group it was about": [[["person", "Персона 1", None]], "w9-10"],
+    "selected words get a button that opens what they can be marked as": [True, True, True],
+    "words marked by hand are a masked group at once": [["masked", ["w3-3"]], [None, ["w9-10"]]],
+    "a right-click on a chip offers what can be done to the place and to its group": True,
+    "a place moved to another group is fixed there": [[["masked", ["w3-3", "w9-10"]]], True],
+    "and undo brings its group back": 2,
+    "a group held over another says what a drop would do": [True, "merge into this"],
+    "dropped, the two are one group, which is selected": [2, True],
+    "the group is called what the person typed": "The guest",
+    "moved out, words marked by hand are a masked group of their own again": [["masked", ["w3-3"]], ["masked", ["w9-10"]]],
     "a recording without work is chosen, and the first tab is back": ["Interview_02.wav", False, True, 0],
     "its transcription ends in an open interview, in proofreading": [
         ["Good morning.", "Good morning to you."], "Notes of the second.", False,

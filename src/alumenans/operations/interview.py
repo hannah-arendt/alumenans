@@ -1,35 +1,21 @@
 """Operations on an interview: opening it, every edit to it, the
-proofreading check, the decisions about personal data, and what is saved
-out of it."""
+proofreading check, and the decisions about personal data."""
 
-import json
-import logging
-import re
-import time
 from pathlib import Path
 
-from alumenans import file_names, rendering
 from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.i18n import t
-from alumenans.interview_name import parse_interview_name
 from alumenans.lexicon import study_lexicon
-from alumenans.open_interview import OpenFindings, OpenInterview
-from alumenans.operations.application import researcher_name
+from alumenans.open_interview import OpenInterview
 from alumenans.proofreading import check, shown
-from alumenans.session import Open, Recording, Refused, Study, operation
-from alumenans.storage.exchange import build_export, export_name
+from alumenans.session import Open, Recording, Study, operation
 from alumenans.storage.interview_store import (
-    INTERVIEW_SUFFIX,
     Details,
     InterviewFileError,
     InterviewStore,
     interview_path_for,
-    interview_stem,
 )
-from alumenans.storage.secret_zip import make_secret_zip
-
-log = logging.getLogger(__name__)
 
 # -- opening -------------------------------------------------------------------
 
@@ -203,18 +189,58 @@ def interview_anonymization(state: Open, fresh: bool = False):
 
 
 @operation(Open)
-def interview_accept(
-    state: Open,
-    revision: int,
-    spans: list[Span],
-    entity: int | None = None,
-    category: str = "",
-    pseudonym: str | None = None,
-):
-    """These runs of words name an entity: the existing one `entity`,
-    or a new one with this category and pseudonym (none: left visible)."""
+def interview_mask(state: Open, revision: int, group: str, pseudonym: str | None = None):
+    """Masks a group of the key: under the pseudonym the person typed, or
+    with none under the one it had or the one that is worked out."""
 
-    return state.interview.accept(revision, spans, entity, category, pseudonym)
+    return state.interview.mask(revision, group, pseudonym)
+
+
+@operation(Open)
+def interview_leave_visible(state: Open, revision: int, group: str):
+    return state.interview.leave_visible(revision, group)
+
+
+@operation(Open)
+def interview_take_in(state: Open, revision: int, group: str):
+    """Fixes the new places a saved group shows in it."""
+
+    return state.interview.take_in(revision, group)
+
+
+@operation(Open)
+def interview_set_category(state: Open, revision: int, group: str, category: str):
+    return state.interview.set_category(revision, group, category)
+
+
+@operation(Open)
+def interview_join_entities(state: Open, revision: int, group: str, into: str):
+    """Two groups are one; `into` keeps its category and its decision."""
+
+    return state.interview.join(revision, group, into)
+
+
+@operation(Open)
+def interview_rename(state: Open, revision: int, group: str, name: str = ""):
+    """The person's own name for a group; a blank one gives it back the
+    name taken from the text."""
+
+    return state.interview.rename(revision, group, name)
+
+
+@operation(Open)
+def interview_move_out(state: Open, revision: int, place: str):
+    """Moves a place out of its group. It is free again: the reply's key
+    says where it shows now."""
+
+    return state.interview.move_out(revision, place)
+
+
+@operation(Open)
+def interview_move_place(state: Open, revision: int, place: str, into: str):
+    """Puts a place into the group `into`."""
+
+    return state.interview.move_place(revision, place, into)
 
 
 @operation(Open)
@@ -223,149 +249,12 @@ def interview_mark(state: Open, revision: int, span: Span, category: str):
 
 
 @operation(Open)
-def interview_remove_mention(state: Open, revision: int, span: Span):
-    return state.interview.remove_mention(revision, span)
+def interview_restore(state: Open, revision: int, spans: list[Span]):
+    """Takes back the "not personal data" said about these runs of words."""
 
-
-@operation(Open)
-def interview_set_category(state: Open, revision: int, entity: int, category: str):
-    return state.interview.set_category(revision, entity, category)
-
-
-@operation(Open)
-def interview_set_pseudonym(state: Open, revision: int, entity: int, pseudonym: str | None):
-    return state.interview.set_pseudonym(revision, entity, pseudonym)
-
-
-@operation(Open)
-def interview_join_entities(state: Open, revision: int, entity: int, into: int):
-    return state.interview.join_entities(revision, entity, into)
+    return state.interview.restore(revision, spans)
 
 
 @operation(Open)
 def interview_name_speaker(state: Open, revision: int, speaker: int, name: str = ""):
     return state.interview.name_speaker(revision, speaker, name)
-
-
-# -- what is saved out of the interview ----------------------------------------
-
-
-def _anonymized(interview: OpenInterview) -> Interview:
-    """The interview with nothing left undecided. A text with undecided
-    findings must not leave the device: quotes from it spread into reports
-    and can never be pulled back."""
-
-    try:
-        return interview.anonymized()
-    except OpenFindings as left:
-        raise Refused(t("project.unresolved", count=left.count)) from None
-
-
-def _recording_name(interview: OpenInterview) -> str:
-    """The name of the interview's recording, or of its file if the
-    recording's name is not known."""
-
-    return interview.details().recording or interview.path.name.removesuffix(INTERVIEW_SUFFIX)
-
-
-def _safe_text_name(suggested_name) -> str:
-    safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(str(suggested_name)).name)
-    safe_name = safe_name.strip(" .") or "transcript.txt"
-    if not safe_name.lower().endswith(".txt"):
-        safe_name += ".txt"
-    return safe_name
-
-
-@operation(Open)
-def save_anonymized_text(state: Open, *, shell):
-    """Saves the anonymized transcript as a text file. Refused while a
-    finding is undecided."""
-
-    anonymized = _anonymized(state.interview)
-    destination = shell.ask(
-        "save",
-        save_filename=_safe_text_name(file_names.anonymized_text(_recording_name(state.interview))),
-        file_types=(t("api.filetype_text"), t("api.filetype_all")),
-    )
-    if destination is None:
-        return {"cancelled": True}
-    destination.write_text(rendering.transcript_text(anonymized, True, state.study.language), encoding="utf-8")
-    return {"cancelled": False, "name": destination.name, "path": str(destination)}
-
-
-@operation(Open)
-def save_key_archive(state: Open, password: str = "", *, shell):
-    """The anonymization key exists only under a password.
-
-    The archive is an ordinary zip: 7-Zip, WinRAR or the program itself
-    will open it. The very same encrypted copy goes into the interview
-    file, never the key in plain text: interview files are passed from
-    hand to hand, and an unprotected key has no place in them. The
-    password is stored nowhere: forget it, and the key cannot be opened."""
-
-    if not password:
-        raise Refused(t("api.key_needs_password"))
-    interview = state.interview.value
-    inner_name = file_names.key(_recording_name(state.interview))
-    destination = shell.ask(
-        "save",
-        save_filename=inner_name.removesuffix(".txt") + ".zip",
-        file_types=(t("api.filetype_zip"), t("api.filetype_all")),
-    )
-    if destination is None:
-        return {"cancelled": True}
-    if destination.suffix.lower() != ".zip":
-        destination = destination.with_suffix(".zip")
-    archive = make_secret_zip(inner_name, str(rendering.key_text(interview)), password)
-    destination.write_bytes(archive)
-    try:
-        state.interview.keep_key_archive(archive, len(rendering.key(interview)))
-    except Exception:
-        log.exception("the key archive was not kept in the interview file")
-    return {"cancelled": False, "name": destination.name, "path": str(destination)}
-
-
-@operation(Open)
-def export_interview(state: Open):
-    """Puts the finished interview into the study folder as a single file.
-
-    The program only writes the file. It is sent by a separate script
-    that the lead put in the same folder: the network is none of the
-    program's business."""
-
-    study = state.study
-    anonymized = _anonymized(state.interview)
-    details = state.interview.details()
-    with study.file() as store:
-        version = store.version(study.id)
-        header = store.load_study() or {}
-
-    recording = details.recording or (state.recording.first if state.recording else "")
-    parsed_name = parse_interview_name(recording)
-    export = build_export(
-        study={
-            "title": header.get("title", ""),
-            "version": version.get("version", ""),
-            "issued_at": version.get("issued_at", ""),
-        },
-        interview={
-            "key": interview_stem(recording),
-            "study": parsed_name.study,
-            "interviewer": parsed_name.interviewer,
-            "number": parsed_name.number,
-            "respondent": parsed_name.respondent,
-            "duration": details.duration,
-            "anonymized_at": time.time(),
-        },
-        turns=rendering.turns_for_export(anonymized, study.language),
-        notes=details.notes,
-        coder=researcher_name(),
-    )
-    destination = study.folder / export_name(export["interview"]["key"])
-    destination.write_text(json.dumps(export, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {
-        "path": str(destination),
-        "name": destination.name,
-        "turns": len(export["turns"]),
-        "inbox": version.get("inbox", ""),
-    }

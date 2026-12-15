@@ -334,7 +334,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
     findings, each with the turn it is in and its place in that turn's
     text, and what the program suggests doing with them."""
 
-    from alumenans.detection import findings, suggestions
+    from alumenans.detection import findings, groups
     from alumenans.document.interview import Interview
     from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
 
@@ -375,11 +375,11 @@ def detect(case: Case, turns: list[dict]) -> dict:
         "findings": listed,
         "suggestions": [
             {
-                "cat": suggestion.category,
-                "pseudonym": suggestion.pseudonym,
-                "texts": [wording(span) for span in suggestion.spans],
+                "cat": group.category,
+                "pseudonym": group.pseudonym,
+                "texts": [place.text for place in group.places],
             }
-            for suggestion in suggestions.suggestions(Interview(transcript=transcript), found, case.pack)
+            for group in groups.groups(Interview(transcript=transcript), found, case.pack)
         ],
     }
 

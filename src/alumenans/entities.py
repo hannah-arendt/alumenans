@@ -68,7 +68,7 @@ def group_mentions(
         text = str(finding.get("text") or "").strip()
         if not text:
             continue
-        reading = tuple(base_forms(word) for word in WORD.findall(text))
+        reading = read(text, base_forms)
         entity = next(
             (
                 entity
@@ -84,6 +84,20 @@ def group_mentions(
         if reading not in entity.readings:
             entity.readings.append(reading)
     return _merge_by_containment(entities)
+
+
+def read(text: str, base_forms: Callable[[str], frozenset[str]]) -> Reading:
+    return tuple(base_forms(word) for word in WORD.findall(text))
+
+
+def alike(one: Reading, other: Reading, kind: str) -> bool:
+    """Whether two wordings of this kind may name one thing: forms of one
+    name, or a name and a single word of it."""
+
+    if _same(one, other):
+        return True
+    part, whole = sorted((one, other), key=len)
+    return kind in COMPOUND_KINDS and len(part) == 1 and any(part[0] & word for word in whole)
 
 
 def _same(left: Reading, right: Reading) -> bool:

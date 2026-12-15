@@ -1,6 +1,6 @@
 /* Wires the page's events to its functions. The only file that runs code when loaded. */
 
-import {$, esc, isTypingTarget} from "./dom.js";
+import {$, isTypingTarget} from "./dom.js";
 import {app, reportError} from "./client.js";
 import {switchMode} from "./tabs.js";
 import {
@@ -39,20 +39,26 @@ import {
   turnIndexOf
 } from "./proofreading.js";
 import {
-  CATEGORY_NAMES,
-  anonSelection,
-  categoryName,
+  anonKeyPressed,
+  anonTextClicked,
+  dragEnded,
+  dragMoved,
   hideAnonMenu,
-  markSelection,
+  hideMarkHint,
+  keyClicked,
+  keyFocused,
+  keyGripPressed,
+  keyLeft,
+  markHintClicked,
+  openAnonMenu,
   openAnonymizer,
+  placeMarkHint,
   redoAnon,
   renderAnon,
   renderSetup,
-  selectInAnon,
   undoAnon
 } from "./anonymization.js";
 import {forgetEditedFlags} from "./marks.js";
-import {askPassword} from "./dialogs.js";
 import {renderLanguageSwitch, switchUiLanguage} from "./language.js";
 
 window.addEventListener("error", event => reportError("page", event.error || event.message));
@@ -69,7 +75,6 @@ $("btnStudyFolder").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);
 /* Cancel is a plain button, not the form's submit: that leaves OK as the
    default, so Enter in a password field confirms rather than cancels. */
-$("passCancel").onclick = () => $("keyPassword").close("cancel");
 $("studyPassCancel").onclick = () => $("studyPassword").close("cancel");
 $("studyList").addEventListener("click", event => {
   const item = event.target.closest("[data-recording]");
@@ -344,21 +349,27 @@ if (window.pywebview && typeof window.pywebview.api.mark_interface_ready === "fu
   window.addEventListener("pywebviewready", bridgeReady, {once: true});
 }
 
-$("anonTurns").addEventListener("click", event => {
-  const mark = event.target.closest(".ent");
-  if (!mark || anonSelection()) return;   // dragging over a mark selects text, it does not open it
-  selectInAnon(mark.dataset.entity ? {entity:Number(mark.dataset.entity)} : {open:mark.dataset.open});
+/* The anonymization tab: a click selects and never decides. */
+$("sheet").addEventListener("click", anonTextClicked);
+$("key").addEventListener("click", keyClicked);
+$("key").addEventListener("focusin", keyFocused);
+$("key").addEventListener("focusout", keyLeft);
+$("key").addEventListener("pointerdown", keyGripPressed);
+window.addEventListener("pointermove", dragMoved);
+window.addEventListener("pointerup", dragEnded);
+$("anonymizerView").addEventListener("contextmenu", openAnonMenu);
+/* The hint by selected words: placed when the mouse lets go of them, gone
+   when nothing is selected or the text moves under it. */
+$("sheet").addEventListener("mouseup", () => setTimeout(placeMarkHint));
+$("sheet").addEventListener("scroll", hideMarkHint);
+document.addEventListener("selectionchange", () => {
+  if (window.getSelection().isCollapsed) hideMarkHint();
 });
-$("anonTurns").addEventListener("keydown", event => {
-  if (event.key !== "Enter" && event.key !== " ") return;
-  const mark = event.target.closest(".ent");
-  if (!mark) return;
-  event.preventDefault();
-  selectInAnon(mark.dataset.entity ? {entity:Number(mark.dataset.entity)} : {open:mark.dataset.open});
-});
-$("keyList").addEventListener("click", event => {
-  const row = event.target.closest("[data-entity]");
-  if (row) selectInAnon({entity:Number(row.dataset.entity)});
+// Pressing the hint must not take the selection it is about.
+$("markHint").addEventListener("mousedown", event => event.preventDefault());
+$("markHint").addEventListener("click", markHintClicked);
+document.addEventListener("keydown", event => {
+  if (!$("anonymizerView").hidden && !document.querySelector("dialog[open]")) anonKeyPressed(event);
 });
 $("speakerNames").addEventListener("change", event => {
   const field = event.target.closest("[data-speaker]");
@@ -369,80 +380,9 @@ $("speakerNames").addEventListener("change", event => {
     .then(() => keepingScroll(renderProof));
 });
 
-document.addEventListener("selectionchange", () => {
-  if (!$("anonymizerView").hidden) $("btnAdd").disabled = !anonSelection();
-});
-
-$("anonTurns").addEventListener("contextmenu", event => {
-  if (!anonSelection()) return;          // nothing to mark: the ordinary menu
-  event.preventDefault();
-  const menu = $("anonMenu");
-  menu.innerHTML = `<div class="anon-menu-head">${tr("hand.head")}</div>` +
-    Object.keys(CATEGORY_NAMES).map(category =>
-      `<button type="button" data-hand="${category}">${esc(categoryName(category))}</button>`).join("");
-  menu.hidden = false;
-  const menuWidth = menu.offsetWidth, menuHeight = menu.offsetHeight;
-  menu.style.left = Math.min(event.clientX, window.innerWidth - menuWidth - 8) + "px";
-  menu.style.top = Math.min(event.clientY, window.innerHeight - menuHeight - 8) + "px";
-  menu.querySelectorAll("[data-hand]").forEach(button => {
-    button.onclick = () => {
-      hideAnonMenu();
-      void markSelection(button.dataset.hand);
-    };
-  });
-});
-
 document.addEventListener("mousedown", event => {
   if (!$("anonMenu").contains(event.target)) hideAnonMenu();
 });
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape") hideAnonMenu();
-});
-
-$("btnAdd").onclick = () => void markSelection("other");
-
-/* The anonymized text is written by the application, from the decisions it
-   holds. It refuses while a finding is undecided. */
-$("btnSaveTxt").onclick = async () => {
-  try {
-    await app.save_anonymized_text();
-  } catch (error){
-    alert(error.message || String(error));
-  }
-};
-
-$("btnSaveKey").onclick = async () => {
-  const password = await askPassword();
-  if (!password) return;
-  try {
-    /* The application writes the key from the decisions it holds, and only
-       as an archive under this password. */
-    await app.save_key_archive(password);
-  } catch (error){
-    alert(error.message || String(error));
-  }
-};
-
-$("btnSendToTeam").onclick = async () => {
-  const button = $("btnSendToTeam");
-  button.disabled = true;
-  try {
-    const reply = await app.export_interview();
-    /* The program only puts the file into the folder. It is sent by a script
-       that the lead put there too: the network is not its business. */
-    alert(
-      tr("export.done", {name: reply.name, turns: reply.turns}) + "\n\n" +
-      (reply.inbox
-        ? tr("export.inbox")
-        : tr("export.in_folder"))
-    );
-  } catch (error){
-    alert(error.message || String(error));
-  } finally {
-    button.disabled = false;
-  }
-};
-
 /* Two is the usual case for an interview, and that's the number the program starts with.
 
    The selected attribute in the markup isn't enough for this: the browser remembers what

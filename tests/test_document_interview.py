@@ -10,25 +10,31 @@ from alumenans.document.editing import EditError, MergeTurns, ReplaceWords, SetS
 from alumenans.document.interview import (
     PERSONAL_DATA,
     PROOFREADING,
+    Apart,
     Dismissal,
     Entity,
     Interview,
     InvalidInterview,
+    Masked,
     Mention,
     SpeakerName,
+    Visible,
     add_entity,
     add_mentions,
     dismiss,
     edit,
     follow,
     join_entities,
+    keep_apart,
     mark,
+    name_speaker,
     remove_mention,
     remove_topic,
+    rename,
+    restore,
     retext,
     set_category,
-    set_pseudonym,
-    name_speaker,
+    set_decision,
     set_topic,
     validate,
 )
@@ -70,23 +76,23 @@ def checked(interview):
 
 class FollowTests(unittest.TestCase):
     def test_a_corrected_name_is_still_a_mention(self):
-        before = add_entity(interview_of("по Морем гуляли"), [(2, 2)], "person", "Персона 1")
+        before = add_entity(interview_of("по Морем гуляли"), [(2, 2)], "person", Masked("Персона 1"))
         after = checked(retext(before, 1, "по Марем гуляли"))
         self.assertEqual(mentioned(after), [("Марем", 1)])
         self.assertEqual(after.revision, before.revision + 1)
 
     def test_a_mention_follows_its_words_into_what_replaced_them(self):
-        before = add_entity(interview_of("звонил ИванПетров вчера"), [(2, 2)], "person", None)
+        before = add_entity(interview_of("звонил ИванПетров вчера"), [(2, 2)], "person", Visible())
         after = checked(retext(before, 1, "звонил Иван Петров вчера"))
         self.assertEqual(mentioned(after), [("Иван Петров", 1)])
 
     def test_a_word_typed_inside_a_mention_belongs_to_it_and_one_next_to_it_does_not(self):
-        before = add_entity(interview_of("звонил Иван Петров вчера"), [(2, 3)], "person", None)
+        before = add_entity(interview_of("звонил Иван Петров вчера"), [(2, 3)], "person", Visible())
         after = checked(retext(before, 1, "звонил мой Иван Иванович Петров сам вчера"))
         self.assertEqual(mentioned(after), [("Иван Иванович Петров", 1)])
 
     def test_a_mention_goes_with_its_words_and_the_entity_with_its_last_mention(self):
-        before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person", "Персона 1")
+        before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person", Masked("Персона 1"))
         shorter = checked(retext(before, 1, "звонил Иван"))
         self.assertEqual(mentioned(shorter), [("Иван", 1), ("Иван", 1)])
         one_left = checked(retext(shorter, 1, "звонил"))
@@ -97,7 +103,7 @@ class FollowTests(unittest.TestCase):
         self.assertEqual(none_left.next_entity_id, 2)
 
     def test_a_turn_split_inside_a_mention_cuts_it_in_two(self):
-        before = add_entity(interview_of("звонил Иван Петров вчера"), [(2, 3)], "person", None)
+        before = add_entity(interview_of("звонил Иван Петров вчера"), [(2, 3)], "person", Visible())
         split = checked(edit(before, SplitTurn(1, 2)))
         self.assertEqual(mentioned(split), [("Иван", 1), ("Петров", 1)])
         merged = checked(edit(split, MergeTurns(1)))
@@ -105,8 +111,8 @@ class FollowTests(unittest.TestCase):
 
     def test_mentions_side_by_side_stay_apart_when_their_words_are_replaced_together(self):
         before = interview_of("Иван Петров Анна Смирнова")
-        before = add_entity(before, [(1, 2)], "person", None)
-        before = add_entity(before, [(3, 4)], "person", None)
+        before = add_entity(before, [(1, 2)], "person", Visible())
+        before = add_entity(before, [(3, 4)], "person", Visible())
         # Two words become three: each old word maps to all three new ones.
         after = checked(edit(before, ReplaceWords(1, 1, 2, ("Пет", "ров", "Аня"))))
         self.assertEqual(mentioned(after), [("Иван Пет ров Аня", 1), ("Смирнова", 2)])
@@ -134,18 +140,29 @@ class FollowTests(unittest.TestCase):
         after = checked(edit(before, SplitTurn(1, 2)))
         self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((3, 3), PROOFREADING)})
 
+    def test_what_is_apart_moves_with_its_words(self):
+        before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
+        before = keep_apart(before, 1, [(2, 3)])
+        corrected = checked(retext(before, 1, "звонил мне Ваня Петров"))
+        self.assertEqual(corrected.aparts, {Apart((corrected.transcript.turns[0].words[2].id, 3), 1)})
+        split = checked(edit(before, SplitTurn(1, 2)))
+        self.assertEqual(split.aparts, {Apart((2, 2), 1), Apart((3, 3), 1)})
+        self.assertEqual(checked(retext(before, 1, "звонил")).aparts, frozenset())
+        # It goes with the entity too.
+        self.assertEqual(checked(retext(before, 2, "да")).aparts, frozenset())
+
     def test_a_topic_mark_goes_with_its_turn(self):
         before = set_topic(set_topic(interview_of("раз", "два"), 1, "Детство"), 2, "Работа")
         after = checked(retext(before, 2, ""))
         self.assertEqual(after.topics, {1: "Детство"})
 
     def test_an_edit_that_changes_nothing_returns_the_same_interview(self):
-        before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", None)
+        before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", Visible())
         self.assertIs(retext(before, 1, "звонил Иван"), before)
         self.assertIs(edit(before, SetSpeaker(1, 1)), before)
 
     def test_a_change_of_speaker_moves_nothing(self):
-        before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", None)
+        before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", Visible())
         after = checked(edit(before, SetSpeaker(1, 2)))
         self.assertEqual(after.mentions, before.mentions)
         self.assertEqual(after.revision, before.revision + 1)
@@ -154,49 +171,52 @@ class FollowTests(unittest.TestCase):
 class AnonymizationTests(unittest.TestCase):
     def test_a_new_entity_gets_the_next_identifier_and_its_mentions(self):
         start = interview_of("звонил Иван Петров", "Иван из Москвы")
-        after = checked(add_entity(start, [(2, 3), (4, 4)], "person", "  Персона  1 "))
-        after = checked(add_entity(after, [(6, 6)], "place:city", " "))
+        after = checked(add_entity(start, [(2, 3), (4, 4)], "person", Masked("  Персона  1 ")))
+        after = checked(add_entity(after, [(6, 6)], "place:city", Visible()))
         self.assertEqual(
             after.entities,
-            {1: Entity(1, "person", "Персона 1"), 2: Entity(2, "place:city", None)},
+            {1: Entity(1, "person", Masked("Персона 1")), 2: Entity(2, "place:city", Visible())},
         )
         self.assertEqual(mentioned(after), [("Иван Петров", 1), ("Иван", 1), ("Москвы", 2)])
         self.assertEqual((after.next_entity_id, after.revision), (3, 2))
 
     def test_a_mention_laid_over_others_replaces_them(self):
         start = interview_of("звонил Иван Петров", "Иван да")
-        start = add_entity(start, [(2, 2), (4, 4)], "person", None)
-        start = add_entity(start, [(3, 3)], "person", None)
+        start = add_entity(start, [(2, 2), (4, 4)], "person", Visible())
+        start = add_entity(start, [(3, 3)], "person", Visible())
         longer = checked(add_mentions(start, [(2, 3)], 1))
         self.assertEqual(mentioned(longer), [("Иван Петров", 1), ("Иван", 1)])
         self.assertEqual(longer.entities.keys(), {1})
 
     def test_a_mention_moves_to_another_entity(self):
         start = interview_of("Иван и Иван")
-        start = add_entity(start, [(1, 1), (3, 3)], "person", "Персона 1")
-        moved = checked(add_entity(start, [(3, 3)], "person", "Персона 2"))
+        start = add_entity(start, [(1, 1), (3, 3)], "person", Masked("Персона 1"))
+        moved = checked(add_entity(start, [(3, 3)], "person", Masked("Персона 2")))
         self.assertEqual(mentioned(moved), [("Иван", 1), ("Иван", 2)])
 
     def test_a_mention_takes_back_not_personal_data_said_about_its_words(self):
         start = interview_of("звонил Иван Петров")
         start = dismiss(start, [(2, 2)], PERSONAL_DATA)
         start = dismiss(start, [(2, 2)], PROOFREADING)
-        after = checked(add_entity(start, [(2, 3)], "person", None))
+        after = checked(add_entity(start, [(2, 3)], "person", Visible()))
         self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING)})
 
     def test_marking_by_hand_takes_every_other_place_with_the_same_words(self):
         start = interview_of("у Анны Павловны был «Анны Павловны» дом", "Анны Павловны, да. анны павловны")
-        start = add_entity(start, [(6, 6)], "person", None)  # the second "Павловны»"
-        marked = checked(mark(start, (2, 3), "person", "Персона 2"))
+        start = add_entity(start, [(6, 6)], "person", Visible())  # the second "Павловны»"
+        marked = checked(mark(start, (2, 3), "person"))
         # Not where something is mentioned already, and not in lower case.
         self.assertEqual(mentioned(marked), [("Анны Павловны", 2), ("Павловны»", 1), ("Анны Павловны,", 2)])
         # The chosen words themselves replace what was mentioned there.
-        over = checked(mark(start, (5, 6), "org", "Организация 1"))
+        over = checked(mark(start, (5, 6), "org"))
         self.assertEqual(mentioned(over)[1], ("«Анны Павловны»", 2))
-        self.assertEqual(over.entities.keys(), {2})
+        self.assertEqual(over.entities, {2: Entity(2, "org", Masked())})
+        # Marked as a name of an entity there is, all of them are its mentions.
+        known = checked(mark(start, (2, 3), "person", 1))
+        self.assertEqual([entity for _, entity in mentioned(known)], [1, 1, 1])
 
     def test_mentions_that_do_not_fit_are_refused(self):
-        start = add_entity(interview_of("звонил Иван Петров", "да"), [(2, 2)], "person", None)
+        start = add_entity(interview_of("звонил Иван Петров", "да"), [(2, 2)], "person", Visible())
         for spans, entity in (
             ([(3, 4)], 1),  # crosses a turn
             ([(3, 2)], 1),  # backwards
@@ -209,37 +229,91 @@ class AnonymizationTests(unittest.TestCase):
                 with self.assertRaises(EditError):
                     add_mentions(start, spans, entity)
         with self.assertRaises(EditError):
-            add_entity(start, [], "person", None)
+            add_entity(start, [], "person", Visible())
 
     def test_removing_the_last_mention_removes_the_entity(self):
-        start = add_entity(interview_of("звонил Иван Петров"), [(2, 2)], "person", None)
+        start = add_entity(interview_of("звонил Иван Петров"), [(2, 2)], "person", Visible())
         after = checked(remove_mention(start, (2, 2)))
         self.assertEqual((after.mentions, after.entities), (frozenset(), {}))
         with self.assertRaises(EditError):
             remove_mention(after, (2, 2))
 
-    def test_joined_entities_keep_the_category_and_pseudonym_of_the_one_joined_into(self):
+    def test_joined_entities_keep_the_category_and_decision_of_the_one_joined_into(self):
         start = interview_of("Иван и Ваня")
-        start = add_entity(start, [(1, 1)], "person", "Персона 1")
-        start = add_entity(start, [(3, 3)], "org", None)
+        start = add_entity(start, [(1, 1)], "person", Masked("Персона 1"))
+        start = rename(add_entity(start, [(3, 3)], "org", Visible()), 2, "The neighbour")
         after = checked(join_entities(start, 2, 1))
         self.assertEqual(mentioned(after), [("Иван", 1), ("Ваня", 1)])
-        self.assertEqual(after.entities, {1: Entity(1, "person", "Персона 1")})
+        # A name it did not have comes with the one joined in.
+        self.assertEqual(after.entities, {1: Entity(1, "person", Masked("Персона 1"), "The neighbour")})
         self.assertIs(join_entities(after, 1, 1), after)
         with self.assertRaises(EditError):
             join_entities(after, 2, 1)
+        named = rename(start, 1, "Ivan")
+        self.assertEqual(join_entities(named, 2, 1).entities[1].name, "Ivan")
 
-    def test_category_and_pseudonym_change_one_at_a_time(self):
-        start = add_entity(interview_of("из Сан-Диего"), [(2, 2)], "org", "Организация 1")
+    def test_category_decision_and_name_change_one_at_a_time(self):
+        start = add_entity(interview_of("из Сан-Диего"), [(2, 2)], "org", Masked(" Организация  1 "))
         place = checked(set_category(start, 1, "place:city"))
-        self.assertEqual(place.entities[1], Entity(1, "place:city", "Организация 1"))
-        visible = checked(set_pseudonym(place, 1, ""))
-        self.assertEqual(visible.entities[1], Entity(1, "place:city", None))
+        self.assertEqual(place.entities[1], Entity(1, "place:city", Masked("Организация 1")))
+        visible = checked(set_decision(place, 1, Visible()))
+        self.assertEqual(visible.entities[1], Entity(1, "place:city", Visible()))
         self.assertEqual(visible.revision, start.revision + 2)
-        self.assertIs(set_pseudonym(visible, 1, None), visible)
+        self.assertIs(set_decision(visible, 1, Visible()), visible)
         self.assertIs(set_category(visible, 1, "place:city"), visible)
+        # A blank pseudonym is the one that is worked out.
+        self.assertEqual(set_decision(visible, 1, Masked(" ")).entities[1].decision, Masked())
+        named = checked(rename(visible, 1, "  the  town "))
+        self.assertEqual(named.entities[1], Entity(1, "place:city", Visible(), "the town"))
+        self.assertIs(rename(named, 1, "the town"), named)
+        self.assertEqual(rename(named, 1, " ").entities[1].name, None)
         with self.assertRaises(EditError):
             set_category(visible, 2, "person")
+
+    def test_a_place_moved_out_names_nothing_and_is_apart_from_what_it_left(self):
+        start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
+        moved = checked(keep_apart(start, 1, [(4, 4)]))
+        self.assertEqual(mentioned(moved), [("Иван Петров", 1)])
+        self.assertEqual(moved.aparts, {Apart((4, 4), 1)})
+        self.assertIs(keep_apart(moved, 1, [(4, 4)]), moved)
+        # Put into another entity, it stays apart from the first.
+        other = checked(add_entity(moved, [(4, 4)], "person"))
+        self.assertEqual(other.aparts, {Apart((4, 4), 1)})
+        # What the person says later wins: put back, it is apart no longer.
+        self.assertEqual(checked(add_mentions(other, [(4, 4)], 1)).aparts, frozenset())
+        # The last place moved out leaves no entity to be apart from.
+        alone = checked(keep_apart(moved, 1, [(2, 3)]))
+        self.assertEqual((alone.entities, alone.aparts), ({}, frozenset()))
+
+    def test_words_are_kept_apart_from_an_entity_they_never_named(self):
+        start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3)], "person")
+        apart = checked(keep_apart(start, 1, [(4, 4)]))
+        self.assertEqual((apart.mentions, apart.aparts), (start.mentions, {Apart((4, 4), 1)}))
+        self.assertIs(keep_apart(apart, 1, [(4, 4)]), apart)
+        # A longer wording over a mention stays apart; a mention over it takes that back.
+        longer = checked(keep_apart(add_entity(start, [(4, 4)], "person"), 2, [(4, 5)]))
+        self.assertEqual(longer.aparts, {Apart((4, 5), 2)})
+        short = checked(keep_apart(start, 1, [(2, 2)]))
+        self.assertEqual((mentioned(short), short.aparts), ([("Иван Петров", 1)], frozenset()))
+        # A speaker's name too, whether it named another entity or none.
+        named = add_entity(name_speaker(start, 2, "Иван"), [], "person", speakers=[2])
+        kept = checked(keep_apart(named, 1, speakers=[2]))
+        self.assertEqual(kept.speakers, {2: SpeakerName("Иван", 2, frozenset({1}))})
+        for spans, speakers, entity in (([(4, 4)], [], 7), ([(3, 4)], [], 1), ([], [1], 1)):
+            with self.assertRaises(EditError):
+                keep_apart(named, entity, spans, speakers)
+
+    def test_what_was_apart_from_a_joined_entity_is_apart_from_the_one_joined_into(self):
+        start = interview_of("Иван и Иван и Ваня")
+        start = add_entity(start, [(1, 1), (3, 3)], "person")
+        start = add_entity(keep_apart(start, 1, [(3, 3)]), [(5, 5)], "person")
+        joined = checked(join_entities(start, 1, 2))
+        self.assertEqual(joined.aparts, {Apart((3, 3), 2)})
+        # Unless it is one of the two: joining them says they belong together.
+        both = add_mentions(start, [(3, 3)], 2)
+        self.assertEqual(both.aparts, {Apart((3, 3), 1)})
+        self.assertEqual(checked(join_entities(both, 1, 2)).aparts, frozenset())
+        self.assertEqual(checked(join_entities(both, 2, 1)).aparts, frozenset())
 
 
 class OtherDecisionTests(unittest.TestCase):
@@ -252,6 +326,19 @@ class OtherDecisionTests(unittest.TestCase):
         with self.assertRaises(EditError):
             dismiss(after, [(4, 5)], PROOFREADING)
 
+    def test_words_that_are_not_personal_data_name_nothing_until_put_back(self):
+        start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
+        flagged = checked(dismiss(start, [(2, 2)], PROOFREADING))
+        self.assertEqual(flagged.mentions, start.mentions)
+        thrown = checked(dismiss(flagged, [(2, 3), (4, 4)], PERSONAL_DATA))
+        self.assertEqual((thrown.mentions, thrown.entities), (frozenset(), {}))
+        back = checked(restore(thrown, [(2, 3)]))
+        self.assertEqual(back.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((4, 4), PERSONAL_DATA)})
+        self.assertIs(restore(back, [(2, 3)]), back)
+        # A mention that only shares words with them stays: the "no" was to another wording.
+        for other in ((3, 3), (1, 2), (1, 3)):
+            self.assertEqual(checked(dismiss(start, [other], PERSONAL_DATA)).mentions, start.mentions)
+
     def test_topic_marks_are_placed_renamed_and_removed(self):
         start = interview_of("раз", "два")
         marked = checked(set_topic(start, 2, " Работа "))
@@ -262,25 +349,46 @@ class OtherDecisionTests(unittest.TestCase):
         with self.assertRaises(EditError):
             set_topic(start, 3, "Детство")
 
-    def test_a_named_speaker_is_an_entity(self):
+    def test_a_speakers_name_names_an_entity_once_the_person_says_so(self):
         start = interview_of("раз", "два Ирина")
-        named = checked(name_speaker(start, 2, "  Ирина   Михайлова ", "Персона 1"))
-        self.assertEqual(named.speakers, {2: SpeakerName("Ирина Михайлова", 1)})
-        self.assertEqual(named.entities, {1: Entity(1, "person", "Персона 1")})
+        named = checked(name_speaker(start, 2, "  Ирина   Михайлова "))
+        self.assertEqual(named.speakers, {2: SpeakerName("Ирина Михайлова")})
+        self.assertEqual(named.entities, {})
+        with self.assertRaises(EditError):
+            add_entity(named, [], "person", speakers=[1])
+        person = checked(add_entity(named, [(3, 3)], "person", Masked("Персона 1"), speakers=[2]))
+        self.assertEqual(person.speakers, {2: SpeakerName("Ирина Михайлова", 1)})
+        self.assertEqual(mentioned(person), [("Ирина", 1)])
         # Another name for the same speaker keeps the entity as it is.
-        renamed = checked(name_speaker(named, 2, "Ира", "Персона 5"))
+        renamed = checked(name_speaker(person, 2, "Ира"))
         self.assertEqual(renamed.speakers, {2: SpeakerName("Ира", 1)})
-        self.assertEqual(renamed.entities, named.entities)
+        self.assertEqual(renamed.entities, person.entities)
         # The entity lives while the speaker or a mention needs it.
-        both = checked(add_mentions(renamed, [(3, 3)], 1))
-        unnamed = checked(name_speaker(both, 2, " ", None))
+        unnamed = checked(name_speaker(renamed, 2, " "))
         self.assertEqual((unnamed.speakers, unnamed.entities.keys()), ({}, {1}))
-        self.assertEqual(checked(name_speaker(renamed, 2, "", None)).entities, {})
-        self.assertIs(name_speaker(start, 2, "", None), start)
+        alone = checked(remove_mention(renamed, (3, 3)))
+        self.assertEqual(alone.entities.keys(), {1})
+        self.assertEqual(checked(name_speaker(alone, 2, "")).entities, {})
+        self.assertIs(name_speaker(start, 2, ""), start)
+
+    def test_a_speakers_name_is_moved_like_any_place(self):
+        start = name_speaker(interview_of("раз", "два Ирина"), 2, "Ирина")
+        start = add_entity(start, [(3, 3)], "person", speakers=[2])
+        out = checked(keep_apart(start, 1, speakers=[2]))
+        self.assertEqual(out.speakers, {2: SpeakerName("Ирина", None, frozenset({1}))})
+        self.assertIs(keep_apart(out, 1, speakers=[2]), out)
+        # In an entity of its own, it is still apart from the first.
+        own = checked(add_entity(out, [], "person", speakers=[2]))
+        self.assertEqual(own.speakers, {2: SpeakerName("Ирина", 2, frozenset({1}))})
+        # Joined with it, or put back, it is not.
+        self.assertEqual(checked(join_entities(own, 1, 2)).speakers, {2: SpeakerName("Ирина", 2)})
+        self.assertEqual(checked(add_mentions(own, [], 1, speakers=[2])).speakers, {2: SpeakerName("Ирина", 1)})
+        # Nor when the first is gone.
+        self.assertEqual(checked(remove_mention(own, (3, 3))).speakers, {2: SpeakerName("Ирина", 2)})
 
     def test_a_speaker_goes_with_the_entity_it_is_joined_into(self):
-        start = add_entity(interview_of("раз", "два Ирина"), [(3, 3)], "person", "Персона 1")
-        named = name_speaker(start, 2, "Ирина Михайлова", "Персона 2")
+        start = add_entity(interview_of("раз", "два Ирина"), [(3, 3)], "person", Masked("Персона 1"))
+        named = add_entity(name_speaker(start, 2, "Ирина Михайлова"), [], "person", speakers=[2])
         joined = checked(join_entities(named, 2, 1))
         self.assertEqual(joined.speakers, {2: SpeakerName("Ирина Михайлова", 1)})
         self.assertEqual(joined.entities.keys(), {1})
@@ -288,7 +396,7 @@ class OtherDecisionTests(unittest.TestCase):
 
 class ValidateTests(unittest.TestCase):
     def test_each_broken_rule_is_reported(self):
-        sound = add_entity(interview_of("звонил Иван Петров", "да"), [(2, 2)], "person", None)
+        sound = add_entity(interview_of("звонил Иван Петров", "да"), [(2, 2)], "person", Visible())
         validate(sound)
         entity = sound.entities[1]
         broken = {
@@ -304,9 +412,18 @@ class ValidateTests(unittest.TestCase):
             "not exactly those": [
                 replace(sound, mentions=frozenset()),
                 replace(sound, entities={}),
+                replace(sound, speakers={1: SpeakerName("Anna", 2)}),
                 replace(sound, entities={1: entity, 2: replace(entity, id=2)}, next_entity_id=3),
             ],
-            "does not exist": [replace(sound, topics={9: ""})],
+            "does not exist": [
+                replace(sound, topics={9: ""}),
+                replace(sound, aparts=frozenset({Apart((3, 3), 2)})),
+                replace(sound, speakers={1: SpeakerName("Anna", None, frozenset({2}))}),
+            ],
+            "is apart from it": [
+                replace(sound, aparts=frozenset({Apart((2, 2), 1)})),
+                replace(sound, speakers={1: SpeakerName("Anna", 1, frozenset({1}))}),
+            ],
         }
         for message, interviews in broken.items():
             for interview in interviews:
@@ -374,21 +491,31 @@ class AnySequenceOfActionsTests(unittest.TestCase):
     def decision(self, rng, before):
         span = random_span(rng, before.transcript)
         entities = sorted(before.entities)
-        kind = rng.choice(("entity", "mention", "remove", "join", "pseudonym", "dismiss", "topic", "speaker", "mark"))
+        kind = rng.choice(
+            ("entity", "mention", "remove", "out", "join", "decision", "name", "dismiss", "restore", "topic", "speaker", "mark")
+        )
+        named = [speaker for speaker in before.speakers if rng.random() < 0.3]
         if kind == "speaker":
-            return name_speaker(before, rng.randint(1, 2), rng.choice(("Ирина", "", "Иван")), "Персона 3")
+            return name_speaker(before, rng.randint(1, 2), rng.choice(("Ирина", "", "Иван")))
         if kind == "mark":
-            return mark(before, span, "person", None)
+            return mark(before, span, "person", rng.choice([None, *entities]))
         if kind == "entity":
-            return add_entity(before, [span], "person", rng.choice(("Персона 1", None)))
+            decision = rng.choice((Masked("Персона 1"), Masked(), Visible()))
+            return add_entity(before, [span], "person", decision, speakers=named)
         if kind == "mention" and entities:
-            return add_mentions(before, [span], rng.choice(entities))
+            return add_mentions(before, [span], rng.choice(entities), speakers=named)
         if kind == "remove" and before.mentions:
             return remove_mention(before, rng.choice(sorted(before.mentions, key=str)).span)
+        if kind == "out" and entities:
+            return keep_apart(before, rng.choice(entities), [span], named)
         if kind == "join" and entities:
             return join_entities(before, rng.choice(entities), rng.choice(entities))
-        if kind == "pseudonym" and entities:
-            return set_pseudonym(before, rng.choice(entities), rng.choice(("Персона 2", None)))
+        if kind == "decision" and entities:
+            return set_decision(before, rng.choice(entities), rng.choice((Masked("Персона 2"), Visible())))
+        if kind == "name" and entities:
+            return rename(before, rng.choice(entities), rng.choice(("Сосед", "")))
+        if kind == "restore":
+            return restore(before, [dismissal.span for dismissal in before.dismissals])
         if kind == "dismiss":
             return dismiss(before, [span], rng.choice((PROOFREADING, PERSONAL_DATA)))
         return set_topic(before, rng.choice(before.transcript.turns).id, "тема")

@@ -191,7 +191,7 @@ export function speakerColour(speaker){
 export function turnArticle(turn, index, readOnly){
   const topic = !!turn.topic_start;
   const meta = readOnly
-    ? `<div class="proof-speaker ${speakerColour(turn.speaker)}">${esc(readOnly.label)}</div>
+    ? `<div class="proof-speaker ${speakerColour(turn.speaker)}">${readOnly.labelHtml || esc(readOnly.label)}</div>
           <div class="proof-time">${formatClock(turn.start)}</div>`
     : `<select class="proof-speaker ${speakerColour(turn.speaker)}" data-speaker-turn
                   aria-label="${escAttr(tr("proof.whose_turn"))}">

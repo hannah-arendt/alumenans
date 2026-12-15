@@ -419,10 +419,6 @@ function renderStudyVersion(studyVersion){
   const section = $("studyVersion");
   const hasTeam = !!(studyVersion && studyVersion.version);
   section.hidden = !hasTeam;
-  /* The teamwork buttons are shown only to those who started the work
-     from a study file from the lead. Whoever just needs a transcript of their own
-     interview doesn't need to know they exist. */
-  $("btnSendToTeam").hidden = !hasTeam;
   if (!hasTeam) return;
   const parts = [tr("study.version", {version: studyVersion.version})];
   if (studyVersion.issued_at) parts.push(studyVersion.issued_at);

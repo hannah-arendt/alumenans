@@ -1,44 +1,6 @@
-/* The password dialogs. */
+/* The password dialog. */
 
 import {$} from "./dom.js";
-
-/* We ask for the password in our own window: prompt() in the program's shell may
-   be disabled, and in a place like this we'd rather not rely on "may be". */
-export function askPassword(){
-  return new Promise(resolve => {
-    const box = $("keyPassword");
-    const first = $("passFirst"), again = $("passAgain"), error = $("passError");
-    first.value = again.value = "";
-    error.hidden = true;
-    const finish = () => {
-      box.removeEventListener("close", onClose);
-      $("passOk").removeEventListener("click", onOk);
-    };
-    const onOk = event => {
-      if (first.value.length < 4){
-        error.textContent = tr("key.password_short");
-        error.hidden = false;
-        event.preventDefault();
-        return;
-      }
-      if (first.value !== again.value){
-        error.textContent = tr("key.password_mismatch");
-        error.hidden = false;
-        event.preventDefault();
-      }
-    };
-    const onClose = () => {
-      const value = box.returnValue === "ok" ? first.value : "";
-      first.value = again.value = "";
-      finish();
-      resolve(value);
-    };
-    $("passOk").addEventListener("click", onOk);
-    box.addEventListener("close", onClose);
-    box.showModal();
-    first.focus();
-  });
-}
 
 /* The study password: set once when a study is started, typed once per
    session to open it. mode is "new" or "unlock"; the reply is "" on cancel. */
