@@ -403,6 +403,12 @@ class CorpusTests(unittest.TestCase):
                     diff = corpus.settle(case, stage, corpus.run_stage(case, stage))
                 except corpus.StageUnavailable as reason:
                     self.skipTest(str(reason))
+                if diff is not None and not case.accepted(stage).is_file():
+                    self.fail(
+                        f"Nothing is accepted for «{stage}» yet. The output is in "
+                        f"{case.waiting(stage)}; if it is fine, accept it: "
+                        f"python tools/corpus.py accept {case.folder.name}"
+                    )
                 if diff is not None:
                     self.fail(
                         f"«{stage}» output changed; full output in "

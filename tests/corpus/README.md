@@ -98,11 +98,18 @@ make corpus A="new my-interview"
 #   copy the recording into the folder, set its name and the speaker count in case.toml
 make corpus A="transcribe my-interview"
 make corpus A="accept my-interview"
+make corpus A="run my-interview"          # proofreading: all that can run before there is a reference
+make corpus A="accept my-interview"
 make corpus A="draft my-interview"        # writes reference.draft.txt
 #   correct the draft and rename it to reference.txt
 make corpus A="run my-interview"
 make corpus A="accept my-interview"
 ```
+
+A stage that can run and has nothing accepted fails the test, on purpose:
+a case whose accepted output was never made, or never committed, would
+otherwise go unmeasured without anyone noticing. A stage that cannot run
+yet (no accepted transcript, no `reference.txt`) is skipped.
 
 ## The reference
 
