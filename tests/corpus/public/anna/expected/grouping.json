@@ -1,0 +1,264 @@
+{
+ "groups": [
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 439,
+     "text": "российских",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 474,
+     "text": "советских",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "other",
+   "places": [
+    {
+     "start": 526,
+     "text": "Радиолюбитель",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "other",
+   "places": [
+    {
+     "start": 544,
+     "text": "Радио",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 12,
+     "text": "Люнебургском Университете",
+     "turn": 13
+    },
+    {
+     "start": 214,
+     "text": "Люнебургский университет",
+     "turn": 23
+    },
+    {
+     "start": 62,
+     "text": "Люнебургском Университете",
+     "turn": 27
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 58,
+     "text": "Москвы",
+     "turn": 13
+    },
+    {
+     "start": 68,
+     "text": "Москве",
+     "turn": 13
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 87,
+     "text": "ИнЯзе",
+     "turn": 13
+    },
+    {
+     "start": 26,
+     "text": "ИнЯза",
+     "turn": 21
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 94,
+     "text": "МГЛУ",
+     "turn": 13
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 116,
+     "text": "Люнебурге",
+     "turn": 13
+    },
+    {
+     "start": 504,
+     "text": "Люнебурге",
+     "turn": 21
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 18,
+     "text": "Германию",
+     "turn": 17
+    },
+    {
+     "start": 296,
+     "text": "Германии",
+     "turn": 21
+    },
+    {
+     "start": 427,
+     "text": "Германию",
+     "turn": 21
+    },
+    {
+     "start": 404,
+     "text": "Германия",
+     "turn": 25
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 86,
+     "text": "Mega",
+     "turn": 21
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 94,
+     "text": "GigaChat",
+     "turn": 21
+    },
+    {
+     "start": 124,
+     "text": "GigaChat",
+     "turn": 21
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 537,
+     "text": "Гамбург",
+     "turn": 21
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 114,
+     "text": "DAAD",
+     "turn": 23
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 119,
+     "text": "немецкий",
+     "turn": 23
+    },
+    {
+     "start": 745,
+     "text": "немецкого",
+     "turn": 29
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 509,
+     "text": "Голубой вагончик",
+     "turn": 23
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 177,
+     "text": "Arendt Labs",
+     "turn": 26
+    },
+    {
+     "start": 222,
+     "text": "Arendt Labs",
+     "turn": 27
+    },
+    {
+     "start": 79,
+     "text": "Arendt Labs",
+     "turn": 29
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 166,
+     "text": "Юлю",
+     "turn": 27
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 172,
+     "text": "Надю",
+     "turn": 27
+    }
+   ]
+  },
+  {
+   "cat": "other",
+   "places": [
+    {
+     "start": 532,
+     "text": "Розовые розы",
+     "turn": 29
+    }
+   ]
+  }
+ ]
+}

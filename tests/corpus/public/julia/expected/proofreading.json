@@ -1,0 +1,324 @@
+{
+ "flags": [
+  {
+   "id": "flag-2-2",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.47,
+   "span": [
+    2,
+    2
+   ],
+   "suggestion": "что-то",
+   "text": "чё-то"
+  },
+  {
+   "id": "flag-39-39",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    39,
+    39
+   ],
+   "suggestion": null,
+   "text": "анонимизировано"
+  },
+  {
+   "id": "flag-159-159",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    159,
+    159
+   ],
+   "suggestion": null,
+   "text": "соосновательницей"
+  },
+  {
+   "id": "flag-170-170",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    170,
+    170
+   ],
+   "suggestion": null,
+   "text": "разработчицей"
+  },
+  {
+   "id": "flag-181-181",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    181,
+    181
+   ],
+   "suggestion": null,
+   "text": "пла"
+  },
+  {
+   "id": "flag-184-184",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.368,
+   "span": [
+    184,
+    184
+   ],
+   "suggestion": null,
+   "text": "диiдgital"
+  },
+  {
+   "id": "flag-185-185",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.385,
+   "span": [
+    185,
+    185
+   ],
+   "suggestion": "маркетинг",
+   "text": "маркетиng"
+  },
+  {
+   "id": "flag-211-211",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    211,
+    211
+   ],
+   "suggestion": null,
+   "text": "чё-то"
+  },
+  {
+   "id": "flag-263-263",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    263,
+    263
+   ],
+   "suggestion": null,
+   "text": "BTB"
+  },
+  {
+   "id": "flag-306-306",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    306,
+    306
+   ],
+   "suggestion": null,
+   "text": "ивент-агентстве"
+  },
+  {
+   "id": "flag-336-336",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    336,
+    336
+   ],
+   "suggestion": null,
+   "text": "навальнятами"
+  },
+  {
+   "id": "flag-409-409",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.509,
+   "span": [
+    409,
+    409
+   ],
+   "suggestion": null,
+   "text": "фингтенке"
+  },
+  {
+   "id": "flag-441-441",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.334,
+   "span": [
+    441,
+    441
+   ],
+   "suggestion": null,
+   "text": "ивент-агентстве"
+  },
+  {
+   "id": "flag-748-748",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    748,
+    748
+   ],
+   "suggestion": null,
+   "text": "Google-табличек"
+  },
+  {
+   "id": "flag-817-817",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    817,
+    817
+   ],
+   "suggestion": null,
+   "text": "ВНЖ"
+  },
+  {
+   "id": "flag-829-829",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    829,
+    829
+   ],
+   "suggestion": null,
+   "text": "общем-то"
+  },
+  {
+   "id": "flag-879-879",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    879,
+    879
+   ],
+   "suggestion": null,
+   "text": "Панчево"
+  },
+  {
+   "id": "flag-900-900",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.268,
+   "span": [
+    900,
+    900
+   ],
+   "suggestion": "Сербию я",
+   "text": "Сербии-я"
+  },
+  {
+   "id": "flag-1037-1037",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1037,
+    1037
+   ],
+   "suggestion": null,
+   "text": "Панчево"
+  },
+  {
+   "id": "flag-1039-1039",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.497,
+   "span": [
+    1039,
+    1039
+   ],
+   "suggestion": "Можете",
+   "text": "моожете"
+  },
+  {
+   "id": "flag-1051-1051",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1051,
+    1051
+   ],
+   "suggestion": null,
+   "text": "Панчево"
+  },
+  {
+   "id": "flag-1059-1059",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1059,
+    1059
+   ],
+   "suggestion": null,
+   "text": "Панчево"
+  },
+  {
+   "id": "flag-1143-1143",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1143,
+    1143
+   ],
+   "suggestion": null,
+   "text": "ресерчить"
+  },
+  {
+   "id": "flag-1262-1262",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.507,
+   "span": [
+    1262,
+    1262
+   ],
+   "suggestion": "А-а",
+   "text": "А-а,ну"
+  }
+ ]
+}

@@ -1,0 +1,882 @@
+{
+ "findings": [
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 0,
+   "stop": 5,
+   "text": "Тэкс.",
+   "turn": 0
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 36,
+   "stop": 39,
+   "text": "Аня",
+   "turn": 0
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 53,
+   "stop": 57,
+   "text": "Ани,",
+   "turn": 0
+  },
+  {
+   "by": "gliner",
+   "cat": "age",
+   "start": 144,
+   "stop": 155,
+   "text": "девяностые.",
+   "turn": 5
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 289,
+   "stop": 295,
+   "text": "Тетрис",
+   "turn": 5
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 298,
+   "stop": 306,
+   "text": "Пакмана.",
+   "turn": 5
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 675,
+   "stop": 687,
+   "text": "631-й школе,",
+   "turn": 5
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 695,
+   "stop": 702,
+   "text": "Питере.",
+   "turn": 5
+  },
+  {
+   "by": "gliner",
+   "cat": "age",
+   "start": 744,
+   "stop": 756,
+   "text": "пятом классе",
+   "turn": 5
+  },
+  {
+   "by": "natasha",
+   "cat": "org",
+   "start": 1452,
+   "stop": 1465,
+   "text": "Cosmopolitan,",
+   "turn": 5
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 194,
+   "stop": 200,
+   "text": "школу.",
+   "turn": 7
+  },
+  {
+   "by": "public_names",
+   "cat": "org",
+   "start": 201,
+   "stop": 209,
+   "text": "Вот так,",
+   "turn": 7
+  },
+  {
+   "by": "public_names",
+   "cat": "person",
+   "start": 0,
+   "stop": 6,
+   "text": "Супер,",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 58,
+   "stop": 65,
+   "text": "Питере.",
+   "turn": 9
+  },
+  {
+   "by": "gliner",
+   "cat": "age",
+   "start": 111,
+   "stop": 120,
+   "text": "бакалавра",
+   "turn": 9
+  },
+  {
+   "by": "repeat",
+   "cat": "age",
+   "start": 209,
+   "stop": 219,
+   "text": "бакалавра,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 345,
+   "stop": 359,
+   "text": "Бертран Мейер,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 391,
+   "stop": 398,
+   "text": "Цюрихе,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 414,
+   "stop": 417,
+   "text": "ЭТХ",
+   "turn": 9
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 423,
+   "stop": 426,
+   "text": "ETH",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 480,
+   "stop": 487,
+   "text": "Россию,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 515,
+   "stop": 522,
+   "text": "Россию,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 698,
+   "stop": 724,
+   "text": "Анатолий Абрамович Шалыто.",
+   "turn": 9
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 860,
+   "stop": 867,
+   "text": "Бертран",
+   "turn": 9
+  },
+  {
+   "by": "repeat",
+   "cat": "org",
+   "start": 923,
+   "stop": 936,
+   "text": "аспирантуру?»",
+   "turn": 9
+  },
+  {
+   "by": "repeat",
+   "cat": "org",
+   "start": 1061,
+   "stop": 1073,
+   "text": "аспирантуру.",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 1233,
+   "stop": 1242,
+   "text": "Бертраном",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 1278,
+   "stop": 1285,
+   "text": "Элинкой",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1406,
+   "stop": 1415,
+   "text": "Швейцарию",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1418,
+   "stop": 1424,
+   "text": "Цюрих,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 1440,
+   "stop": 1444,
+   "text": "ЭТХ.",
+   "turn": 9
+  },
+  {
+   "by": "gliner",
+   "cat": "age",
+   "start": 1821,
+   "stop": 1829,
+   "text": "молодая,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1966,
+   "stop": 1972,
+   "text": "России",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1982,
+   "stop": 1992,
+   "text": "Швейцарию,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 26,
+   "stop": 37,
+   "text": "Швейцарии??",
+   "turn": 10
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 21,
+   "stop": 40,
+   "text": "Соединённых Штатах.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 56,
+   "stop": 74,
+   "text": "Соединённые Штаты,",
+   "turn": 11
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 95,
+   "stop": 107,
+   "text": "аспирантуру,",
+   "turn": 11
+  },
+  {
+   "by": "repeat",
+   "cat": "org",
+   "start": 135,
+   "stop": 147,
+   "text": "аспирантуру,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 691,
+   "stop": 698,
+   "text": "Америке",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 772,
+   "stop": 781,
+   "text": "Швейцарии",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 813,
+   "stop": 821,
+   "text": "Лозанне.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 887,
+   "stop": 897,
+   "text": "Швейцарии,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 898,
+   "stop": 912,
+   "text": "Виктор Кунчак,",
+   "turn": 11
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 961,
+   "stop": 967,
+   "text": "Европу",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1002,
+   "stop": 1010,
+   "text": "Америку,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1049,
+   "stop": 1057,
+   "text": "Америке,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1178,
+   "stop": 1187,
+   "text": "Америку».",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1222,
+   "stop": 1230,
+   "text": "Америку.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1235,
+   "stop": 1242,
+   "text": "Америке",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 1468,
+   "stop": 1476,
+   "text": "Америке.",
+   "turn": 11
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 1508,
+   "stop": 1520,
+   "text": "Коннектикут,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1546,
+   "stop": 1557,
+   "text": "Нью-Хейвен,",
+   "turn": 11
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 1601,
+   "stop": 1607,
+   "text": "Техас,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1617,
+   "stop": 1626,
+   "text": "Хьюстоне,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 1647,
+   "stop": 1665,
+   "text": "Университете Райс.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1675,
+   "stop": 1685,
+   "text": "Питтсбурге",
+   "turn": 11
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 1714,
+   "stop": 1729,
+   "text": "Карнеги-Меллон.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1791,
+   "stop": 1798,
+   "text": "Бостон,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 1809,
+   "stop": 1818,
+   "text": "Кембридж,",
+   "turn": 11
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 1821,
+   "stop": 1834,
+   "text": "Массачусетсе,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 1854,
+   "stop": 1858,
+   "text": "MIT.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 2360,
+   "stop": 2381,
+   "text": "Армандо Солар-Лезама.",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 2400,
+   "stop": 2404,
+   "text": "MIT,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 2513,
+   "stop": 2522,
+   "text": "«Армандо,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 2650,
+   "stop": 2659,
+   "text": "Америке».",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 2735,
+   "stop": 2744,
+   "text": "Джин Янг,",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 2870,
+   "stop": 2877,
+   "text": "Армандо",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 189,
+   "stop": 198,
+   "text": "Швейцарии",
+   "turn": 13
+  },
+  {
+   "by": "gliner",
+   "cat": "place:region",
+   "start": 92,
+   "stop": 100,
+   "text": "области,",
+   "turn": 19
+  }
+ ],
+ "suggestions": [
+  {
+   "cat": "person",
+   "pseudonym": "Персона 1",
+   "texts": [
+    "Тэкс."
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 2",
+   "texts": [
+    "Аня",
+    "Ани,"
+   ]
+  },
+  {
+   "cat": "age",
+   "pseudonym": "[возраст]",
+   "texts": [
+    "девяностые."
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 3",
+   "texts": [
+    "Тетрис"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 4",
+   "texts": [
+    "Пакмана."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 1",
+   "texts": [
+    "631-й школе,",
+    "школу."
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 1",
+   "texts": [
+    "Питере.",
+    "Питере."
+   ]
+  },
+  {
+   "cat": "age",
+   "pseudonym": "[возраст]",
+   "texts": [
+    "пятом классе"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 2",
+   "texts": [
+    "Cosmopolitan,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 3",
+   "texts": [
+    "Вот так,"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 5",
+   "texts": [
+    "Супер,"
+   ]
+  },
+  {
+   "cat": "age",
+   "pseudonym": "[возраст]",
+   "texts": [
+    "бакалавра",
+    "бакалавра,"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 6",
+   "texts": [
+    "Бертран Мейер,",
+    "Бертран",
+    "Бертраном"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 2",
+   "texts": [
+    "Цюрихе,",
+    "Цюрих,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 4",
+   "texts": [
+    "ЭТХ",
+    "ЭТХ."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 5",
+   "texts": [
+    "ETH"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 1",
+   "texts": [
+    "Россию,",
+    "Россию,",
+    "России"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 7",
+   "texts": [
+    "Анатолий Абрамович Шалыто."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 6",
+   "texts": [
+    "аспирантуру?»",
+    "аспирантуру.",
+    "аспирантуру,",
+    "аспирантуру,"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 8",
+   "texts": [
+    "Элинкой"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 2",
+   "texts": [
+    "Швейцарию",
+    "Швейцарию,",
+    "Швейцарии??",
+    "Швейцарии",
+    "Швейцарии,",
+    "Швейцарии"
+   ]
+  },
+  {
+   "cat": "age",
+   "pseudonym": "[возраст]",
+   "texts": [
+    "молодая,"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 3",
+   "texts": [
+    "Соединённых Штатах.",
+    "Соединённые Штаты,"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 4",
+   "texts": [
+    "Америке",
+    "Америку,",
+    "Америке,",
+    "Америку».",
+    "Америку.",
+    "Америке",
+    "Америке.",
+    "Америке»."
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 3",
+   "texts": [
+    "Лозанне."
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 9",
+   "texts": [
+    "Виктор Кунчак,"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 1",
+   "texts": [
+    "Европу"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 2",
+   "texts": [
+    "Коннектикут,"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 4",
+   "texts": [
+    "Нью-Хейвен,"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 3",
+   "texts": [
+    "Техас,"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 5",
+   "texts": [
+    "Хьюстоне,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 7",
+   "texts": [
+    "Университете Райс."
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 6",
+   "texts": [
+    "Питтсбурге"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 4",
+   "texts": [
+    "Карнеги-Меллон."
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 7",
+   "texts": [
+    "Бостон,"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 8",
+   "texts": [
+    "Кембридж,"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 5",
+   "texts": [
+    "Массачусетсе,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 8",
+   "texts": [
+    "MIT.",
+    "MIT,"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 10",
+   "texts": [
+    "Армандо Солар-Лезама.",
+    "«Армандо,",
+    "Армандо"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 11",
+   "texts": [
+    "Джин Янг,"
+   ]
+  },
+  {
+   "cat": "place:region",
+   "pseudonym": "Регион 1",
+   "texts": [
+    "области,"
+   ]
+  }
+ ]
+}

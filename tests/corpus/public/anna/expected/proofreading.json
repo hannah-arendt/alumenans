@@ -1,0 +1,578 @@
+{
+ "flags": [
+  {
+   "id": "flag-23-23",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.701,
+   "span": [
+    23,
+    23
+   ],
+   "suggestion": "адл",
+   "text": "фадл"
+  },
+  {
+   "id": "flag-38-38",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.533,
+   "span": [
+    38,
+    38
+   ],
+   "suggestion": "поспрашиваешь же",
+   "text": "поспрашиваешь.гуже"
+  },
+  {
+   "id": "flag-44-44",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    44,
+    44
+   ],
+   "suggestion": null,
+   "text": "ФГД"
+  },
+  {
+   "id": "flag-46-46",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    46,
+    46
+   ],
+   "suggestion": null,
+   "text": "ФГД"
+  },
+  {
+   "id": "flag-54-54",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    54,
+    54
+   ],
+   "suggestion": null,
+   "text": "демо-интервью"
+  },
+  {
+   "id": "flag-164-164",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    164,
+    164
+   ],
+   "suggestion": null,
+   "text": "ковид"
+  },
+  {
+   "id": "flag-225-225",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.473,
+   "span": [
+    225,
+    225
+   ],
+   "suggestion": "Радиолюбитель",
+   "text": "раадиолюбитель"
+  },
+  {
+   "id": "flag-236-236",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    236,
+    236
+   ],
+   "suggestion": null,
+   "text": "оцифрованы"
+  },
+  {
+   "id": "flag-263-263",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    263,
+    263
+   ],
+   "suggestion": null,
+   "text": "фидбэк"
+  },
+  {
+   "id": "flag-293-293",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    293,
+    293
+   ],
+   "suggestion": null,
+   "text": "ресерча"
+  },
+  {
+   "id": "flag-307-307",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    307,
+    307
+   ],
+   "suggestion": null,
+   "text": "PHD"
+  },
+  {
+   "id": "flag-341-341",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.532,
+   "span": [
+    341,
+    341
+   ],
+   "suggestion": null,
+   "text": "Лененбургском"
+  },
+  {
+   "id": "flag-353-353",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    353,
+    353
+   ],
+   "suggestion": null,
+   "text": "Ньязе"
+  },
+  {
+   "id": "flag-359-359",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.434,
+   "span": [
+    359,
+    359
+   ],
+   "suggestion": null,
+   "text": "Лённенбурге"
+  },
+  {
+   "id": "flag-367-367",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.57,
+   "span": [
+    367,
+    367
+   ],
+   "suggestion": "есть",
+   "text": "естьне"
+  },
+  {
+   "id": "flag-378-378",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.608,
+   "span": [
+    378,
+    378
+   ],
+   "suggestion": "в",
+   "text": "в-на"
+  },
+  {
+   "id": "flag-475-475",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    475,
+    475
+   ],
+   "suggestion": null,
+   "text": "выпустилась"
+  },
+  {
+   "id": "flag-477-477",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.648,
+   "span": [
+    477,
+    477
+   ],
+   "suggestion": "НИАЗА",
+   "text": "ИНьАЗА"
+  },
+  {
+   "id": "flag-487-487",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.38,
+   "span": [
+    487,
+    487
+   ],
+   "suggestion": null,
+   "text": "Мега"
+  },
+  {
+   "id": "flag-488-488",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.496,
+   "span": [
+    488,
+    488
+   ],
+   "suggestion": null,
+   "text": "ГигaChat"
+  },
+  {
+   "id": "flag-494-494",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    494,
+    494
+   ],
+   "suggestion": null,
+   "text": "GigaChat"
+  },
+  {
+   "id": "flag-518-518",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    518,
+    518
+   ],
+   "suggestion": null,
+   "text": "самом-то"
+  },
+  {
+   "id": "flag-560-560",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.625,
+   "span": [
+    560,
+    560
+   ],
+   "suggestion": null,
+   "text": "Лёненбурге"
+  },
+  {
+   "id": "flag-625-625",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.371,
+   "span": [
+    625,
+    625
+   ],
+   "suggestion": null,
+   "text": "DAAD"
+  },
+  {
+   "id": "flag-644-644",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.539,
+   "span": [
+    644,
+    644
+   ],
+   "suggestion": null,
+   "text": "Лююненбургский"
+  },
+  {
+   "id": "flag-662-662",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.429,
+   "span": [
+    662,
+    662
+   ],
+   "suggestion": "что",
+   "text": "чтоы"
+  },
+  {
+   "id": "flag-668-668",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    668,
+    668
+   ],
+   "suggestion": null,
+   "text": "много-много"
+  },
+  {
+   "id": "flag-695-695",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.374,
+   "span": [
+    695,
+    695
+   ],
+   "suggestion": "вагончик Блин",
+   "text": "вагончик».Блин"
+  },
+  {
+   "id": "flag-786-786",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.739,
+   "span": [
+    786,
+    786
+   ],
+   "suggestion": null,
+   "text": "Arent-Lub"
+  },
+  {
+   "id": "flag-807-807",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.464,
+   "span": [
+    807,
+    807
+   ],
+   "suggestion": null,
+   "text": "ЛЛенбургском"
+  },
+  {
+   "id": "flag-820-820",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.476,
+   "span": [
+    820,
+    820
+   ],
+   "suggestion": null,
+   "text": "колежанок"
+  },
+  {
+   "id": "flag-831-831",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.657,
+   "span": [
+    831,
+    831
+   ],
+   "suggestion": null,
+   "text": "Аратлапс"
+  },
+  {
+   "id": "flag-876-876",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.651,
+   "span": [
+    876,
+    876
+   ],
+   "suggestion": "этот",
+   "text": "этоу"
+  },
+  {
+   "id": "flag-925-925",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.829,
+   "span": [
+    925,
+    925
+   ],
+   "suggestion": null,
+   "text": "АArPaps"
+  },
+  {
+   "id": "flag-980-980",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.407,
+   "span": [
+    980,
+    980
+   ],
+   "suggestion": null,
+   "text": "брейнт-шторме"
+  },
+  {
+   "id": "flag-987-987",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.482,
+   "span": [
+    987,
+    987
+   ],
+   "suggestion": null,
+   "text": "Telegram-чате"
+  },
+  {
+   "id": "flag-991-991",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.397,
+   "span": [
+    991,
+    991
+   ],
+   "suggestion": "розы",
+   "text": "розы».у"
+  },
+  {
+   "id": "flag-1005-1005",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.492,
+   "span": [
+    1005,
+    1005
+   ],
+   "suggestion": "довольно",
+   "text": "довольно,Э"
+  },
+  {
+   "id": "flag-1123-1123",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.327,
+   "span": [
+    1123,
+    1123
+   ],
+   "suggestion": "реально",
+   "text": "реа"
+  },
+  {
+   "id": "flag-1157-1157",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1157,
+    1157
+   ],
+   "suggestion": null,
+   "text": "нетворкингов"
+  },
+  {
+   "id": "flag-1168-1168",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.499,
+   "span": [
+    1168,
+    1168
+   ],
+   "suggestion": "источать",
+   "text": "источаать"
+  },
+  {
+   "id": "flag-1221-1221",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.35,
+   "span": [
+    1221,
+    1221
+   ],
+   "suggestion": "мужем А-а",
+   "text": "мужем,-а"
+  }
+ ]
+}

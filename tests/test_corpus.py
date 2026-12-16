@@ -31,16 +31,12 @@ def make_case(root: Path, name: str = "sample", **manifest) -> "corpus.Case":
     return corpus.load_case(folder)
 
 
-def give_transcript(case, turns, *, audio: bytes | None = b"sound") -> None:
-    """Puts a transcript into the case's cache, as `transcribe` would."""
+def give_transcript(case, turns) -> None:
+    """Puts an accepted transcript into the case, as `transcribe` and
+    `accept` would."""
 
-    case.transcript_path.parent.mkdir(parents=True, exist_ok=True)
-    case.transcript_path.write_text(json.dumps({"turns": turns}), encoding="utf-8")
-    meta = {"speakers": case.speakers}
-    if audio is not None and case.audio:
-        case.audio.write_bytes(audio)
-        meta["audio_sha256"] = corpus.file_digest(case.audio)
-    case.transcript_meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    case.accepted("transcript").parent.mkdir(parents=True, exist_ok=True)
+    case.accepted("transcript").write_text(json.dumps({"turns": turns}), encoding="utf-8")
 
 
 TURNS = [
@@ -88,83 +84,55 @@ class DiscoveryTests(TemporaryCorpus):
         self.assertEqual(cases[0].speakers, 3)
         self.assertEqual(cases[0].audio, self.root / "one" / "a.m4a")
 
-    def test_a_draft_is_chosen_only_by_name(self):
-        make_case(self.root, "checked")
-        make_case(self.root, "unchecked", draft=True)
-        with patch.object(corpus, "corpus_roots", return_value=[self.root]):
-            self.assertEqual([case.folder.name for case in corpus.select([])], ["checked"])
-            self.assertEqual([case.folder.name for case in corpus.select(["unchecked"])], ["unchecked"])
-
-    def test_named_notes_that_are_missing_are_an_error(self):
-        case = make_case(self.root, notes="notes.txt")
-        with self.assertRaises(corpus.CorpusError):
-            case.notes
-
     def test_the_private_part_of_the_corpus_is_not_committed(self):
         ignored = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("tests/corpus/private/", ignored)
 
 
-class CacheTests(TemporaryCorpus):
-    def test_no_transcript_means_the_stage_is_skipped(self):
+class OutputTests(TemporaryCorpus):
+    def test_a_stage_without_an_accepted_transcript_is_skipped(self):
         case = make_case(self.root, audio="a.m4a")
-        self.assertEqual(corpus.cache_status(case), "missing")
         with self.assertRaises(corpus.StageUnavailable):
-            corpus.load_transcript(case)
+            corpus.run_stage(case, "proofreading")
 
-    def test_a_changed_recording_makes_the_transcript_stale(self):
-        case = make_case(self.root, audio="a.m4a")
-        give_transcript(case, TURNS)
-        self.assertEqual(corpus.cache_status(case), "ok")
-        case.audio.write_bytes(b"another sound")
-        self.assertEqual(corpus.cache_status(case), "stale")
-        with self.assertRaises(corpus.CorpusError) as caught:
-            corpus.load_transcript(case)
-        self.assertNotIsInstance(caught.exception, corpus.StageUnavailable)
-
-    def test_a_changed_speaker_count_makes_the_transcript_stale(self):
-        case = make_case(self.root, audio="a.m4a", speakers=2)
-        give_transcript(case, TURNS)
-        changed = corpus.Case(case.folder, dict(case.manifest, speakers=3))
-        self.assertEqual(corpus.cache_status(changed), "stale")
-
-    def test_a_transcript_shared_without_its_recording_is_trusted(self):
-        case = make_case(self.root, audio="a.m4a")
-        give_transcript(case, TURNS, audio=None)
-        self.assertEqual(corpus.cache_status(case), "ok")
-
-
-class SnapshotTests(TemporaryCorpus):
     def test_canonical_text_does_not_depend_on_key_order_or_float_noise(self):
         first = corpus.canonical({"b": 0.1 + 0.2, "a": [1, {"y": 1, "x": 2}]})
         second = corpus.canonical({"a": [1, {"x": 2, "y": 1}], "b": 0.3})
         self.assertEqual(first, second)
         self.assertIn("Мария", corpus.canonical({"name": "Мария"}))
 
-    def test_a_stage_without_an_accepted_snapshot_is_skipped_but_kept(self):
-        case = make_case(self.root)
-        with self.assertRaises(corpus.StageUnavailable):
-            corpus.compare_snapshot(case, "transcript", "{}\n")
-        self.assertEqual(case.output_path("transcript").read_text(encoding="utf-8"), "{}\n")
-
-    def test_accepting_makes_the_output_the_expected_one(self):
+    def test_an_output_waits_until_it_is_accepted(self):
         case = make_case(self.root)
         first = corpus.canonical({"issues": [1, 2]})
-        self.assertTrue(corpus.accept_snapshot(case, "proofreading", first))
-        self.assertFalse(corpus.accept_snapshot(case, "proofreading", first))
-        self.assertIsNone(corpus.compare_snapshot(case, "proofreading", first))
-        diff = corpus.compare_snapshot(
-            case, "proofreading", corpus.canonical({"issues": [1, 3]})
-        )
+        self.assertEqual(corpus.settle(case, "proofreading", first), "Nothing is accepted yet.")
+        self.assertEqual(case.waiting("proofreading").read_text(encoding="utf-8"), first)
+        self.assertEqual(corpus.accept(case), ["proofreading"])
+        self.assertFalse(case.waiting("proofreading").exists())
+        self.assertEqual(corpus.accept(case), [])
+
+        self.assertIsNone(corpus.settle(case, "proofreading", first))
+        self.assertFalse(case.waiting("proofreading").exists())
+
+        diff = corpus.settle(case, "proofreading", corpus.canonical({"issues": [1, 3]}))
         self.assertIn("-  2", diff)
         self.assertIn("+  3", diff)
+        self.assertTrue(case.waiting("proofreading").exists())
+        # The same output as the accepted one again: nothing waits any more.
+        self.assertIsNone(corpus.settle(case, "proofreading", first))
+        self.assertFalse(case.waiting("proofreading").exists())
 
-    def test_the_transcript_stage_runs_from_the_cache(self):
-        case = make_case(self.root, audio="a.m4a")
-        give_transcript(case, TURNS)
-        output = json.loads(corpus.run_stage(case, "transcript"))
-        self.assertEqual(len(output["turns"]), 3)
-        self.assertEqual(output["turns"][1]["text"], "Меня зовут Мария.")
+    def test_two_transcripts_are_compared_by_their_turns(self):
+        changed = [dict(turn) for turn in TURNS]
+        changed[2]["text"] = "Я живу в Рязани."
+        diff = corpus.difference(
+            "transcript", json.dumps({"turns": TURNS}), json.dumps({"turns": changed})
+        )
+        self.assertIn("-[00:09.0] 2: Я живу в Казани.", diff)
+        self.assertIn("+[00:09.0] 2: Я живу в Рязани.", diff)
+        same = corpus.difference(
+            "transcript", json.dumps({"turns": TURNS}), json.dumps({"turns": TURNS, "duration": 1})
+        )
+        self.assertNotIn("@@", same)
 
     def test_the_proofreading_stage_gives_the_flags_of_the_check(self):
         case = make_case(self.root, audio="a.m4a")
@@ -175,17 +143,24 @@ class SnapshotTests(TemporaryCorpus):
     def test_flags_are_measured_against_the_reference(self):
         case = make_case(self.root, audio="a.m4a")
         give_transcript(case, HEARD)
-        with self.assertRaises(corpus.StageUnavailable):
-            corpus.run_stage(case, "flag_quality")
+        flags = corpus.run_stage(case, "proofreading")
+        self.assertEqual(corpus.numbers(case, "proofreading", flags), {})
         case.reference_path.write_text(
             "[00:00] Спикер 1: Расскажите о себе.\n"
             "[00:04] Спикер 2: Я живу в Казани.\n"
             "[00:09]\n",
             encoding="utf-8",
         )
-        quality = json.loads(corpus.run_stage(case, "flag_quality"))
         self.assertEqual(
-            {name: value for name, value in quality.items() if name != "confidence"},
+            corpus.numbers(case, "proofreading", flags),
+            {"flag_precision": 1.0, "flag_recall": 1.0},
+        )
+        reference, _ = corpus.read_reference(case)
+        counts = corpus.flag_counts(
+            corpus.accepted_transcript(case), json.loads(flags)["flags"], reference, case.pack
+        )
+        self.assertEqual(
+            {name: value for name, value in counts.items() if name != "confidence"},
             {
                 "words": 7,
                 "wrong_words": 1,
@@ -194,24 +169,52 @@ class SnapshotTests(TemporaryCorpus):
                 "wrong_words_with_a_flag": 1,
             },
         )
-        self.assertEqual(quality["confidence"][0], {"from": 0.0, "words": 1, "wrong": 1})
-        self.assertEqual(quality["confidence"][-1], {"from": 0.95, "words": 6, "wrong": 0})
+        self.assertEqual(counts["confidence"][0], {"from": 0.0, "words": 1, "wrong": 1})
+        self.assertEqual(counts["confidence"][-1], {"from": 0.95, "words": 6, "wrong": 0})
+
+    def test_the_detection_stage_reads_the_reference(self):
+        case = make_case(self.root, audio="a.m4a")
+        with self.assertRaises(corpus.StageUnavailable):
+            corpus.run_stage(case, "detection")
+        case.reference_path.write_text(REFERENCE, encoding="utf-8")
+        with patch.object(corpus, "detect", return_value={"findings": []}) as detect:
+            corpus.run_stage(case, "detection")
+        (_, turns), _ = detect.call_args
+        self.assertEqual(
+            turns[1]["text"], "Меня зовут Мария. Я живу в Казани, как и Толстой когда-то."
+        )
+
 
 REFERENCE = """\
 [00:00] Спикер 1: Расскажите, пожалуйста, о себе.
-[00:04] Спикер 2: Меня зовут {{person:Мария}}. Я живу в {{place:Казани}},
-как и {{person:Толстой}} когда-то.
+[00:04] Спикер 2: Меня зовут {{Мария|person}}. Я живу в {{Казани|place}},
+как и {{Толстой|person}} когда-то.
+[00:14]
+"""
+
+
+GROUPED = """\
+[00:00] Спикер 1: Расскажите, пожалуйста, о себе.
+[00:04] Спикер 2: {{Мария|person#1}}. Мама тоже у {{Марии|person#1}}, в {{Казани|place}}.
+[00:09] Спикер 1: А другая {{Мария|person#4}}?
 [00:14]
 """
 
 
 class ReferenceTests(TemporaryCorpus):
     def test_marks_are_removed_and_located(self):
-        clean, marks = corpus.strip_markup("Меня зовут {{person:Мария}}, я из {{place:Казани}}.")
+        clean, marks = corpus.strip_markup("Меня зовут {{Мария|person}}, я из {{Казани|place:city}}.")
         self.assertEqual(clean, "Меня зовут Мария, я из Казани.")
         self.assertEqual([mark["cat"] for mark in marks], ["person", "place"])
+        self.assertEqual([mark["kind"] for mark in marks], [None, "city"])
+        self.assertEqual([mark["entity"] for mark in marks], [None, None])
         for mark in marks:
             self.assertEqual(clean[mark["start"]:mark["stop"]], mark["text"])
+        # The label follows the last bar: the fragment may hold bars and colons.
+        _, (mark,) = corpus.strip_markup("{{https://example.com/a|b:c|contact#7}}")
+        self.assertEqual(
+            (mark["text"], mark["cat"], mark["entity"]), ("https://example.com/a|b:c", "contact", 7)
+        )
 
     def test_the_reference_is_read_without_its_marks(self):
         reference, marks = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))
@@ -275,8 +278,8 @@ class ReferenceTests(TemporaryCorpus):
             reference.splitlines(),
             [
                 "[00:00.0] Спикер 1: Расскажите, пожалуйста, о себе.",
-                "[00:04.0] Спикер 2: Меня зовут {{person:Мария}}.",
-                "[00:09.0] Спикер 2: Я живу в {{place:Казани}}.",
+                "[00:04.0] Спикер 2: Меня зовут {{Мария|person#1}}.",
+                "[00:09.0] Спикер 2: Я живу в {{Казани|place:city#2}}.",
                 "[00:12.6]",
             ],
         )
@@ -302,19 +305,74 @@ class ReferenceTests(TemporaryCorpus):
         self.assertNotIn("detection_recall", numbers)
 
     def test_a_case_without_a_reference_has_no_metrics(self):
-        case = make_case(self.root)
-        with self.assertRaises(corpus.StageUnavailable):
-            corpus.metrics(case)
+        case = make_case(self.root, audio="a.m4a")
+        give_transcript(case, TURNS)
+        self.assertEqual(corpus.metrics(case), {})
 
-    def test_only_a_slip_beyond_the_margin_is_a_regression(self):
-        case = make_case(self.root, margin=0.01)
-        baseline = {"wer": 0.10, "detection_recall": 0.80, "category_accuracy": 0.9}
-        fine = {"wer": 0.105, "detection_recall": 0.795, "category_accuracy": 0.9}
-        self.assertEqual(corpus.regressions(case, fine, baseline), [])
-        better = {"wer": 0.02, "detection_recall": 0.99, "category_accuracy": 1.0}
-        self.assertEqual(corpus.regressions(case, better, baseline), [])
-        worse = {"wer": 0.13, "detection_recall": 0.70, "category_accuracy": 0.5}
-        self.assertEqual(len(corpus.regressions(case, worse, baseline)), 3)
+    def test_findings_are_measured_against_the_marks(self):
+        _, marks = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))
+        # The marks of the second turn: a name at 11-16, a city at 27-33, a name at 41-48.
+        found = [
+            {"turn": 1, "start": 11, "stop": 16, "cat": "person"},
+            {"turn": 1, "start": 27, "stop": 33, "cat": "place:city"},
+            {"turn": 0, "start": 0, "stop": 10, "cat": "person"},
+            {"turn": 1, "start": 41, "stop": 48, "cat": "org"},
+        ]
+        self.assertEqual(
+            corpus.detection_numbers(found, marks),
+            {"detection_recall": 1.0, "detection_precision": 0.75, "category_accuracy": round(2 / 3, 4)},
+        )
+        self.assertEqual(corpus.detection_numbers(found, [[], []]), {})
+
+    def test_the_marks_are_grouped_as_if_nothing_was_decided(self):
+        case = make_case(self.root, audio="a.m4a", language="ru")
+        case.reference_path.write_text(GROUPED, encoding="utf-8")
+        groups = json.loads(corpus.run_stage(case, "grouping"))["groups"]
+        self.assertEqual(
+            [(group["cat"], [place["text"] for place in group["places"]]) for group in groups],
+            [("person", ["Мария", "Марии", "Мария"]), ("place", ["Казани"])],
+        )
+        self.assertEqual(groups[0]["places"][1], {"turn": 1, "start": 19, "text": "Марии"})
+
+    def test_groups_are_measured_in_pairs_of_marks(self):
+        case = make_case(self.root, audio="a.m4a", language="ru")
+        case.reference_path.write_text(GROUPED, encoding="utf-8")
+        _, marks = corpus.read_reference(case)
+        # The reference: the first two names are one person, the third another.
+        self.assertEqual(
+            [mark["entity"] for turn in marks for mark in turn], [1, 1, None, 4]
+        )
+        # The program put all three together: one pair of three is right.
+        output = corpus.run_stage(case, "grouping")
+        self.assertEqual(
+            corpus.numbers(case, "grouping", output),
+            {"grouping_precision": round(1 / 3, 4), "grouping_recall": 1.0},
+        )
+        apart = [
+            {"cat": "person", "places": [{"turn": turn, "start": start}]}
+            for turn, start in ((1, 0), (1, 19), (2, 9))
+        ]
+        self.assertEqual(corpus.grouping_numbers(apart, marks), {"grouping_recall": 0.0})
+        _, unnumbered = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))
+        self.assertEqual(corpus.grouping_numbers(apart, unnumbered), {})
+
+    def test_the_numbers_that_moved_are_shown_with_a_change(self):
+        case = make_case(self.root, audio="a.m4a")
+        give_transcript(case, TURNS)
+        case.reference_path.write_text(
+            "[00:00] Спикер 1: Расскажите, пожалуйста, о себе.\n"
+            "[00:04] Спикер 2: Меня зовут Мария. Я живу в Казани.\n"
+            "[00:14]\n",
+            encoding="utf-8",
+        )
+        accepted = case.accepted("transcript").read_text(encoding="utf-8")
+        self.assertEqual(corpus.moved(case, "transcript", accepted), [])
+        heard = [dict(turn) for turn in TURNS]
+        heard[2]["text"] = "Я живу в Рязани."
+        self.assertEqual(
+            corpus.moved(case, "transcript", json.dumps({"turns": heard})),
+            [f"wer: 0.0 -> {round(1 / 11, 4)}"],
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -323,11 +381,12 @@ class ReferenceTests(TemporaryCorpus):
 
 
 class CorpusTests(unittest.TestCase):
-    """Every case in tests/corpus whose reference is checked, stage by stage.
+    """Every case in tests/corpus: the output of each quick stage is the
+    accepted one.
 
-    A failing snapshot is not necessarily a bug: it says the output changed.
-    Look at the diff, and if the change is intended, accept it with
-    `python tools/corpus.py accept`."""
+    A failure is not necessarily a bug: it says the output changed. Look at
+    what `python tools/corpus.py run` prints, and if the change is
+    intended, accept it with `python tools/corpus.py accept`."""
 
     @classmethod
     def setUpClass(cls):
@@ -335,43 +394,35 @@ class CorpusTests(unittest.TestCase):
 
     def setUp(self):
         if not self.cases:
-            self.skipTest("no recordings in tests/corpus")
+            self.skipTest("no cases in tests/corpus")
 
     def _check_stage(self, stage):
         for case in self.cases:
             with self.subTest(case=case.name):
                 try:
-                    actual = corpus.run_stage(case, stage)
-                    diff = corpus.compare_snapshot(case, stage, actual)
+                    diff = corpus.settle(case, stage, corpus.run_stage(case, stage))
                 except corpus.StageUnavailable as reason:
                     self.skipTest(str(reason))
+                if diff is not None and not case.accepted(stage).is_file():
+                    self.fail(
+                        f"Nothing is accepted for «{stage}» yet. The output is in "
+                        f"{case.waiting(stage)}; if it is fine, accept it: "
+                        f"python tools/corpus.py accept {case.folder.name}"
+                    )
                 if diff is not None:
                     self.fail(
                         f"«{stage}» output changed; full output in "
-                        f"{case.output_path(stage)}\n{diff}"
+                        f"{case.waiting(stage)}\n{diff}"
                     )
-
-    def test_transcript(self):
-        self._check_stage("transcript")
 
     def test_proofreading(self):
         self._check_stage("proofreading")
 
-    def test_flag_quality(self):
-        self._check_stage("flag_quality")
-
     def test_detection(self):
         self._check_stage("detection")
 
-    def test_metrics_are_no_worse_than_the_baseline(self):
-        for case in self.cases:
-            with self.subTest(case=case.name):
-                try:
-                    baseline = corpus.load_baseline(case)
-                    current = corpus.metrics(case)
-                except corpus.StageUnavailable as reason:
-                    self.skipTest(str(reason))
-                self.assertEqual(corpus.regressions(case, current, baseline), [])
+    def test_grouping(self):
+        self._check_stage("grouping")
 
 
 if __name__ == "__main__":

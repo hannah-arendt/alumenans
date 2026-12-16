@@ -1,0 +1,450 @@
+{
+ "findings": [
+  {
+   "by": "public_names",
+   "cat": "person",
+   "start": 0,
+   "stop": 6,
+   "text": "Супер,",
+   "turn": 10
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 525,
+   "stop": 540,
+   "text": "«Радиолюбитель»",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 543,
+   "stop": 551,
+   "text": "«Радио».",
+   "turn": 11
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 12,
+   "stop": 38,
+   "text": "Люнебургском Университете,",
+   "turn": 13
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 58,
+   "stop": 65,
+   "text": "Москвы.",
+   "turn": 13
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 68,
+   "stop": 74,
+   "text": "Москве",
+   "turn": 13
+  },
+  {
+   "by": "natasha",
+   "cat": "org",
+   "start": 87,
+   "stop": 100,
+   "text": "ИнЯзе (МГЛУ).",
+   "turn": 13
+  },
+  {
+   "by": "natasha",
+   "cat": "place",
+   "start": 116,
+   "stop": 125,
+   "text": "Люнебурге",
+   "turn": 13
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 0,
+   "stop": 6,
+   "text": "Хмм...",
+   "turn": 14
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 18,
+   "stop": 26,
+   "text": "Германию",
+   "turn": 17
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 18,
+   "stop": 29,
+   "text": "аспирантуру",
+   "turn": 19
+  },
+  {
+   "by": "gliner",
+   "cat": "birth",
+   "start": 44,
+   "stop": 49,
+   "text": "22-м.",
+   "turn": 19
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 26,
+   "stop": 31,
+   "text": "ИнЯза",
+   "turn": 21
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 86,
+   "stop": 93,
+   "text": "Mega...",
+   "turn": 21
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 94,
+   "stop": 103,
+   "text": "GigaChat.",
+   "turn": 21
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 124,
+   "stop": 132,
+   "text": "GigaChat",
+   "turn": 21
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 296,
+   "stop": 305,
+   "text": "Германии.",
+   "turn": 21
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 427,
+   "stop": 436,
+   "text": "Германию.",
+   "turn": 21
+  },
+  {
+   "by": "gliner",
+   "cat": "age",
+   "start": 475,
+   "stop": 494,
+   "text": "восемнадцатого года",
+   "turn": 21
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 504,
+   "stop": 514,
+   "text": "Люнебурге.",
+   "turn": 21
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 537,
+   "stop": 545,
+   "text": "Гамбург,",
+   "turn": 21
+  },
+  {
+   "by": "natasha",
+   "cat": "org",
+   "start": 114,
+   "stop": 118,
+   "text": "DAAD",
+   "turn": 23
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 214,
+   "stop": 239,
+   "text": "Люнебургский университет,",
+   "turn": 23
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 508,
+   "stop": 527,
+   "text": "«Голубой вагончик».",
+   "turn": 23
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 9,
+   "stop": 29,
+   "text": "знаменитая компания.",
+   "turn": 24
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 404,
+   "stop": 412,
+   "text": "Германия",
+   "turn": 25
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 177,
+   "stop": 189,
+   "text": "Arendt Labs,",
+   "turn": 26
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 62,
+   "stop": 88,
+   "text": "Люнебургском Университете.",
+   "turn": 27
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 166,
+   "stop": 169,
+   "text": "Юлю",
+   "turn": 27
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 172,
+   "stop": 177,
+   "text": "Надю,",
+   "turn": 27
+  },
+  {
+   "by": "natasha",
+   "cat": "org",
+   "start": 222,
+   "stop": 234,
+   "text": "Arendt Labs.",
+   "turn": 27
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 79,
+   "stop": 91,
+   "text": "Arendt Labs,",
+   "turn": 29
+  },
+  {
+   "by": "natasha",
+   "cat": "org",
+   "start": 498,
+   "stop": 512,
+   "text": "Telegram-чате,",
+   "turn": 29
+  },
+  {
+   "by": "gliner",
+   "cat": "org",
+   "start": 531,
+   "stop": 546,
+   "text": "«Розовые розы».",
+   "turn": 29
+  }
+ ],
+ "suggestions": [
+  {
+   "cat": "person",
+   "pseudonym": "Персона 1",
+   "texts": [
+    "Супер,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 1",
+   "texts": [
+    "«Радиолюбитель»"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 2",
+   "texts": [
+    "«Радио»."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 3",
+   "texts": [
+    "Люнебургском Университете,",
+    "Люнебургский университет,",
+    "Люнебургском Университете."
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 1",
+   "texts": [
+    "Москвы.",
+    "Москве"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 4",
+   "texts": [
+    "ИнЯзе (МГЛУ).",
+    "ИнЯза"
+   ]
+  },
+  {
+   "cat": "place",
+   "pseudonym": "Место 1",
+   "texts": [
+    "Люнебурге",
+    "Люнебурге."
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 2",
+   "texts": [
+    "Хмм..."
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 1",
+   "texts": [
+    "Германию",
+    "Германии.",
+    "Германию.",
+    "Германия"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 5",
+   "texts": [
+    "аспирантуру"
+   ]
+  },
+  {
+   "cat": "birth",
+   "pseudonym": "[дата рождения]",
+   "texts": [
+    "22-м."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 6",
+   "texts": [
+    "Mega..."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 7",
+   "texts": [
+    "GigaChat.",
+    "GigaChat"
+   ]
+  },
+  {
+   "cat": "age",
+   "pseudonym": "[возраст]",
+   "texts": [
+    "восемнадцатого года"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 2",
+   "texts": [
+    "Гамбург,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 8",
+   "texts": [
+    "DAAD"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 9",
+   "texts": [
+    "«Голубой вагончик»."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 10",
+   "texts": [
+    "знаменитая компания."
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 11",
+   "texts": [
+    "Arendt Labs,",
+    "Arendt Labs.",
+    "Arendt Labs,"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 3",
+   "texts": [
+    "Юлю"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 4",
+   "texts": [
+    "Надю,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 12",
+   "texts": [
+    "Telegram-чате,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 13",
+   "texts": [
+    "«Розовые розы»."
+   ]
+  }
+ ]
+}

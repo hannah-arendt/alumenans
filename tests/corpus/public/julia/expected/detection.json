@@ -1,0 +1,324 @@
+{
+ "findings": [
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 16,
+   "stop": 20,
+   "text": "Юля,",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "org",
+   "start": 935,
+   "stop": 939,
+   "text": "BTB.",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 1125,
+   "stop": 1137,
+   "text": "Ваня Зайчик.",
+   "turn": 6
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 1158,
+   "stop": 1172,
+   "text": "Ваней Зайчиком",
+   "turn": 6
+  },
+  {
+   "by": "natasha+public_names",
+   "cat": "person",
+   "start": 1540,
+   "stop": 1551,
+   "text": "Навального,",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "person",
+   "start": 1702,
+   "stop": 1716,
+   "text": "Ваней Зайчиком",
+   "turn": 6
+  },
+  {
+   "by": "natasha",
+   "cat": "person",
+   "start": 1785,
+   "stop": 1789,
+   "text": "Ваню",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 2236,
+   "stop": 2243,
+   "text": "России.",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 3393,
+   "stop": 3399,
+   "text": "России",
+   "turn": 6
+  },
+  {
+   "by": "repeat",
+   "cat": "place:country",
+   "start": 3490,
+   "stop": 3497,
+   "text": "страну,",
+   "turn": 6
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 3511,
+   "stop": 3517,
+   "text": "Сербию",
+   "turn": 6
+  },
+  {
+   "by": "gliner",
+   "cat": "place:country",
+   "start": 92,
+   "stop": 99,
+   "text": "страну,",
+   "turn": 7
+  },
+  {
+   "by": "gliner",
+   "cat": "place:country",
+   "start": 226,
+   "stop": 233,
+   "text": "страну?",
+   "turn": 7
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 264,
+   "stop": 271,
+   "text": "Грузией",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 274,
+   "stop": 282,
+   "text": "Сербией.",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 288,
+   "stop": 294,
+   "text": "Сербии",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 711,
+   "stop": 723,
+   "text": "Новосибирске",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 773,
+   "stop": 780,
+   "text": "Сербию,",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:address",
+   "start": 840,
+   "stop": 848,
+   "text": "Панчево.",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 904,
+   "stop": 914,
+   "text": "Белградом.",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 974,
+   "stop": 980,
+   "text": "Сербию",
+   "turn": 8
+  },
+  {
+   "by": "gliner",
+   "cat": "place:country",
+   "start": 1410,
+   "stop": 1417,
+   "text": "страну,",
+   "turn": 8
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:country",
+   "start": 43,
+   "stop": 50,
+   "text": "Сербии,",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 202,
+   "stop": 210,
+   "text": "Панчево?",
+   "turn": 9
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 42,
+   "stop": 50,
+   "text": "Панчево,",
+   "turn": 10
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 55,
+   "stop": 63,
+   "text": "Белграде",
+   "turn": 10
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 87,
+   "stop": 95,
+   "text": "Панчево,",
+   "turn": 10
+  },
+  {
+   "by": "natasha+gliner",
+   "cat": "place:city",
+   "start": 262,
+   "stop": 270,
+   "text": "Белграде",
+   "turn": 10
+  }
+ ],
+ "suggestions": [
+  {
+   "cat": "person",
+   "pseudonym": "Персона 1",
+   "texts": [
+    "Юля,"
+   ]
+  },
+  {
+   "cat": "org",
+   "pseudonym": "Организация 1",
+   "texts": [
+    "BTB."
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 2",
+   "texts": [
+    "Ваня Зайчик.",
+    "Ваней Зайчиком",
+    "Ваней Зайчиком",
+    "Ваню"
+   ]
+  },
+  {
+   "cat": "person",
+   "pseudonym": "Персона 3",
+   "texts": [
+    "Навального,"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 1",
+   "texts": [
+    "России.",
+    "России"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 2",
+   "texts": [
+    "страну,",
+    "страну,",
+    "страну?",
+    "страну,"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 3",
+   "texts": [
+    "Сербию",
+    "Сербией.",
+    "Сербии",
+    "Сербию,",
+    "Сербию",
+    "Сербии,"
+   ]
+  },
+  {
+   "cat": "place:country",
+   "pseudonym": "Страна 4",
+   "texts": [
+    "Грузией"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 1",
+   "texts": [
+    "Новосибирске"
+   ]
+  },
+  {
+   "cat": "place:address",
+   "pseudonym": "Адрес 1",
+   "texts": [
+    "Панчево.",
+    "Панчево?",
+    "Панчево,",
+    "Панчево,"
+   ]
+  },
+  {
+   "cat": "place:city",
+   "pseudonym": "Город 2",
+   "texts": [
+    "Белградом.",
+    "Белграде",
+    "Белграде"
+   ]
+  }
+ ]
+}

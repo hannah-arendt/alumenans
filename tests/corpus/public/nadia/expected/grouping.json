@@ -1,0 +1,434 @@
+{
+ "groups": [
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 36,
+     "text": "Аня",
+     "turn": 0
+    },
+    {
+     "start": 53,
+     "text": "Ани",
+     "turn": 0
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 675,
+     "text": "631-й школе",
+     "turn": 5
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 695,
+     "text": "Питере",
+     "turn": 5
+    },
+    {
+     "start": 58,
+     "text": "Питере",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 1452,
+     "text": "Cosmopolitan",
+     "turn": 5
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 345,
+     "text": "Бертран Мейер",
+     "turn": 9
+    },
+    {
+     "start": 860,
+     "text": "Бертран",
+     "turn": 9
+    },
+    {
+     "start": 1233,
+     "text": "Бертраном",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 391,
+     "text": "Цюрихе",
+     "turn": 9
+    },
+    {
+     "start": 1418,
+     "text": "Цюрих",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 414,
+     "text": "ЭТХ",
+     "turn": 9
+    },
+    {
+     "start": 1440,
+     "text": "ЭТХ",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 423,
+     "text": "ETH",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 480,
+     "text": "Россию",
+     "turn": 9
+    },
+    {
+     "start": 515,
+     "text": "Россию",
+     "turn": 9
+    },
+    {
+     "start": 1966,
+     "text": "России",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 698,
+     "text": "Анатолий Абрамович Шалыто",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 1278,
+     "text": "Элинкой",
+     "turn": 9
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 1406,
+     "text": "Швейцарию",
+     "turn": 9
+    },
+    {
+     "start": 1982,
+     "text": "Швейцарию",
+     "turn": 9
+    },
+    {
+     "start": 26,
+     "text": "Швейцарии",
+     "turn": 10
+    },
+    {
+     "start": 772,
+     "text": "Швейцарии",
+     "turn": 11
+    },
+    {
+     "start": 887,
+     "text": "Швейцарии",
+     "turn": 11
+    },
+    {
+     "start": 189,
+     "text": "Швейцарии",
+     "turn": 13
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 21,
+     "text": "Соединённых Штатах",
+     "turn": 11
+    },
+    {
+     "start": 56,
+     "text": "Соединённые Штаты",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:country",
+   "places": [
+    {
+     "start": 691,
+     "text": "Америке",
+     "turn": 11
+    },
+    {
+     "start": 1002,
+     "text": "Америку",
+     "turn": 11
+    },
+    {
+     "start": 1049,
+     "text": "Америке",
+     "turn": 11
+    },
+    {
+     "start": 1178,
+     "text": "Америку",
+     "turn": 11
+    },
+    {
+     "start": 1222,
+     "text": "Америку",
+     "turn": 11
+    },
+    {
+     "start": 1235,
+     "text": "Америке",
+     "turn": 11
+    },
+    {
+     "start": 1468,
+     "text": "Америке",
+     "turn": 11
+    },
+    {
+     "start": 2650,
+     "text": "Америке",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 813,
+     "text": "Лозанне",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 898,
+     "text": "Виктор Кунчак",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place",
+   "places": [
+    {
+     "start": 961,
+     "text": "Европу",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 1494,
+     "text": "Йеле",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:region",
+   "places": [
+    {
+     "start": 1508,
+     "text": "Коннектикут",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1546,
+     "text": "Нью-Хейвен",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:region",
+   "places": [
+    {
+     "start": 1601,
+     "text": "Техас",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1617,
+     "text": "Хьюстоне",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 1647,
+     "text": "Университете Райс",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1675,
+     "text": "Питтсбурге",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 1714,
+     "text": "Карнеги-Меллон",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1791,
+     "text": "Бостон",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:city",
+   "places": [
+    {
+     "start": 1809,
+     "text": "Кембридж",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "place:region",
+   "places": [
+    {
+     "start": 1821,
+     "text": "Массачусетсе",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "org",
+   "places": [
+    {
+     "start": 1854,
+     "text": "MIT",
+     "turn": 11
+    },
+    {
+     "start": 2400,
+     "text": "MIT",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 2360,
+     "text": "Армандо Солар-Лезама",
+     "turn": 11
+    },
+    {
+     "start": 2514,
+     "text": "Армандо",
+     "turn": 11
+    },
+    {
+     "start": 2870,
+     "text": "Армандо",
+     "turn": 11
+    }
+   ]
+  },
+  {
+   "cat": "person",
+   "places": [
+    {
+     "start": 2735,
+     "text": "Джин Янг",
+     "turn": 11
+    }
+   ]
+  }
+ ]
+}

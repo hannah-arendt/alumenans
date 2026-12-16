@@ -4,7 +4,7 @@
 A *case* is a folder with one recording and whatever a person has prepared
 for it (see tests/corpus/README.md). This module finds cases, runs the
 pipeline stages on them, and compares the output with what was accepted
-before. tests/test_corpus.py runs the same checks as unit tests.
+before. tests/test_corpus.py runs the same check as unit tests.
 
     python tools/corpus.py list
     python tools/corpus.py new my-interview
@@ -17,24 +17,21 @@ before. tests/test_corpus.py runs the same checks as unit tests.
     python tools/corpus.py flags [CASE ...]
     python tools/corpus.py sources [CASE ...]
 
-Two kinds of check, on purpose:
-
-* snapshots detect change: the full output of a stage is compared with the
-  last accepted one. A difference is something to look at and then accept,
-  not necessarily a regression;
-* metrics judge quality: error rates against a reference made by a person,
-  compared with the recorded baseline.
+There is one check: the output of a stage is the accepted one. A stage's
+output is kept in the case's expected/ folder once a person accepted it;
+an output that differs waits in out/ until it is accepted or the code is
+changed back. A difference is something to look at, not necessarily a
+regression: the numbers printed with it (error rates against the reference
+a person made) say which way it went.
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime
 import difflib
 import getpass
-import hashlib
+import itertools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -48,13 +45,16 @@ if str(REPO / "src") not in sys.path:
 
 CORPUS = REPO / "tests" / "corpus"
 MANIFEST = "case.toml"
-# Metrics where a smaller number is better; for all the others bigger is better.
-LOWER_IS_BETTER = frozenset({"wer", "speaker_error_rate"})
-DEFAULT_MARGIN = 0.01
-# Personal data in the reference: {{person:Мария}}. The mark says what the
+# The stages, in the order of the pipeline. Each has one input: the
+# recording, the accepted transcript, the reference (for the last two).
+STAGES = ("transcript", "proofreading", "detection", "grouping")
+# Personal data in the reference: {{Мария|person}}. The mark says what the
 # fragment is, not whether to mask it: that is the researcher's decision,
-# made case by case, and the reference does not record it.
-MARKUP = re.compile(r"\{\{([a-z_]+):(.*?)\}\}")
+# made case by case, and the reference does not record it. A number says
+# what it names: {{Мария|person#3}} and {{Маша|person#3}} are one person.
+# A place may say its kind: {{Казань|place:city}}.
+# The label is what follows the last bar, so a fragment may hold anything.
+MARKUP = re.compile(r"\{\{(.*?)\|([a-z_]+)(?::([a-z_]+))?(?:#(\d+))?\}\}")
 
 MANIFEST_TEMPLATE = """\
 # One recording of the test corpus. See tests/corpus/README.md.
@@ -67,14 +67,6 @@ language = "ru"
 
 # Number of people speaking.
 speakers = 2
-
-# The reference is not checked by a person yet. Such a case is left out of
-# the tests and of every command that is not given its name. Delete this
-# line when the reference is checked.
-draft = true
-
-# Optional: the researcher's notes, as a text file.
-# notes = "notes.txt"
 """
 
 
@@ -122,60 +114,30 @@ class Case:
         return languages.get(self.language)
 
     @property
-    def draft(self) -> bool:
-        """Whether the reference is still to be checked by a person."""
-
-        return bool(self.manifest.get("draft"))
-
-    @property
-    def margin(self) -> float:
-        return float(self.manifest.get("margin", DEFAULT_MARGIN))
-
-    def _text(self, key: str) -> str:
-        value = str(self.manifest.get(key) or "").strip()
-        if not value:
-            return ""
-        path = self.folder / value
-        if not path.is_file():
-            raise CorpusError(f"{self.name}: {key} file «{value}» is not in the case folder.")
-        return path.read_text(encoding="utf-8")
-
-    @property
-    def notes(self) -> str:
-        return self._text("notes")
-
-    @property
-    def transcript_path(self) -> Path:
-        return self.folder / "cache" / "transcript.json"
-
-    @property
-    def transcript_meta_path(self) -> Path:
-        return self.folder / "cache" / "transcript.meta.json"
-
-    @property
     def reference_path(self) -> Path:
         return self.folder / "reference.txt"
 
     @property
-    def baseline_path(self) -> Path:
-        return self.folder / "expected" / "baseline.json"
+    def draft_path(self) -> Path:
+        """The reference while no person has checked it. Nothing reads it."""
 
-    def snapshot_path(self, stage: str) -> Path:
+        return self.folder / "reference.draft.txt"
+
+    def accepted(self, stage: str) -> Path:
+        """Where the accepted output of a stage is kept."""
+
         return self.folder / "expected" / f"{stage}.json"
 
-    def output_path(self, stage: str) -> Path:
+    def waiting(self, stage: str) -> Path:
+        """Where an output is kept while it differs from the accepted one."""
+
         return self.folder / "out" / f"{stage}.json"
 
 
 def corpus_roots() -> list[Path]:
-    """Where cases live: the private and public folders of the repository,
-    plus any folders named in ALUMENANS_CORPUS."""
+    """Where cases live: the private and the public folder of the repository."""
 
-    roots = [CORPUS / "private", CORPUS / "public"]
-    for extra in os.environ.get("ALUMENANS_CORPUS", "").split(os.pathsep):
-        if extra.strip():
-            roots.append(Path(extra.strip()))
-    return roots
+    return [CORPUS / "private", CORPUS / "public"]
 
 
 def load_case(folder: Path) -> Case:
@@ -199,11 +161,11 @@ def discover(roots: list[Path] | None = None) -> list[Case]:
 
 
 def select(names: list[str]) -> list[Case]:
-    """The cases named; with no name, every case that is not a draft."""
+    """The cases named; with no name, every case."""
 
     cases = discover()
     if not names:
-        return [case for case in cases if not case.draft]
+        return cases
     chosen = [
         case for case in cases if case.name in names or case.folder.name in names
     ]
@@ -214,101 +176,69 @@ def select(names: list[str]) -> list[Case]:
 
 
 # ---------------------------------------------------------------------------
-# Transcription: slow, so it runs once and is cached in the case folder
+# What a stage reads
 # ---------------------------------------------------------------------------
 
 
-def file_digest(path: Path) -> str:
-    digest = hashlib.sha256()
-    with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def accepted_transcript(case: Case) -> dict:
+    """The machine transcript that was accepted, as the worker wrote it."""
 
-
-def cache_status(case: Case) -> str:
-    """«ok», «missing», or «stale»: the recording or the number of speakers
-    has changed since the transcript was made. When the recording itself is
-    absent (only its transcript was shared), the cache is taken on trust."""
-
-    if not case.transcript_path.is_file():
-        return "missing"
-    try:
-        meta = json.loads(case.transcript_meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return "stale"
-    if meta.get("speakers") != case.speakers:
-        return "stale"
-    audio = case.audio
-    if audio and audio.is_file() and meta.get("audio_sha256") != file_digest(audio):
-        return "stale"
-    return "ok"
-
-
-def transcribe(case: Case, *, models: Path | None = None, force: bool = False) -> bool:
-    """Runs the transcription worker on the recording. Returns False when
-    the cached transcript was still good and nothing was done."""
-
-    from alumenans import __version__
-    from alumenans.paths import child_environment
-
-    if not force and cache_status(case) == "ok":
-        return False
-    audio = case.audio
-    if not audio or not audio.is_file():
-        raise CorpusError(f"{case.name}: the recording «{case.manifest.get('audio')}» is not in the case folder.")
-    case.transcript_path.parent.mkdir(parents=True, exist_ok=True)
-    command = [
-        sys.executable, "-m", "alumenans.transcription.worker",
-        "--language", case.language,
-        "transcribe", str(audio),
-        "--output", str(case.transcript_path),
-        "--speakers", str(case.speakers),
-    ]
-    # The worker's stdout is its progress protocol; it is of no use here. A
-    # pipe, not the null device: the worker reconfigures its stdout, and
-    # that fails on /dev/null.
-    environment = child_environment()
-    if models:
-        environment["ALUMENANS_MODELS"] = str(models)
-    finished = subprocess.run(command, env=environment, stdout=subprocess.PIPE, check=False)
-    if finished.returncode != 0 or not case.transcript_path.is_file():
-        raise CorpusError(
-            f"{case.name}: transcription failed (exit code {finished.returncode}). "
-            f"If the models are missing, run python -m alumenans.models {case.language} or pass --models."
-        )
-    meta = {
-        "audio_sha256": file_digest(audio),
-        "speakers": case.speakers,
-        "app_version": __version__,
-        "created": datetime.datetime.now().isoformat(timespec="seconds"),
-    }
-    case.transcript_meta_path.write_text(
-        json.dumps(meta, indent=1) + "\n", encoding="utf-8"
-    )
-    return True
-
-
-def load_transcript(case: Case) -> dict:
-    status = cache_status(case)
-    if status == "missing":
+    path = case.accepted("transcript")
+    if not path.is_file():
         raise StageUnavailable(
-            f"{case.name}: no cached transcript. Run: python tools/corpus.py transcribe {case.folder.name}"
+            f"{case.name}: no accepted transcript. Run: python tools/corpus.py transcribe "
+            f"{case.folder.name}, then accept"
         )
-    if status == "stale":
-        raise CorpusError(
-            f"{case.name}: the cached transcript doesn't match the recording or "
-            f"case.toml. Run: python tools/corpus.py transcribe {case.folder.name}"
-        )
-    payload = json.loads(case.transcript_path.read_text(encoding="utf-8"))
+    payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict) or not isinstance(payload.get("turns"), list):
-        raise CorpusError(f"{case.name}: the cached transcript has no turns.")
+        raise CorpusError(f"{case.name}: the accepted transcript has no turns.")
     return payload
+
+
+def read_reference(case: Case):
+    """The reference a person made: for the recognition numbers, and the
+    marked fragments of each turn."""
+
+    if not case.reference_path.is_file():
+        raise StageUnavailable(f"{case.name}: no reference.txt yet.")
+    return parse_marked_reference(case.reference_path.read_text(encoding="utf-8"), case.pack)
 
 
 # ---------------------------------------------------------------------------
 # Stages
 # ---------------------------------------------------------------------------
+
+
+def transcribe(case: Case) -> str:
+    """The transcript stage: the transcription worker on the recording.
+    Slow, so it runs only when asked for. Returns the worker's result as
+    it wrote it."""
+
+    from alumenans.paths import child_environment
+
+    audio = case.audio
+    if not audio or not audio.is_file():
+        raise CorpusError(f"{case.name}: the recording «{case.manifest.get('audio')}» is not in the case folder.")
+    output = case.waiting("transcript")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.unlink(missing_ok=True)
+    command = [
+        sys.executable, "-m", "alumenans.transcription.worker",
+        "--language", case.language,
+        "transcribe", str(audio),
+        "--output", str(output),
+        "--speakers", str(case.speakers),
+    ]
+    # The worker's stdout is its progress protocol; it is of no use here. A
+    # pipe, not the null device: the worker reconfigures its stdout, and
+    # that fails on /dev/null.
+    finished = subprocess.run(command, env=child_environment(), stdout=subprocess.PIPE, check=False)
+    if finished.returncode != 0 or not output.is_file():
+        raise CorpusError(
+            f"{case.name}: transcription failed (exit code {finished.returncode}). "
+            f"If the models are missing, run python -m alumenans.models {case.language}."
+        )
+    return output.read_text(encoding="utf-8")
 
 
 def _detection_models(language) -> None:
@@ -329,20 +259,15 @@ def _detection_models(language) -> None:
         raise StageUnavailable("The detectors did not load: " + loading.error)
 
 
-def detect(case: Case, turns: list[dict]) -> dict:
-    """Personal-data search over the turns' text, as the app does it: the
-    findings, each with the turn it is in and its place in that turn's
-    text, and what the program suggests doing with them."""
+def _of_text(turns: list[dict]):
+    """A transcript of the turns that have text, and which turns those
+    are. Only the text matters here: each turn is one entry, which the
+    transcript cuts into words."""
 
-    from alumenans.detection import findings, groups
-    from alumenans.document.interview import Interview
-    from alumenans.document.transcript import from_machine_turns, span_words, word_ranges
+    from alumenans.document.transcript import from_machine_turns
 
-    _detection_models(case.pack)
-    # Only the text matters here: each turn is one entry, which the
-    # transcript cuts into words.
     spoken = [index for index, turn in enumerate(turns) if str(turn.get("text") or "").strip()]
-    transcript = from_machine_turns(
+    return from_machine_turns(
         [
             {
                 "speaker": turns[index].get("speaker"),
@@ -350,7 +275,20 @@ def detect(case: Case, turns: list[dict]) -> dict:
             }
             for place, index in enumerate(spoken)
         ]
-    )
+    ), spoken
+
+
+def detect(case: Case, turns: list[dict]) -> dict:
+    """Personal-data search over the turns' text, as the app does it: the
+    findings, each with the turn it is in and its place in that turn's
+    text, and what the program suggests doing with them."""
+
+    from alumenans.detection import findings, groups
+    from alumenans.document.interview import Interview
+    from alumenans.document.transcript import span_words, word_ranges
+
+    _detection_models(case.pack)
+    transcript, spoken = _of_text(turns)
     found = findings.detect(transcript, case.pack)
 
     def wording(span) -> str:
@@ -384,23 +322,6 @@ def detect(case: Case, turns: list[dict]) -> dict:
     }
 
 
-def stage_transcript(case: Case, transcript: dict) -> dict:
-    """What the speech stage produced, without the per-word timing."""
-
-    turns = [
-        {
-            "speaker": turn.get("speaker"),
-            "start": turn.get("start"),
-            "end": turn.get("end"),
-            "text": turn.get("text"),
-            "words": len(turn.get("words") or []),
-        }
-        for turn in transcript["turns"]
-    ]
-    rest = {key: value for key, value in transcript.items() if key != "turns"}
-    return {"turns": turns, "other": rest}
-
-
 def checked(case: Case, transcript: dict):
     """The transcript as the app makes it from a transcription result, and
     the flags of the proofreading check on it."""
@@ -413,65 +334,84 @@ def checked(case: Case, transcript: dict):
     return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack))]
 
 
-def stage_proofreading(case: Case, transcript: dict) -> dict:
-    return {"flags": checked(case, transcript)[1]}
+def stage_proofreading(case: Case) -> dict:
+    """The flags of the proofreading check on the accepted transcript."""
+
+    return {"flags": checked(case, accepted_transcript(case))[1]}
 
 
-def stage_flag_quality(case: Case, transcript: dict) -> dict:
-    """How well the flags point at the words the reference corrects, and
-    how the speech model's confidence goes with being wrong."""
+def stage_detection(case: Case) -> dict:
+    """The personal-data search on the reference's words. In the app
+    anonymization comes after proofreading, so the search never reads what
+    the speech model wrote."""
 
-    from alumenans.evaluation import confidence_bands, flag_quality, wrong_words
+    reference, _ = read_reference(case)
+    return detect(case, _reference_turns(reference))
 
-    if not case.reference_path.is_file():
-        raise StageUnavailable(f"{case.name}: no reference.txt yet.")
-    reference, _ = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8"), case.pack
-    )
-    made, flags = checked(case, transcript)
-    # The same window as the word error rate: the turns that begin before
-    # the reference ends.
-    words = [
-        word for turn in made.turns if turn.start < reference.end for word in turn.words
+
+def _reference_turns(reference) -> list[dict]:
+    return [
+        {"speaker": turn.speaker, "start": turn.start, "text": turn.text}
+        for turn in reference.turns
     ]
-    wrong = wrong_words(
-        " ".join(turn.text for turn in reference.turns), [word.text for word in words], case.pack
-    )
-    place = {word.id: index for index, word in enumerate(words)}
-    spans = [flag["span"] for flag in flags if flag["span"][0] in place]
+
+
+def stage_grouping(case: Case) -> dict:
+    """The groups the program makes of the reference's marks, as when a
+    person opens the key and has decided nothing yet: every mark is a
+    finding of the mark's category. What the search finds plays no part."""
+
+    from alumenans.detection import groups
+    from alumenans.detection.findings import Evidence
+    from alumenans.document.interview import Interview
+    from alumenans.document.transcript import words_in_range
+
+    reference, marks = read_reference(case)
+    transcript, spoken = _of_text(_reference_turns(reference))
+    marked = {}
+    for place, index in enumerate(spoken):
+        turn = transcript.turns[place]
+        for mark in marks[index]:
+            first, count = words_in_range(turn, mark["start"], mark["stop"])
+            span = (turn.words[first].id, turn.words[first + count - 1].id)
+            marked[span] = dict(mark, turn=index)
+    found = [Evidence(span, ":".join(filter(None, (mark["cat"], mark["kind"]))), groups.HAND) for span, mark in marked.items()]
     return {
-        **flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
-        "confidence": confidence_bands([word.confidence for word in words], wrong),
+        "groups": [
+            {
+                "cat": group.category,
+                "places": [
+                    {name: marked[place.span][name] for name in ("turn", "start", "text")}
+                    for place in group.places
+                ],
+            }
+            for group in groups.groups(Interview(transcript=transcript), found, case.pack)
+        ]
     }
 
 
-def stage_detection(case: Case, transcript: dict) -> dict:
-    return detect(case, transcript["turns"])
-
-
-STAGES = {
-    "transcript": stage_transcript,
+# The stages that are quick enough to run every time. The transcript stage
+# is `transcribe`.
+QUICK = {
     "proofreading": stage_proofreading,
-    "flag_quality": stage_flag_quality,
     "detection": stage_detection,
+    "grouping": stage_grouping,
 }
 
 
-def run_stage(case: Case, stage: str, transcript: dict | None = None) -> str:
-    """Runs one stage and returns its output as canonical JSON text."""
+def run_stage(case: Case, stage: str) -> str:
+    """Runs one of the quick stages and returns its output as canonical JSON text."""
 
     from alumenans import i18n
 
-    if transcript is None:
-        transcript = load_transcript(case)
     # Messages in the output follow the interface language, which on a
     # developer's machine is whatever they last chose in the app.
     i18n.set_language("en", persist=False)
-    return canonical(STAGES[stage](case, transcript))
+    return canonical(QUICK[stage](case))
 
 
 # ---------------------------------------------------------------------------
-# Snapshots
+# Accepted output, and output that waits
 # ---------------------------------------------------------------------------
 
 
@@ -498,44 +438,64 @@ def canonical(value) -> str:
     ) + "\n"
 
 
-def snapshot_diff(expected: str, actual: str, *, limit: int = 80) -> str:
-    """A unified diff, cut short: the whole of it is in the out/ folder."""
+def _lines(stage: str, text: str) -> list[str]:
+    """An output as the lines a person compares. A transcript is compared
+    by its turns: the detail of each word would drown them."""
+
+    if stage != "transcript":
+        return text.splitlines()
+    return [
+        f"[{_precise_clock(turn.get('start') or 0)}] {turn.get('speaker')}: {turn.get('text')}"
+        for turn in json.loads(text)["turns"]
+    ]
+
+
+def difference(stage: str, accepted: str, actual: str, *, limit: int = 80) -> str:
+    """A unified diff of two outputs of a stage, cut short: the whole
+    output is in the out/ folder."""
 
     lines = list(
         difflib.unified_diff(
-            expected.splitlines(), actual.splitlines(),
+            _lines(stage, accepted), _lines(stage, actual),
             "accepted", "current", lineterm="", n=2,
         )
     )
+    if not lines:
+        return "The turns read the same; the detail of the words differs."
     if len(lines) > limit:
         lines = lines[:limit] + [f"... and {len(lines) - limit} more lines"]
     return "\n".join(lines)
 
 
-def compare_snapshot(case: Case, stage: str, actual: str) -> str | None:
-    """None when the output matches the accepted snapshot, otherwise the
-    diff. The current output is kept in out/ either way."""
+def settle(case: Case, stage: str, actual: str) -> str | None:
+    """Compares an output with the accepted one. None when they are the
+    same; then nothing is left in out/. Otherwise the output waits in out/,
+    and what differs is returned."""
 
-    output = case.output_path(stage)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(actual, encoding="utf-8")
-    path = case.snapshot_path(stage)
-    if not path.is_file():
-        raise StageUnavailable(
-            f"{case.name}: no accepted snapshot of «{stage}» yet. "
-            f"Look at {output} and run: python tools/corpus.py accept {case.folder.name}"
-        )
-    expected = path.read_text(encoding="utf-8")
-    return None if expected == actual else snapshot_diff(expected, actual)
+    waiting = case.waiting(stage)
+    accepted = case.accepted(stage)
+    if accepted.is_file() and accepted.read_text(encoding="utf-8") == actual:
+        waiting.unlink(missing_ok=True)
+        return None
+    waiting.parent.mkdir(parents=True, exist_ok=True)
+    waiting.write_text(actual, encoding="utf-8")
+    if not accepted.is_file():
+        return "Nothing is accepted yet."
+    return difference(stage, accepted.read_text(encoding="utf-8"), actual)
 
 
-def accept_snapshot(case: Case, stage: str, actual: str) -> bool:
-    path = case.snapshot_path(stage)
-    if path.is_file() and path.read_text(encoding="utf-8") == actual:
-        return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(actual, encoding="utf-8")
-    return True
+def accept(case: Case) -> list[str]:
+    """Every output that waits in out/ becomes the accepted one. Returns
+    the stages it was done for."""
+
+    moved = []
+    for stage in STAGES:
+        waiting = case.waiting(stage)
+        if waiting.is_file():
+            case.accepted(stage).parent.mkdir(parents=True, exist_ok=True)
+            waiting.replace(case.accepted(stage))
+            moved.append(stage)
+    return moved
 
 
 # ---------------------------------------------------------------------------
@@ -544,8 +504,9 @@ def accept_snapshot(case: Case, stage: str, actual: str) -> bool:
 
 
 def strip_markup(text: str) -> tuple[str, list[dict]]:
-    """Removes {{category:fragment}} marks; returns the clean text and where
-    each marked fragment sits in it."""
+    """Removes {{fragment|category}} marks; returns the clean text and where
+    each marked fragment sits in it, with the kind and the number of what
+    it names if the mark has them."""
 
     clean: list[str] = []
     marks: list[dict] = []
@@ -555,12 +516,14 @@ def strip_markup(text: str) -> tuple[str, list[dict]]:
         before = text[last:match.start()]
         clean.append(before)
         position += len(before)
-        fragment = match.group(2)
+        fragment = match.group(1)
         marks.append(
             {
                 "start": position,
                 "stop": position + len(fragment),
-                "cat": match.group(1),
+                "cat": match.group(2),
+                "kind": match.group(3),
+                "entity": match.group(4) and int(match.group(4)),
                 "text": fragment,
             }
         )
@@ -591,12 +554,12 @@ def parse_marked_reference(text: str, language):
 
 
 def draft_reference(case: Case, *, mark: bool = True) -> str:
-    """A starting point for reference.txt: the machine transcript in the
+    """A starting point for the reference: the accepted transcript in the
     reference format, with the detector's findings already marked. A person
     then corrects the words, the speakers and the marks by ear and by eye."""
 
     turns = [
-        turn for turn in load_transcript(case)["turns"]
+        turn for turn in accepted_transcript(case)["turns"]
         if str(turn.get("text") or "").strip()
     ]
     found: list[dict] = []
@@ -613,8 +576,7 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
         inside = [finding for finding in found if finding["turn"] == index]
         for finding in sorted(inside, key=lambda finding: finding["start"], reverse=True):
             low, high = finding["start"], finding["stop"]
-            category = finding["cat"].split(":")[0]
-            text = f"{text[:low]}{{{{{category}:{text[low:high]}}}}}{text[high:]}"
+            text = f"{text[:low]}{{{{{text[low:high]}|{finding['cat']}}}}}{text[high:]}"
         lines.append(f"[{_precise_clock(turn.get('start') or 0)}] {speaker} {turn.get('speaker') or 1}: {text}")
     end = max((float(turn.get("end") or 0) for turn in turns), default=0.0)
     lines.append(f"[{_precise_clock(end + 0.1)}]")
@@ -623,8 +585,8 @@ def draft_reference(case: Case, *, mark: bool = True) -> str:
 
 def marked_reference(interview, language) -> str:
     """An interview as reference.txt: the text as the person left it, each
-    mention marked with its entity's category. Whether the entity is masked
-    makes no difference, as it makes none in the reference."""
+    mention marked with its entity's category, kind and number. Whether the
+    entity is masked makes no difference, as it makes none in the reference."""
 
     from alumenans import rendering
     from alumenans.document.transcript import span_words
@@ -637,9 +599,9 @@ def marked_reference(interview, language) -> str:
         # The mark goes around the words, inside the punctuation at their edges.
         core = bare(text)
         start = text.find(core)
-        category = interview.entities[mention.entity].category.split(":")[0]
+        category = interview.entities[mention.entity].category
         marked[mention.span] = (
-            f"{text[:start]}{{{{{category}:{core}}}}}{text[start + len(core):]}"
+            f"{text[:start]}{{{{{core}|{category}#{mention.entity}}}}}{text[start + len(core):]}"
         )
     speaker = language.default_pseudonyms["speaker"]
     lines = [
@@ -695,37 +657,64 @@ def _overlaps(first: dict, second: dict) -> bool:
     return first["start"] < second["stop"] and first["stop"] > second["start"]
 
 
-def metrics(case: Case) -> dict:
-    """The numbers for one case, flat: name -> value. Detection numbers are
-    left out when the anonymization models are not installed."""
+def recognition_numbers(transcript: dict, reference, language) -> dict:
+    """How far a machine transcript is from the reference."""
 
-    from alumenans.evaluation import anonymization_scores, evaluate
+    from alumenans.evaluation import evaluate
 
-    if not case.reference_path.is_file():
-        raise StageUnavailable(f"{case.name}: no reference.txt yet.")
-    reference, marks = parse_marked_reference(
-        case.reference_path.read_text(encoding="utf-8"), case.pack
-    )
-    report = evaluate(reference, load_transcript(case), case.pack)
-    result = {
+    report = evaluate(reference, transcript, language)
+    return {
         "wer": report["recognition"]["wer"],
         "speaker_error_rate": report["speakers"]["speaker_error_rate"],
     }
-    if not any(marks):
-        return result
 
-    # Detection is judged on the corrected text: in the app anonymization
-    # comes after proofreading, not straight after recognition.
-    turns = [
-        {"speaker": turn.speaker, "start": turn.start, "text": turn.text}
-        for turn in reference.turns
-    ]
-    try:
-        # Every finding counts, whether the program suggests masking it or
-        # leaving it: finding it is the program's job, deciding is not.
-        found = detect(case, turns)["findings"]
-    except StageUnavailable:
-        return result
+
+def flag_counts(transcript: dict, flags: list[dict], reference, language) -> dict:
+    """How the flags sit on the words the reference corrects, and how the
+    speech model's confidence goes with being wrong. A word of the
+    transcript is wrong when the reference has another word in its place,
+    or none."""
+
+    from alumenans.document.transcript import from_machine_turns
+    from alumenans.evaluation import confidence_bands, flag_quality, wrong_words
+
+    made = from_machine_turns(transcript["turns"])
+    # The same window as the word error rate: the turns that begin before
+    # the reference ends.
+    words = [word for turn in made.turns if turn.start < reference.end for word in turn.words]
+    wrong = wrong_words(
+        " ".join(turn.text for turn in reference.turns), [word.text for word in words], language
+    )
+    place = {word.id: index for index, word in enumerate(words)}
+    spans = [flag["span"] for flag in flags if flag["span"][0] in place]
+    return {
+        **flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
+        "confidence": confidence_bands([word.confidence for word in words], wrong),
+    }
+
+
+def flag_numbers(transcript: dict, flags: list[dict], reference, language) -> dict:
+    """The share of the flags that are on a wrong word, and the share of
+    the wrong words that have a flag. A share of nothing is left out."""
+
+    counts = flag_counts(transcript, flags, reference, language)
+    result = {}
+    if counts["flags"]:
+        result["flag_precision"] = round(counts["flags_on_wrong_words"] / counts["flags"], 4)
+    if counts["wrong_words"]:
+        result["flag_recall"] = round(counts["wrong_words_with_a_flag"] / counts["wrong_words"], 4)
+    return result
+
+
+def detection_numbers(found: list[dict], marks: list[list[dict]]) -> dict:
+    """How the findings of the search on the reference's words meet its
+    marks. Every finding counts, whether the program suggests masking it
+    or leaving it: finding it is the program's job, deciding is not."""
+
+    from alumenans.evaluation import anonymization_scores
+
+    if not any(marks):
+        return {}
     # Places inside a turn become places in one line of numbers, the turns
     # far apart, so that marks and findings of different turns never meet.
     apart = 1_000_000
@@ -755,40 +744,84 @@ def metrics(case: Case) -> dict:
     right = sum(
         1 for mark, spans in hits if any(span.get("cat") == mark["cat"] for span in spans)
     )
-    result.update(
-        {
-            "detection_recall": scores["recall"],
-            "detection_precision": scores["precision"],
-            "category_accuracy": round(right / len(hits), 4) if hits else 0.0,
-        }
-    )
+    return {
+        "detection_recall": scores["recall"],
+        "detection_precision": scores["precision"],
+        "category_accuracy": round(right / len(hits), 4) if hits else 0.0,
+    }
+
+
+def grouping_numbers(groups: list[dict], marks: list[list[dict]]) -> dict:
+    """How the program's groups of the marks meet the reference's, counted
+    in pairs of marks: the share of the pairs the program put together
+    that name one thing, and the share of the pairs that name one thing
+    that it put together. Only marks with a number count; a share of
+    nothing is left out."""
+
+    gold = {
+        (index, mark["start"]): mark["entity"]
+        for index, turn_marks in enumerate(marks)
+        for mark in turn_marks
+        if mark["entity"] is not None
+    }
+    made = {
+        (place["turn"], place["start"]): number
+        for number, group in enumerate(groups)
+        for place in group["places"]
+    }
+    pairs = list(itertools.combinations(sorted(gold.keys() & made.keys()), 2))
+    together = {pair for pair in pairs if made[pair[0]] == made[pair[1]]}
+    one_thing = {pair for pair in pairs if gold[pair[0]] == gold[pair[1]]}
+    result = {}
+    if together:
+        result["grouping_precision"] = round(len(together & one_thing) / len(together), 4)
+    if one_thing:
+        result["grouping_recall"] = round(len(together & one_thing) / len(one_thing), 4)
     return result
 
 
-def load_baseline(case: Case) -> dict:
-    if not case.baseline_path.is_file():
-        raise StageUnavailable(
-            f"{case.name}: no baseline yet. Run: python tools/corpus.py accept {case.folder.name}"
-        )
-    return json.loads(case.baseline_path.read_text(encoding="utf-8"))
+def numbers(case: Case, stage: str, output: str) -> dict:
+    """The numbers of one output of a stage, measured against the
+    reference: name -> value. They are computed whenever they are wanted
+    and kept nowhere. Empty while the case has no reference."""
+
+    try:
+        reference, marks = read_reference(case)
+        if stage == "transcript":
+            return recognition_numbers(json.loads(output), reference, case.pack)
+        if stage == "proofreading":
+            return flag_numbers(
+                accepted_transcript(case), json.loads(output)["flags"], reference, case.pack
+            )
+        if stage == "detection":
+            return detection_numbers(json.loads(output)["findings"], marks)
+        return grouping_numbers(json.loads(output)["groups"], marks)
+    except StageUnavailable:
+        return {}
 
 
-def regressions(case: Case, current: dict, baseline: dict) -> list[str]:
-    """The metrics that got worse than the baseline by more than the margin."""
+def metrics(case: Case) -> dict:
+    """The numbers of everything that is accepted for a case."""
 
-    worse = []
-    for name, before in sorted(baseline.items()):
-        if name not in current:
-            continue
-        now = current[name]
-        slipped = (
-            now > before + case.margin
-            if name in LOWER_IS_BETTER
-            else now < before - case.margin
-        )
-        if slipped:
-            worse.append(f"{name}: {before} -> {now}")
-    return worse
+    result = {}
+    for stage in STAGES:
+        if case.accepted(stage).is_file():
+            result.update(numbers(case, stage, case.accepted(stage).read_text(encoding="utf-8")))
+    return result
+
+
+def moved(case: Case, stage: str, actual: str) -> list[str]:
+    """The numbers of an output next to those of the accepted one, each on
+    a line; only the numbers that are not the same."""
+
+    accepted = case.accepted(stage)
+    before = numbers(case, stage, accepted.read_text(encoding="utf-8")) if accepted.is_file() else {}
+    now = numbers(case, stage, actual)
+    return [
+        f"{name}: {before.get(name, 'none')} -> {now.get(name, 'none')}"
+        for name in sorted({*before, *now})
+        if before.get(name) != now.get(name)
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -796,15 +829,37 @@ def regressions(case: Case, current: dict, baseline: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _available_stages(case: Case, wanted: list[str]):
-    """Yields (stage, output) for every stage that can run here."""
+def _report(case: Case, stage: str, actual: str) -> bool:
+    """Prints how an output stands to the accepted one. True when it differs."""
 
-    transcript = load_transcript(case)
-    for stage in wanted:
-        try:
-            yield stage, run_stage(case, stage, transcript)
-        except StageUnavailable as reason:
-            print(f"  {stage}: skipped. {reason}")
+    diff = settle(case, stage, actual)
+    if diff is None:
+        print(f"  {stage}: unchanged")
+        return False
+    print(f"  {stage}: CHANGED (full output: {case.waiting(stage)})")
+    print("\n".join("    " + line for line in [*diff.splitlines(), *moved(case, stage, actual)]))
+    return True
+
+
+def _state(case: Case) -> str:
+    audio = case.audio
+    reference = (
+        "present" if case.reference_path.is_file()
+        else "draft" if case.draft_path.is_file()
+        else "none"
+    )
+
+    def stages(where) -> str:
+        return ", ".join(stage for stage in STAGES if where(stage).is_file()) or "none"
+
+    return "; ".join(
+        [
+            "recording " + ("present" if audio and audio.is_file() else "ABSENT"),
+            "reference " + reference,
+            "accepted " + stages(case.accepted),
+            "waiting " + stages(case.waiting),
+        ]
+    )
 
 
 def command_list(arguments) -> int:
@@ -813,16 +868,7 @@ def command_list(arguments) -> int:
         print("No cases. Create one with: python tools/corpus.py new NAME")
         return 0
     for case in cases:
-        audio = case.audio
-        parts = [
-            "recording " + ("present" if audio and audio.is_file() else "ABSENT"),
-            "transcript " + cache_status(case),
-            "reference " + ("present" if case.reference_path.is_file() else "none"),
-            "expected " + (", ".join(
-                stage for stage in STAGES if case.snapshot_path(stage).is_file()
-            ) or "none"),
-        ]
-        print(f"{case.name}{' (draft)' if case.draft else ''}: " + "; ".join(parts))
+        print(f"{case.name}: {_state(case)}")
     return 0
 
 
@@ -840,22 +886,25 @@ def command_new(arguments) -> int:
 
 
 def command_transcribe(arguments) -> int:
+    changed = 0
     for case in select(arguments.cases):
         print(f"{case.name}: transcribing, this takes a while...", flush=True)
-        done = transcribe(case, models=arguments.models, force=arguments.force)
-        print(f"{case.name}: " + ("done" if done else "cached transcript is up to date"))
-    return 0
+        changed += _report(case, "transcript", transcribe(case))
+    return 1 if changed else 0
 
 
 def command_draft(arguments) -> int:
     for case in select(arguments.cases):
-        if case.reference_path.exists():
-            print(f"{case.name}: reference.txt already exists, left as it is")
+        if case.reference_path.exists() or case.draft_path.exists():
+            print(f"{case.name}: there is a reference already, left as it is")
             continue
-        case.reference_path.write_text(
-            draft_reference(case, mark=not arguments.no_marks), encoding="utf-8"
-        )
-        print(f"{case.name}: wrote {case.reference_path}")
+        try:
+            text = draft_reference(case)
+        except StageUnavailable as reason:
+            print(f"{case.name}: skipped. {reason}")
+            continue
+        case.draft_path.write_text(text, encoding="utf-8")
+        print(f"{case.name}: wrote {case.draft_path}. Correct it and rename it to reference.txt.")
     return 0
 
 
@@ -870,79 +919,60 @@ def command_reference(arguments) -> int:
 
 
 def command_run(arguments) -> int:
-    changed = 0
     for case in select(arguments.cases):
         print(case.name)
-        for stage, actual in _available_stages(case, arguments.stage or list(STAGES)):
+        for stage in arguments.stage or list(QUICK):
             try:
-                diff = compare_snapshot(case, stage, actual)
+                _report(case, stage, run_stage(case, stage))
             except StageUnavailable as reason:
-                print(f"  {stage}: {reason}")
-                continue
-            if diff is None:
-                print(f"  {stage}: unchanged")
-            else:
-                changed += 1
-                print(f"  {stage}: CHANGED (full output: {case.output_path(stage)})")
-                print("\n".join("    " + line for line in diff.splitlines()))
-    return 1 if changed else 0
+                print(f"  {stage}: skipped. {reason}")
+    waiting = [
+        case.name for case in select(arguments.cases)
+        if any(case.waiting(stage).is_file() for stage in STAGES)
+    ]
+    return 1 if waiting else 0
 
 
 def command_accept(arguments) -> int:
     for case in select(arguments.cases):
-        print(case.name)
-        for stage, actual in _available_stages(case, arguments.stage or list(STAGES)):
-            updated = accept_snapshot(case, stage, actual)
-            print(f"  {stage}: " + ("accepted" if updated else "unchanged"))
-        if arguments.stage:
-            continue
-        try:
-            current = metrics(case)
-        except StageUnavailable as reason:
-            print(f"  metrics: skipped. {reason}")
-            continue
-        case.baseline_path.parent.mkdir(parents=True, exist_ok=True)
-        case.baseline_path.write_text(
-            json.dumps(current, indent=1, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        print("  metrics: baseline recorded")
+        done = accept(case)
+        print(f"{case.name}: " + ("accepted " + ", ".join(done) if done else "nothing waits"))
+        if "transcript" in done:
+            print("  The flags were made on the transcript before this one: run again.")
     return 0
 
 
 def command_metrics(arguments) -> int:
     for case in select(arguments.cases):
         print(case.name)
-        try:
-            current = metrics(case)
-        except StageUnavailable as reason:
-            print(f"  skipped. {reason}")
-            continue
-        baseline = (
-            json.loads(case.baseline_path.read_text(encoding="utf-8"))
-            if case.baseline_path.is_file()
-            else {}
-        )
-        for name, value in sorted(current.items()):
-            before = baseline.get(name)
-            note = "" if before is None or before == value else f"  (baseline {before})"
-            print(f"  {name}: {value}{note}")
+        for name, value in sorted(metrics(case).items()):
+            print(f"  {name}: {value}")
     return 0
 
 
 def command_flags(arguments) -> int:
-    """The flag_quality stage of each case and of all together, as a table."""
+    """How the accepted flags of each case, and of all together, sit on
+    the words the reference corrects, as a table."""
 
     total: dict = {}
     rows = []
     for case in select(arguments.cases):
         try:
-            numbers = json.loads(run_stage(case, "flag_quality"))
+            reference, _ = read_reference(case)
+            if not case.accepted("proofreading").is_file():
+                raise StageUnavailable(f"{case.name}: no accepted flags yet.")
+            counts = flag_counts(
+                accepted_transcript(case),
+                json.loads(case.accepted("proofreading").read_text(encoding="utf-8"))["flags"],
+                reference,
+                case.pack,
+            )
         except StageUnavailable as reason:
             print(f"{case.name}: skipped. {reason}")
             continue
-        bands = numbers.pop("confidence")
-        rows.append((case.folder.name, numbers))
-        for name, value in numbers.items():
+        bands = counts.pop("confidence")
+        rows.append((case.folder.name, counts))
+        for name, value in counts.items():
             total[name] = total.get(name, 0) + value
         for band, sums in zip(bands, total.setdefault("confidence", [dict(band, words=0, wrong=0) for band in bands])):
             sums["words"] += band["words"]
@@ -957,11 +987,11 @@ def command_flags(arguments) -> int:
 
     print("| Case | Words | Wrong words | Flags on wrong words | Wrong words with a flag |")
     print("|---|---|---|---|---|")
-    for name, numbers in rows:
+    for name, counts in rows:
         print(
-            f"| {name} | {numbers['words']} | {numbers['wrong_words']} "
-            f"| {share(numbers['flags_on_wrong_words'], numbers['flags'])} "
-            f"| {share(numbers['wrong_words_with_a_flag'], numbers['wrong_words'])} |"
+            f"| {name} | {counts['words']} | {counts['wrong_words']} "
+            f"| {share(counts['flags_on_wrong_words'], counts['flags'])} "
+            f"| {share(counts['wrong_words_with_a_flag'], counts['wrong_words'])} |"
         )
     print()
     print("| Confidence, all cases | Words | Wrong |")
@@ -999,17 +1029,16 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--public", action="store_true", help="in the committed part of the corpus")
     new.set_defaults(run=command_new)
 
-    transcribe_ = commands.add_parser("transcribe", help="run speech recognition and cache the result")
+    transcribe_ = commands.add_parser(
+        "transcribe", help="run speech recognition and show what changed since the accepted transcript"
+    )
     transcribe_.add_argument("cases", nargs="*")
-    transcribe_.add_argument("--force", action="store_true", help="even if the cache is up to date")
-    transcribe_.add_argument("--models", type=Path, help="the models folder to use in place of this checkout's")
     transcribe_.set_defaults(run=command_transcribe)
 
     draft = commands.add_parser(
-        "draft", help="write a first reference.txt from the machine transcript, to correct by hand"
+        "draft", help="write reference.draft.txt from the accepted transcript, to correct by hand"
     )
     draft.add_argument("cases", nargs="*")
-    draft.add_argument("--no-marks", action="store_true", help="don't pre-mark personal data")
     draft.set_defaults(run=command_draft)
 
     reference = commands.add_parser(
@@ -1021,16 +1050,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reference.set_defaults(run=command_reference)
 
-    for name, function, text in (
-        ("run", command_run, "run the stages and show what changed since the accepted snapshots"),
-        ("accept", command_accept, "record the current output as the accepted one"),
-    ):
-        sub = commands.add_parser(name, help=text)
-        sub.add_argument("cases", nargs="*")
-        sub.add_argument("--stage", action="append", choices=list(STAGES))
-        sub.set_defaults(run=function)
+    run = commands.add_parser(
+        "run", help="run the stages and show what changed since the accepted output"
+    )
+    run.add_argument("cases", nargs="*")
+    run.add_argument("--stage", action="append", choices=list(QUICK))
+    run.set_defaults(run=command_run)
 
-    metrics_ = commands.add_parser("metrics", help="quality numbers against the reference")
+    accept_ = commands.add_parser("accept", help="what waits in out/ becomes the accepted output")
+    accept_.add_argument("cases", nargs="*")
+    accept_.set_defaults(run=command_accept)
+
+    metrics_ = commands.add_parser("metrics", help="the numbers of the accepted output against the reference")
     metrics_.add_argument("cases", nargs="*")
     metrics_.set_defaults(run=command_metrics)
 
