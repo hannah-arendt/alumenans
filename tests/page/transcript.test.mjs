@@ -124,3 +124,17 @@ test("an edit that is refused changes nothing and says why", async () => {
   assert.deepEqual(reply, {ok: false, error: "Not here."});
   assert.deepEqual([PROOF.revision, PROOF.turns.length], [0, 2]);
 });
+
+test("an answer that comes after the interview was let go of is not taken", async () => {
+  const {SESSION} = await import("../../src/alumenans/resources/page/session.js");
+  start();
+  SESSION.interview = "one.interview.alumenans";
+  const late = await sendEdit(async () => {
+    // Meanwhile the person chose another recording, and the page let the interview go.
+    SESSION.interview = "";
+    return {ok: true, ...whole(1, [], {order: [1, 2, 3]})};
+  });
+  assert.equal(late.ok, false);
+  assert.deepEqual([PROOF.revision, PROOF.turns.length], [0, 2]);
+  settle();
+});

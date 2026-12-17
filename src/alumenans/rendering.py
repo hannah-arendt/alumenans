@@ -10,9 +10,10 @@ speaker is called what that language calls one.
 
 from __future__ import annotations
 
-from alumenans.document.interview import EntityId, Interview
-from alumenans.document.transcript import Span, Turn, WordId, word_ranges
+from alumenans.document.interview import EntityId, Interview, Masked
+from alumenans.document.transcript import Span, Turn, WordId, span_words, word_ranges
 from alumenans.languages import Language
+from alumenans.lexicon import base_forms
 from alumenans.text import bare
 
 
@@ -86,3 +87,48 @@ def speaker_label(
     if named is None:
         return f"{language.default_pseudonyms['speaker']} {speaker}"
     return masks.get(named.entity) or named.name
+
+
+def text(interview: Interview, masks: dict[EntityId, str], language: Language, title: str) -> str:
+    """The anonymized interview as plain text: the title, then a paragraph
+    for each turn, its speaker in front, with an empty line between
+    paragraphs. Where a topic begins, a paragraph of its own says so, with
+    the time."""
+
+    shown = replacements(interview, masks, language)
+    paragraphs = [title]
+    for turn in interview.transcript.turns:
+        if turn.id in interview.topics:
+            seconds = int(turn.start)
+            clock = f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+            paragraphs.append(f"[{clock}] {interview.topics[turn.id]}".rstrip())
+        speaker = speaker_label(interview, turn.speaker, masks, language)
+        paragraphs.append(f"{speaker}: {turn_text(turn, shown)}")
+    return "\n\n".join(paragraphs) + "\n"
+
+
+def given_away(interview: Interview, language: Language, name: str) -> list[str]:
+    """The words of `name` that the interview hides: a word of a masked
+    mention, of a speaker's real name, or of the name the person gave an
+    entity, in any of its forms. A name written on what is passed to
+    others must not carry them. Words without a letter are not looked at:
+    a number in a name is not somebody's age."""
+
+    def forms(words: str) -> set[str]:
+        return {
+            form
+            for word in words.split()
+            if any(character.isalpha() for character in word)
+            for form in base_forms(word, language)
+        }
+
+    hidden: set[str] = set()
+    for mention in interview.mentions:
+        if isinstance(interview.entities[mention.entity].decision, Masked):
+            hidden |= forms(" ".join(word.text for word in span_words(interview.transcript, mention.span)))
+    for named in interview.speakers.values():
+        hidden |= forms(named.name)
+    for entity in interview.entities.values():
+        hidden |= forms(entity.name or "")
+    return [word for word in name.split() if not hidden.isdisjoint(forms(word))]
+

@@ -203,7 +203,7 @@ class EncryptedFileTests(unittest.TestCase):
         store = StudyStore(path, self.secret)
         try:
             study_id = store.ensure_study("ru")
-            store.save_study(study_id, title=NAME)
+            store.set_title(study_id, NAME)
             self.assertNotIn(NAME.encode("utf-8"), on_disk(path))
         finally:
             store.close()

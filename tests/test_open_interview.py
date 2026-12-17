@@ -456,16 +456,36 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertNotIn("switch", interview.undo("anonymization"))
         self.assert_saved()
 
-    def test_the_anonymized_interview_is_had_only_when_no_place_is_free(self):
+    def test_the_anonymized_text_is_had_only_when_no_place_is_free(self):
         interview = self.anonymizing()
         interview.name_speaker(0, 2, "Анна")
         with self.assertRaises(OpenFindings) as refused:
-            interview.anonymized()
+            interview.anonymized_text("Interview 3")
         self.assertEqual(refused.exception.count, 4)
         interview.mask(1, "w3-3", None)
         interview.dismiss(2, [(5, 5)], "personal_data")
         interview.leave_visible(3, "s2")
-        self.assertIs(interview.anonymized(), interview.value)
+        self.assertEqual(
+            interview.anonymized_text("Interview 3"),
+            ("Interview 3\n\nСпикер 1: Вчера звонила Персона 1 из Казани.\n\nАнна: Персона 1 приедет завтра.\n", 4),
+        )
+
+    def test_what_was_saved_for_others_and_under_what_name(self):
+        interview = self.anonymizing()
+        self.assertEqual(interview.export(), {"name": "", "leaks": [], "saved": None})
+        interview.anonymization()
+        interview.mask(0, "w3-3", None)
+        interview.set_export_name("Зарема 2")
+        self.assertEqual(interview.export()["leaks"], ["Зарема"])
+        interview.remember_export(1, "Interview 3-anonymized.txt")
+        saved = interview.export()["saved"]
+        self.assertEqual((saved["file"], saved["current"]), ("Interview 3-anonymized.txt", True))
+        interview.retext(1, 2, "Зарема приедет.")
+        self.assertFalse(interview.export()["saved"]["current"])
+        # The tab it is on is no step: undo takes back the typing, not the tab.
+        interview.set_stage("export")
+        interview.undo()
+        self.assertEqual((interview.details().stage, interview.export()["saved"]["current"]), ("export", False))
 
     # -- everything together -------------------------------------------------------
 

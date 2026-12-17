@@ -31,12 +31,15 @@ from alumenans.document.interview import (
 from alumenans.document.transcript import from_machine_turns
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.study_store import STUDY_FILE_NAME
+from tests.old_schemas import INTERVIEW_10
 from alumenans.storage import cipher
 from alumenans.storage.interview_store import (
     Details,
     InterviewFileError,
+    SCHEMA_VERSION,
     InterviewStore,
     interview_path_for,
+    new_interview_path,
     summaries,
     summarize,
 )
@@ -68,7 +71,7 @@ def machine_transcript():
     )
 
 
-DETAILS = Details("recording.mp3", 31.5, "Guide.", "Notes.", "ru")
+DETAILS = Details("recording.mp3", 31.5, "ru", name="Anna, the second talk")
 
 
 class InterviewStoreTests(unittest.TestCase):
@@ -182,38 +185,40 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.create(machine, DETAILS)
         self.assertEqual(self.reopened().load(), start)
 
-    def test_a_file_made_by_an_earlier_version_is_refused(self):
-        self.store.close()
-        old = cipher.connect(self.path, self.secret)
-        old.executescript(
-            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-            "INSERT INTO meta VALUES ('schema', '1');"
-        )
-        old.close()
-        with self.assertRaisesRegex(InterviewFileError, "another version"):
-            InterviewStore(self.path, self.secret).connect()
-        with self.assertRaisesRegex(InterviewFileError, "another version"):
-            summarize(self.path, self.secret)
+    def test_a_file_of_a_schema_nobody_can_convert_is_refused(self):
+        for version in ("1", str(SCHEMA_VERSION + 1), "new"):
+            with self.subTest(version=version):
+                self.path.unlink(missing_ok=True)
+                other = cipher.connect(self.path, self.secret)
+                other.executescript(
+                    "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                    f"INSERT INTO meta VALUES ('schema', '{version}');"
+                )
+                other.close()
+                with self.assertRaisesRegex(InterviewFileError, "another version"):
+                    InterviewStore(self.path, self.secret).connect()
+                with self.assertRaisesRegex(InterviewFileError, "another version"):
+                    summarize(self.path, self.secret)
 
     # -- beside the transcript -------------------------------------------------
 
-    def test_the_details_read_back_and_the_person_can_rewrite_guide_and_notes(self):
+    def test_the_details_read_back_and_what_the_person_changes_of_them(self):
         self.assertIsNone(self.store.details())
         self.store.create(machine_transcript(), DETAILS)
         self.assertEqual(self.reopened().details(), DETAILS)
-        self.store.save_context("Another guide.", "")
+        self.store.set_name("Anna")
+        self.store.set_stage("anonymization")
+        self.store.set_export_name("Interview 3")
+        self.store.remember_export(7, "Interview 3-anonymized.txt")
+        details = self.reopened().details()
+        self.assertGreater(details.exported_at, 0)
         self.assertEqual(
-            self.reopened().details(), Details("recording.mp3", 31.5, "Another guide.", "", "ru")
+            details,
+            Details(
+                "recording.mp3", 31.5, "ru", "Anna", "anonymization", "Interview 3",
+                7, details.exported_at, "Interview 3-anonymized.txt",
+            ),
         )
-
-    def test_a_fresh_transcription_keeps_the_key(self):
-        self.store.create(machine_transcript(), DETAILS)
-        self.assertIsNone(self.store.key_archive())
-        self.store.save_key_archive(b"PK-encrypted", 3)
-        self.store.create(machine_transcript(), Details("recording.mp3", 40.0))
-        store = self.reopened()
-        self.assertEqual(store.key_archive(), b"PK-encrypted")
-        self.assertEqual(store.details(), Details("recording.mp3", 40.0))
 
     def test_the_decisions_read_back(self):
         machine = machine_transcript()
@@ -252,9 +257,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
         edited = retext(start, 2, "Хорошо. А у вас как?")
-        edited = edit(edited, SplitTurn(1, 1))  # not typing: does not count
         self.store.save(edited, start)
-        self.store.save_key_archive(b"PK-encrypted", 3)
         self.store.close()
         # A file that was never told where its recording is knows of none.
         self.assertEqual(summarize(self.path, self.secret)["recording_files"], [])
@@ -262,20 +265,29 @@ class InterviewStoreTests(unittest.TestCase):
         # Starting anew from another transcription keeps it: it is of the same recording.
         self.store.create(machine, DETAILS)
         self.store.save(edited, start)
+        self.store.set_export_name("Interview 3")
+        self.store.remember_export(edited.revision, "Interview 3-anonymized.txt")
         self.store.close()
+        summary = summarize(self.path, self.secret)
         self.assertEqual(
-            summarize(self.path, self.secret),
+            summary,
             {
                 "path": str(self.path),
                 "recording": "recording.mp3",
                 "duration": 31.5,
                 "language": "ru",
-                "turns": 4,
-                "edited": 1,
-                "key_entries": 3,
+                "name": "Anna, the second talk",
+                "stage": "proofreading",
+                "export_name": "Interview 3",
+                "exported_at": summary["exported_at"],
+                "exported": True,
                 "recording_files": [str(Path("elsewhere", "recording.mp3"))],
             },
         )
+        # The text that was saved is of an interview that has changed since.
+        self.store.save(retext(edited, 1, "Привет."), edited)
+        self.store.close()
+        self.assertFalse(summarize(self.path, self.secret)["exported"])
         with self.assertRaises(cipher.CipherError):
             summarize(self.path, StudySecret(b"s" * 16, b"x" * 32))
 
@@ -298,7 +310,7 @@ class FolderTests(unittest.TestCase):
 
     def save(self, recording, secret, language="ru"):
         store = InterviewStore(interview_path_for(self.home / recording, self.home), secret)
-        store.create(machine_transcript(), Details(recording, 31.5, language=language))
+        store.create(machine_transcript(), Details(recording, 31.5, language))
         store.close()
 
     def test_the_file_is_named_after_the_recording_and_lives_in_the_study(self):
@@ -306,6 +318,11 @@ class FolderTests(unittest.TestCase):
             interview_path_for("/audio/interview-3.mp3", "/study"),
             Path("/study/interview-3.interview.alumenans"),
         )
+
+    def test_a_new_interview_gets_a_name_no_file_has(self):
+        self.assertEqual(new_interview_path(self.home / "a.mp3", self.home).name, "a.interview.alumenans")
+        self.save("a.mp3", self.secret)
+        self.assertEqual(new_interview_path(self.home / "a.mp3", self.home).name, "a-2.interview.alumenans")
 
     def test_no_recording_name_turns_into_the_study_file(self):
         for recording in ("study.mp3", "Study.m4a", "STUDY.wav"):
@@ -342,3 +359,84 @@ class FolderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConversionTests(unittest.TestCase):
+    """A file of an earlier schema is brought to this one when it is opened."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.path = Path(self.temporary.name, "Study_AB_3_Anna.interview.alumenans")
+        self.secret = StudySecret(b"s" * 16, b"k" * 32)
+
+    def schema_10(self):
+        """A file as schema 10 had it, row by row: two turns, one of them
+        typed in, a masked person, a topic mark and a speaker's name."""
+
+        old = cipher.connect(self.path, self.secret)
+        old.executescript(INTERVIEW_10)
+        old.executescript(
+            """
+            INSERT INTO meta VALUES ('schema', '10');
+            INSERT INTO meta VALUES ('recording_files', '["/audio/Study_AB_3_Anna.m4a"]');
+            INSERT INTO interview VALUES (1, 'Study_AB_3_Anna.m4a', 31.5, 'A guide.', 'Notes.', 'ru');
+            INSERT INTO machine_transcript VALUES (1, x'00');
+            INSERT INTO key_archive VALUES (1, x'00', 3);
+            INSERT INTO document VALUES (1, 4, 6, 3, 2, 3);
+            INSERT INTO turns VALUES (1, 0, 1), (2, 1, 2);
+            INSERT INTO words VALUES
+                (5, 1, 0, 'Hello,', 0.0, 0.8, NULL, 'human', '[1]', '[]'),
+                (2, 1, 1, 'Maria.', 1.0, 1.8, 0.9, 'speech_model', '[2]', '[["Mary", 0.3]]'),
+                (3, 2, 0, 'Good', 10.0, 10.8, 0.9, 'speech_model', '[3]', '[]'),
+                (4, 2, 1, 'day.', 11.0, 11.8, 0.9, 'speech_model', '[4]', '[]');
+            INSERT INTO entities VALUES (1, 'person', 1, 'Person A', NULL);
+            INSERT INTO mentions VALUES (2, 2, 1);
+            INSERT INTO topic_marks VALUES (2, 'Work');
+            INSERT INTO speakers VALUES (1, 'Anna', NULL, '[]');
+            """
+        )
+        old.close()
+
+    def test_a_file_of_schema_10_opens_with_its_interview(self):
+        self.schema_10()
+        store = InterviewStore(self.path, self.secret)
+        self.addCleanup(store.close)
+        interview = store.load()
+        validate(interview)
+        self.assertEqual([turn.text for turn in interview.transcript.turns], ["Hello, Maria.", "Good day."])
+        self.assertEqual(interview.revision, 4)
+        self.assertEqual(interview.entities[1].decision, Masked("Person A"))
+        self.assertEqual([mention.span for mention in interview.mentions], [(2, 2)])
+        self.assertEqual(interview.topics, {2: "Work"})
+        self.assertEqual(interview.speakers[1].name, "Anna")
+        # The name used to be read from the recording's; nothing else is new.
+        self.assertEqual(
+            store.details(), Details("Study_AB_3_Anna.m4a", 31.5, "ru", name="Study_AB_3_Anna")
+        )
+        connection = store.connect()
+        tables = {tuple(row) for row in connection.execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")}
+        fresh = InterviewStore(Path(self.temporary.name, "fresh.interview.alumenans"), self.secret)
+        self.addCleanup(fresh.close)
+        self.assertEqual(
+            tables,
+            {tuple(row) for row in fresh.connect().execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")},
+        )
+        # And it is a file of this schema from then on: it can be worked on.
+        store.save(retext(interview, 2, "Good."), interview)
+        self.assertEqual(store.load().transcript.turns[1].text, "Good.")
+
+    def test_the_list_of_interviews_converts_it_too(self):
+        self.schema_10()
+        summary = summarize(self.path, self.secret)
+        self.assertEqual(summary["name"], "Study_AB_3_Anna")
+        self.assertEqual(summary["stage"], "proofreading")
+        self.assertEqual(summary["recording_files"], ["/audio/Study_AB_3_Anna.m4a"])
+
+    def test_a_file_without_an_interview_converts(self):
+        old = cipher.connect(self.path, self.secret)
+        old.executescript(INTERVIEW_10)
+        old.execute("INSERT INTO meta VALUES ('schema', '10')")
+        old.commit()
+        old.close()
+        self.assertIsNone(summarize(self.path, self.secret))

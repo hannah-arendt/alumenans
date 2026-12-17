@@ -2,11 +2,11 @@
 
 import {$, esc, escAttr, isTypingTarget} from "./dom.js";
 import {app} from "./client.js";
-import {switchMode} from "./tabs.js";
+import {drawHints, switchMode} from "./tabs.js";
 import {PROGRESS, watch} from "./session.js";
 import {PROOF, sendEdit, undoIn} from "./transcript.js";
 import {saveTyping, turnArticle} from "./turn.js";
-import {saveNotesAndGuide} from "./proofreading.js";
+import {renderExport} from "./export.js";
 import {
   ALL_CATEGORIES,
   baseCategory,
@@ -284,6 +284,9 @@ export function renderAnon(){
   renderAnonText();
   renderKey();
   renderScan();
+  drawHints();
+  // The export tab says whether everything found was decided.
+  if (!$("exportView").hidden) renderExport();
 }
 
 /* ---------- selecting ---------- */
@@ -510,6 +513,7 @@ function showMenu(items, x, y){
     : `<button type="button" data-item="${index}"><span>${esc(item.label)}</span>` +
       `<small>${item.more ? "▸" : esc(item.note || "")}</small></button>`).join("");
   menu.hidden = false;
+  drawHints();
   menu.style.left = Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth - 8)) + "px";
   menu.style.top = Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight - 8)) + "px";
   menu.onclick = event => {
@@ -525,7 +529,10 @@ function showMenu(items, x, y){
   };
 }
 
-export function hideAnonMenu(){ $("anonMenu").hidden = true; }
+export function hideAnonMenu(){
+  $("anonMenu").hidden = true;
+  drawHints();
+}
 
 /* What to mark the selected words as. */
 function showHandMenu(x, y){
@@ -820,7 +827,6 @@ export async function ensureAnonymizerReady(){
 
 export async function openAnonymizer(){
   await saveTyping();   // what was being typed is saved first
-  if (PROOF.turns.length) saveNotesAndGuide();
   if (!switchMode("anonymizer")) return;
   renderAnon();
   if (!ANON.view) await searchPersonalData();

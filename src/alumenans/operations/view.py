@@ -2,7 +2,6 @@
 session, and how far the things that take long have come."""
 
 from alumenans import languages
-from alumenans.interview_name import parse_interview_name
 from alumenans.session import (
     WITH_STUDY,
     Chosen,
@@ -56,20 +55,18 @@ def view(session: Session) -> dict:
         shown["recording"] = _described(recording)
     if isinstance(state, Chosen):
         shown["problem"] = state.problem
+    if isinstance(state, Transcribing):
+        shown["name"] = state.name
     if isinstance(state, Open):
         shown["interview"] = str(state.interview.path)
     return shown
 
 
 def _described(recording: Recording) -> dict:
-    parsed = parse_interview_name(recording.first)
     return {
-        "name": recording.first.name,
-        "label": parsed.label,
-        "interviewer": parsed.interviewer,
-        "respondent": parsed.respondent,
+        # The first file: what the list calls a recording without work by.
+        "key": str(recording.first),
         "size": sum(path.stat().st_size for path in recording.paths if path.is_file()),
-        "extension": recording.first.suffix.lower()[1:].upper(),
         "duration": sum(part["duration"] for part in recording.parts),
         "audio_token": recording.token,
         "parts": list(recording.parts),

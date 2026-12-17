@@ -6,8 +6,8 @@ Allowing one speaker in two places wasn't enough. The separate
 transcription process parses its command-line options with its own list
 of allowed values, and one wasn't in it. Option parsing aborted with exit
 code 2, and in the program that code meant "the person pressed stop". The
-person pressed «Транскрибировать» ("Transcribe") and immediately got
-«Транскрибация остановлена» ("Transcription stopped") without a single
+person pressed «Расшифровать» ("Transcribe") and immediately got
+«Расшифровка остановлена» ("Transcription stopped") without a single
 word about the reason.
 
 Hence two checks: one passes option parsing, and only a stop that was

@@ -133,7 +133,7 @@ class RunTogetherTests(unittest.TestCase):
 
     def test_cancellation_wins_over_another_error(self):
         def cancelled(_guard):
-            raise TranscriptionCancelled("Транскрибация остановлена.")
+            raise TranscriptionCancelled("Расшифровка остановлена.")
 
         def broken(_guard):
             time.sleep(0.02)

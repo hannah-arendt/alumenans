@@ -5,17 +5,18 @@ transcript as transcription returned it, written once and never changed,
 and the interview as it stands now: the transcript and what the person
 decided about it. A change rewrites the rows of the turns it touched and
 the decisions that differ, in one transaction. Beside that it holds what
-the person wrote about the interview, and the anonymization key under its
-password.
+the person calls the interview, the tab it was left on, and what was saved
+of it for others.
 
-A file made by another version of the program is refused: there is no
-conversion between versions.
+A file of an earlier schema is converted when it is opened (`MIGRATIONS`);
+one made by a newer version of the program is refused.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import time
 import zlib
 from contextlib import closing
 from dataclasses import dataclass
@@ -36,14 +37,13 @@ from alumenans.document.interview import (
 )
 from alumenans.document.transcript import Author, Transcript, Turn, Word, changed_turns
 from alumenans.i18n import t
-from alumenans.interview_name import parse_interview_name
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 CREATE TABLE meta (
@@ -63,10 +63,7 @@ CREATE TABLE document (
     revision         INTEGER NOT NULL,
     next_word_id     INTEGER NOT NULL,
     next_turn_id     INTEGER NOT NULL,
-    next_entity_id   INTEGER NOT NULL,
-    -- The revision at which no finding was left undecided, for the list of
-    -- interviews. Nothing else reads it.
-    settled_revision INTEGER
+    next_entity_id   INTEGER NOT NULL
 );
 
 CREATE TABLE turns (
@@ -92,12 +89,18 @@ CREATE INDEX words_by_turn ON words (turn_id, ordinal);
 
 -- What is known about the interview besides its transcript. One row.
 CREATE TABLE interview (
-    id        INTEGER PRIMARY KEY CHECK (id = 1),
-    recording TEXT NOT NULL,  -- the recording's file name
-    duration  REAL NOT NULL,
-    guide     TEXT NOT NULL,
-    notes     TEXT NOT NULL,
-    language  TEXT NOT NULL   -- the code of the language it is recorded in
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    recording   TEXT NOT NULL,  -- the recording's file name
+    duration    REAL NOT NULL,
+    language    TEXT NOT NULL,  -- the code of the language it is recorded in
+    name        TEXT NOT NULL,  -- what the person calls the interview
+    stage       TEXT NOT NULL,  -- the tab it was left on
+    -- What the files written for others call it, and the anonymized text
+    -- as it was last saved: at which revision, when, under which file name.
+    export_name       TEXT NOT NULL,
+    exported_revision INTEGER,
+    exported_at       REAL,
+    exported_file     TEXT
 );
 
 -- The decisions. Their words and turns are checked when the interview is
@@ -150,15 +153,6 @@ CREATE TABLE speakers (
     entity  INTEGER REFERENCES entities (id),
     apart   TEXT NOT NULL -- entity identifiers, as a JSON list
 );
-
--- The anonymization key, only as the password-protected archive that was
--- also saved to disk: this file is passed to colleagues, and a readable key
--- in it would undo the anonymization. One row.
-CREATE TABLE key_archive (
-    id      INTEGER PRIMARY KEY CHECK (id = 1),
-    content BLOB NOT NULL,
-    entries INTEGER NOT NULL
-);
 """
 
 
@@ -172,11 +166,17 @@ class Details:
 
     recording: str = ""
     duration: float = 0.0
-    guide: str = ""
-    notes: str = ""
     # The code of the language of the study it was made in. An interview
     # file travels alone, so it says its language itself.
     language: str = ""
+    name: str = ""
+    stage: str = "proofreading"
+    export_name: str = ""
+    # The revision the anonymized text was last saved at, when, and the
+    # name of the file; None before it was ever saved.
+    exported_revision: int | None = None
+    exported_at: float | None = None
+    exported_file: str | None = None
 
 
 class InterviewStore:
@@ -204,8 +204,8 @@ class InterviewStore:
                     connection.execute(
                         "INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
                     )
-            elif _schema_version(connection) != str(SCHEMA_VERSION):
-                raise InterviewFileError(t("project.other_version"))
+            else:
+                _migrate(connection)
         except BaseException:
             connection.close()
             raise
@@ -219,21 +219,24 @@ class InterviewStore:
 
     def create(self, machine: Transcript, details: Details) -> None:
         """Starts the interview from a fresh transcription, replacing the
-        interview and the details that the file held.
-        A key archive stays: it may be the key to a text already sent out."""
+        interview and the details that the file held."""
 
         connection = self.connect()
         with connection:
             connection.execute("DELETE FROM turns")
             connection.execute("DELETE FROM document")
             connection.execute(
-                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     details.recording,
                     details.duration,
-                    details.guide,
-                    details.notes,
                     details.language,
+                    details.name,
+                    details.stage,
+                    details.export_name,
+                    details.exported_revision,
+                    details.exported_at,
+                    details.exported_file,
                 ),
             )
             connection.execute(
@@ -320,9 +323,7 @@ class InterviewStore:
     # -- beside the transcript ------------------------------------------------
 
     def details(self) -> Details | None:
-        row = self.connect().execute(
-            "SELECT recording, duration, guide, notes, language FROM interview"
-        ).fetchone()
+        row = self.connect().execute(f"SELECT {_DETAILS} FROM interview").fetchone()
         return None if row is None else Details(*row)
 
     def remember_recording(self, files) -> None:
@@ -338,23 +339,27 @@ class InterviewStore:
                 (json.dumps([str(file) for file in files]),),
             )
 
-    def save_context(self, guide: str, notes: str) -> None:
-        """What the person wrote for this interview: its guide and notes."""
+    def set_name(self, name: str) -> None:
+        self._set(name=name)
 
-        connection = self.connect()
-        with connection:
-            connection.execute("UPDATE interview SET guide = ?, notes = ?", (guide, notes))
+    def set_stage(self, stage: str) -> None:
+        self._set(stage=stage)
 
-    def save_key_archive(self, content: bytes, entries: int) -> None:
+    def set_export_name(self, name: str) -> None:
+        self._set(export_name=name)
+
+    def remember_export(self, revision: int, file: str) -> None:
+        """The anonymized text of this revision was saved now, as `file`."""
+
+        self._set(exported_revision=revision, exported_at=time.time(), exported_file=file)
+
+    def _set(self, **columns) -> None:
         connection = self.connect()
         with connection:
             connection.execute(
-                "INSERT OR REPLACE INTO key_archive VALUES (1, ?, ?)", (content, entries)
+                f"UPDATE interview SET {', '.join(f'{column} = ?' for column in columns)}",
+                tuple(columns.values()),
             )
-
-    def key_archive(self) -> bytes | None:
-        row = self.connect().execute("SELECT content FROM key_archive").fetchone()
-        return None if row is None else bytes(row[0])
 
     @staticmethod
     def _write(
@@ -391,11 +396,8 @@ class InterviewStore:
             "UPDATE turns SET ordinal = ? WHERE id = ?",
             [(ordinal, turn.id) for ordinal, turn in enumerate(transcript.turns)],
         )
-        # Not REPLACE: the row's other column has to survive.
         connection.execute(
-            "INSERT INTO document (id, revision, next_word_id, next_turn_id, next_entity_id)"
-            " VALUES (1, ?1, ?2, ?3, ?4) ON CONFLICT (id) DO UPDATE SET"
-            " revision = ?1, next_word_id = ?2, next_turn_id = ?3, next_entity_id = ?4",
+            "INSERT OR REPLACE INTO document VALUES (1, ?, ?, ?, ?)",
             (
                 interview.revision,
                 transcript.next_word_id,
@@ -449,31 +451,122 @@ class InterviewStore:
             rewrite("topic_marks", list(interview.topics.items()))
 
 
+_DETAILS = (
+    "recording, duration, language, name, stage,"
+    " export_name, exported_revision, exported_at, exported_file"
+)
+
+
+def _from_10(connection: sqlite3.Connection) -> None:
+    """Schema 10 kept the interview's guide and notes, a key archive and a
+    revision nobody read. Schema 11 keeps the interview's name (it used to
+    be read out of the recording's file name), the tab it was left on, and
+    what was saved of it for others.
+
+    The tables are spelled out here as schema 11 has them, and not taken
+    from `SCHEMA`: a step is written once, and a later schema must not
+    change what it makes."""
+
+    row = connection.execute("SELECT recording, duration, language FROM interview").fetchone()
+    connection.execute("DROP TABLE key_archive")
+    connection.execute("DROP TABLE interview")
+    connection.execute(
+        """
+        CREATE TABLE interview (
+            id          INTEGER PRIMARY KEY CHECK (id = 1),
+            recording   TEXT NOT NULL,
+            duration    REAL NOT NULL,
+            language    TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            stage       TEXT NOT NULL,
+            export_name       TEXT NOT NULL,
+            exported_revision INTEGER,
+            exported_at       REAL,
+            exported_file     TEXT
+        )
+        """
+    )
+    if row is not None:
+        recording, duration, language = row
+        connection.execute(
+            "INSERT INTO interview (id, recording, duration, language, name, stage, export_name)"
+            " VALUES (1, ?, ?, ?, ?, 'proofreading', '')",
+            (recording, duration, language, Path(recording).stem),
+        )
+    connection.execute("ALTER TABLE document RENAME TO document_10")
+    connection.execute(
+        """
+        CREATE TABLE document (
+            id               INTEGER PRIMARY KEY CHECK (id = 1),
+            revision         INTEGER NOT NULL,
+            next_word_id     INTEGER NOT NULL,
+            next_turn_id     INTEGER NOT NULL,
+            next_entity_id   INTEGER NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO document SELECT id, revision, next_word_id, next_turn_id, next_entity_id"
+        " FROM document_10"
+    )
+    connection.execute("DROP TABLE document_10")
+
+
+# What brings a file of a schema to the next one. Each runs in the
+# transaction that also writes the new version.
+MIGRATIONS = {10: _from_10}
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    """Brings a file of an earlier schema to this one, step by step. A file
+    of a schema this program does not know, a newer one say, is refused."""
+
+    version = _schema_version(connection)
+    while version != str(SCHEMA_VERSION):
+        step = MIGRATIONS.get(int(version)) if (version or "").isdigit() else None
+        if step is None:
+            raise InterviewFileError(t("project.other_version"))
+        # Spelled out: the driver opens no transaction for a change of tables.
+        connection.execute("BEGIN")
+        try:
+            step(connection)
+            version = str(int(version) + 1)
+            connection.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (version,))
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
+
+
 _UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
-def interview_stem(media_path: str | Path) -> str:
-    """The name of an interview's files, from the name of its recording.
+def safe_file_name(name: str) -> str:
+    """A name as part of a file name: without what a file system refuses."""
 
-    An interview that was interrupted lies in two recordings, numbered 1
-    and 2. It was one conversation, so both give the same name."""
-
-    media = Path(media_path).expanduser()
-    parsed = parse_interview_name(media)
-    if parsed.recognised:
-        pieces = (parsed.study, parsed.interviewer, parsed.number, parsed.respondent)
-        stem = "-".join(piece for piece in pieces if piece)
-    else:
-        stem = media.stem
-    return _UNSAFE_NAME.sub("_", stem).strip(" .") or "interview"
+    return _UNSAFE_NAME.sub("_", name).strip(" .")
 
 
 def interview_path_for(media_path: str | Path, folder: str | Path) -> Path:
-    """The interview file for a recording. It lives in the study folder and
-    not beside the recording, which is deleted once the interview has been
-    processed."""
+    """The interview file named after a recording. It lives in the study
+    folder and not beside the recording, which may be deleted once the
+    interview has been processed."""
 
-    return Path(folder).expanduser() / f"{interview_stem(media_path)}{INTERVIEW_SUFFIX}"
+    stem = safe_file_name(Path(media_path).expanduser().stem) or "interview"
+    return Path(folder).expanduser() / f"{stem}{INTERVIEW_SUFFIX}"
+
+
+def new_interview_path(media_path: str | Path, folder: str | Path) -> Path:
+    """A file for a new interview of a recording: named after it, with a
+    number if that name is taken."""
+
+    path = interview_path_for(media_path, folder)
+    stem = path.name[: -len(INTERVIEW_SUFFIX)]
+    number = 1
+    while path.exists():
+        number += 1
+        path = path.with_name(f"{stem}-{number}{INTERVIEW_SUFFIX}")
+    return path
 
 
 def summaries(folder: str | Path, secret: StudySecret, language: str) -> tuple[list[dict], list[dict]]:
@@ -503,33 +596,41 @@ def summaries(folder: str | Path, secret: StudySecret, language: str) -> tuple[l
 
 
 def summarize(path: str | Path, secret: StudySecret) -> dict | None:
-    """What the list of interviews shows about one existing file, read
-    without changing it. None for a file that holds no interview yet.
+    """What the list of interviews shows about one existing file. None for
+    a file that holds no interview yet. A file of an earlier schema is
+    converted first; nothing else is changed.
 
     Raises cipher.CipherError for a file this study's password does not
-    open, and InterviewFileError for one made by another version."""
+    open, and InterviewFileError for one made by a newer version."""
 
     with closing(cipher.connect(path, secret, read_only=True)) as connection:
-        if _schema_version(connection) != str(SCHEMA_VERSION):
-            raise InterviewFileError(t("project.other_version"))
-        details = connection.execute("SELECT recording, duration, language FROM interview").fetchone()
-        if details is None:
+        version = _schema_version(connection)
+    if version is None:
+        raise InterviewFileError(t("project.other_version"))
+    if version != str(SCHEMA_VERSION):
+        store = InterviewStore(path, secret)
+        try:
+            store.connect()
+        finally:
+            store.close()
+    with closing(cipher.connect(path, secret, read_only=True)) as connection:
+        row = connection.execute(f"SELECT {_DETAILS} FROM interview").fetchone()
+        if row is None:
             return None
-        turns, edited, key_entries = connection.execute(
-            "SELECT (SELECT count(*) FROM turns),"
-            # Turns in which a person typed something.
-            " (SELECT count(DISTINCT turn_id) FROM words WHERE author = ?),"
-            " (SELECT coalesce(sum(entries), 0) FROM key_archive)",
-            (Author.HUMAN.value,),
-        ).fetchone()
+        details = Details(*row)
+        [revision] = connection.execute("SELECT revision FROM document").fetchone()
         return {
             "path": str(path),
-            "recording": details[0],
-            "duration": details[1],
-            "language": details[2],
-            "turns": turns,
-            "edited": edited,
-            "key_entries": key_entries,
+            "recording": details.recording,
+            # How long the recording was when it was transcribed.
+            "duration": details.duration,
+            "language": details.language,
+            "name": details.name,
+            "stage": details.stage,
+            "export_name": details.export_name,
+            "exported_at": details.exported_at,
+            # Whether the text that was saved is the interview as it stands.
+            "exported": details.exported_revision == revision,
             "recording_files": _recording_files(connection),
         }
 

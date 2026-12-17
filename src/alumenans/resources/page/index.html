@@ -10,116 +10,116 @@
 <body>
 
 <div class="bar appbar">
-  <div class="mark">
-    <em data-i18n="app.tagline"></em>
+  <button class="bar-study active" id="tabStudy" role="tab" aria-selected="true" data-i18n-title="bar.study_title"></button>
+  <div class="bar-interview" id="barInterview" hidden>
+    <span class="bar-name" id="barName"></span>
+    <div class="mode-tabs" role="tablist" data-i18n-aria-label="app.modes">
+      <button class="mode-tab" id="tabProofreading" role="tab" aria-selected="false"><b>1</b> <span data-i18n="tab.proofreading"></span></button>
+      <button class="mode-tab" id="tabAnonymizer" role="tab" aria-selected="false"><b>2</b> <span data-i18n="tab.anonymizer"></span></button>
+      <button class="mode-tab" id="tabExport" role="tab" aria-selected="false"><b>3</b> <span data-i18n="tab.export"></span></button>
+    </div>
   </div>
-  <div class="mode-tabs" role="tablist" data-i18n-aria-label="app.modes">
-    <button class="mode-tab active" id="tabTranscriber" role="tab" aria-selected="true" data-i18n="tab.transcriber"></button>
-    <button class="mode-tab" id="tabProofreading" role="tab" aria-selected="false" disabled data-i18n="tab.proofreading"></button>
-    <button class="mode-tab" id="tabAnonymizer" role="tab" aria-selected="false" data-i18n="tab.anonymizer"></button>
+  <!-- Room for the search field, which is to come: it stays empty till then. -->
+  <div class="bar-search"></div>
+  <div class="bar-steps" id="barSteps" hidden>
+    <button id="btnUndo" disabled data-i18n-title="bar.undo" data-i18n-aria-label="bar.undo">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5 3 7l3.5 3.5M3 7h6.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+    </button>
+    <button id="btnRedo" disabled data-i18n-title="bar.redo" data-i18n-aria-label="bar.redo">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5 13 7l-3.5 3.5M13 7H6.5a3.5 3.5 0 0 0 0 7H9"/></svg>
+    </button>
   </div>
-  <div class="bar-spacer"></div>
   <select class="ui-language" id="uiLanguage" data-i18n-aria-label="app.language"
           data-i18n-title="app.language"></select>
 </div>
 
-<main class="workspace transcriber-workspace" id="transcriberView">
-  <div class="transcriber-main">
-    <section class="study-bar">
-      <div class="study-copy">
-        <div class="study-title" id="studyTitle" data-i18n="study.none"></div>
-        <div class="study-meta" id="studyMeta" data-i18n="study.choose_hint"></div>
-      </div>
-      <div class="study-version" id="studyVersion" hidden></div>
-      <input id="researcherName" data-i18n-placeholder="study.initials" autocomplete="off">
-      <button id="btnLastStudy" data-i18n="study.reopen_last" hidden></button>
-      <button id="btnStudyFolder" data-i18n="study.folder_button"></button>
-    </section>
+<div class="hints" id="hints" hidden>
+  <div class="hints-keys" id="hintKeys"></div>
+  <div class="proof-status" id="proofStatus" aria-live="polite"></div>
+</div>
 
-    <div class="study-problems" id="studyProblems" hidden></div>
-    <div class="study-list" id="studyList" hidden></div>
-
-
-    <section class="media-section" aria-labelledby="mediaLabel">
-      <div class="media-copy">
-        <div class="section-label" id="mediaLabel" data-i18n="media.source_file"></div>
-        <div class="media-empty" id="mediaEmpty" data-i18n="media.formats"></div>
-        <div id="mediaSelected" hidden>
-          <div class="media-name" id="mediaName"></div>
-          <div class="media-meta" id="mediaMeta"></div>
-        </div>
-      </div>
-      <button id="btnChooseMedia" data-i18n="media.choose"></button>
-    </section>
-
-    <section class="speaker-section">
-      <div class="speaker-count-control">
-        <label for="speakerCount" data-i18n="speakers.question"></label>
-        <select id="speakerCount">
-          <option value="1" data-i18n="speakers.people" data-i18n-n="1"></option>
-          <option value="2" selected data-i18n="speakers.people" data-i18n-n="2"></option>
-          <option value="3" data-i18n="speakers.people" data-i18n-n="3"></option>
-          <option value="4" data-i18n="speakers.people" data-i18n-n="4"></option>
-          <option value="5" data-i18n="speakers.people" data-i18n-n="5"></option>
-          <option value="6" data-i18n="speakers.people" data-i18n-n="6"></option>
-          <option value="7" data-i18n="speakers.people" data-i18n-n="7"></option>
-          <option value="8" data-i18n="speakers.people" data-i18n-n="8"></option>
-          <option value="9" data-i18n="speakers.people" data-i18n-n="9"></option>
-          <option value="10" data-i18n="speakers.people" data-i18n-n="10"></option>
-        </select>
+<main class="workspace study-workspace" id="studyView">
+  <div class="study-main">
+    <section class="study-welcome" id="studyWelcome">
+      <p class="study-welcome-note" id="studyWelcomeNote" data-i18n="study.choose_hint"></p>
+      <div class="study-welcome-ways">
+        <button class="primary" id="btnStudyFolder" data-i18n="study.folder_button"></button>
+        <button id="btnLastStudy" hidden></button>
       </div>
     </section>
 
-    <div class="interview-context-row">
-      <section class="interview-context">
-        <div class="context-label-row">
-          <label for="interviewGuide" data-i18n="guide.label"></label>
-          <button type="button" id="btnLoadGuide">.txt</button>
+    <section id="studyHome" hidden>
+      <header class="study-head">
+        <div class="study-head-line">
+          <h1 class="study-title" id="studyTitle"></h1>
+          <button class="quiet" id="btnRenameStudy" data-i18n="study.rename"></button>
+          <span class="bar-spacer"></span>
+          <button id="btnOtherStudy" data-i18n="study.open_another"></button>
         </div>
-        <textarea id="interviewGuide"
-                  data-i18n-placeholder="guide.placeholder"></textarea>
-      </section>
+        <div class="study-meta" id="studyMeta"></div>
+      </header>
 
+      <div class="study-problems" id="studyProblems" hidden></div>
+      <div class="transcribe-error" id="transcribeError" role="alert"></div>
 
-      <section class="interview-context">
-        <div class="context-label-row">
-          <label for="interviewNotes" data-i18n="notes.label"></label>
-          <button type="button" id="btnLoadNotes">.txt</button>
+      <div class="study-table" id="studyList"></div>
+      <button class="quiet study-add" id="btnChooseMedia" data-i18n="media.choose"></button>
+    </section>
+
+    <!-- What transcription needs of a chosen recording, and how far it has
+         come. One element, moved under the row of the recording it is of. -->
+    <div class="row-panel" id="choicePanel" hidden>
+      <div class="choice" id="choiceForm">
+        <label class="choice-field choice-name">
+          <span data-i18n="choice.name"></span>
+          <input id="interviewName" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="choice-field">
+          <span data-i18n="choice.files"></span>
+          <div class="choice-files">
+            <span id="choiceFiles"></span>
+            <button class="quiet" id="btnAddPart" data-i18n="choice.add_part" data-i18n-title="choice.add_part_title"></button>
+          </div>
         </div>
-        <textarea id="interviewNotes"
-                  data-i18n-placeholder="notes.placeholder"></textarea>
+        <label class="choice-field">
+          <span data-i18n="speakers.question"></span>
+          <select id="speakerCount">
+            <option value="1" data-i18n="speakers.people" data-i18n-n="1"></option>
+            <option value="2" selected data-i18n="speakers.people" data-i18n-n="2"></option>
+            <option value="3" data-i18n="speakers.people" data-i18n-n="3"></option>
+            <option value="4" data-i18n="speakers.people" data-i18n-n="4"></option>
+            <option value="5" data-i18n="speakers.people" data-i18n-n="5"></option>
+            <option value="6" data-i18n="speakers.people" data-i18n-n="6"></option>
+            <option value="7" data-i18n="speakers.people" data-i18n-n="7"></option>
+            <option value="8" data-i18n="speakers.people" data-i18n-n="8"></option>
+            <option value="9" data-i18n="speakers.people" data-i18n-n="9"></option>
+            <option value="10" data-i18n="speakers.people" data-i18n-n="10"></option>
+          </select>
+        </label>
+        <div class="choice-go">
+          <button class="primary" id="btnTranscribe" data-i18n="transcribe.start"></button>
+        </div>
+      </div>
+
+      <section class="progress-section" id="transcriptionProgress" hidden aria-live="polite">
+        <div class="progress-head">
+          <div class="progress-copy">
+            <h2 id="transcriptionHeading" data-i18n="transcribe.running"></h2>
+            <p class="progress-message" id="transcriptionMessage"></p>
+          </div>
+          <div class="elapsed" id="transcriptionElapsed">00:00</div>
+          <button id="btnCancelTranscription" data-i18n="transcribe.stop"></button>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+          <div class="progress-fill" id="transcriptionFill"></div>
+        </div>
+        <div class="transcription-stages">
+          <div class="transcription-stage" data-stage="audio" data-i18n="transcribe.stage.audio"></div>
+          <div class="transcription-stage" data-stage="listening" data-i18n="transcribe.stage.listening"></div>
+          <div class="transcription-stage" data-stage="assembling" data-i18n="transcribe.stage.assembling"></div>
+        </div>
       </section>
     </div>
-
-    <div class="transcribe-actions">
-      <span class="transcribe-error" id="transcribeError" role="alert"></span>
-      <button class="primary" id="btnTranscribe" disabled data-i18n="transcribe.start"></button>
-    </div>
-
-    <section class="progress-section" id="transcriptionProgress" hidden aria-live="polite">
-      <div class="progress-head">
-        <div class="progress-copy">
-          <h2 id="transcriptionHeading" data-i18n="transcribe.running"></h2>
-          <p class="progress-message" id="transcriptionMessage"></p>
-        </div>
-        <div class="elapsed" id="transcriptionElapsed">00:00</div>
-      </div>
-      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress-fill" id="transcriptionFill"></div>
-      </div>
-      <div class="transcription-stages">
-        <div class="transcription-stage" data-stage="audio" data-i18n="transcribe.stage.audio"></div>
-        <div class="transcription-stage" data-stage="listening" data-i18n="transcribe.stage.listening"></div>
-        <div class="transcription-stage" data-stage="assembling" data-i18n="transcribe.stage.assembling"></div>
-      </div>
-      <div class="listen-prompt" id="listenPrompt" hidden>
-        <p data-i18n="transcribe.duration_note"></p>
-      </div>
-      <div class="progress-foot">
-        <button id="btnCancelTranscription" data-i18n="transcribe.stop"></button>
-      </div>
-    </section>
-
   </div>
 </main>
 
@@ -128,16 +128,6 @@
     <main class="proof-main">
       <div class="proof-main-inner">
         <div class="proof-sticky">
-          <header class="proof-head">
-            <div class="proof-head-copy">
-              <div class="proof-meta" id="proofMeta"></div>
-            </div>
-            <div class="proof-status" id="proofStatus" aria-live="polite"></div>
-            <button class="primary" id="btnProofToAnonymizer" data-i18n="proof.to_anonymizer"></button>
-          </header>
-
-
-          <div class="proof-player-hint" data-i18n="player.hint"></div>
           <div class="proof-player" id="proofPlayer" hidden>
           <audio id="proofAudio" preload="metadata"></audio>
           <button class="proof-player-play" id="btnProofPlay"
@@ -207,7 +197,40 @@
   </div>
 </section>
 
+<section class="workspace export-view" id="exportView" hidden>
+  <div class="export-main">
+    <div class="export-gate" id="exportGate"></div>
+
+    <label class="export-name">
+      <span data-i18n="export.name"></span>
+      <input id="exportName" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="export-note" data-i18n="export.name_note"></p>
+    <p class="export-leak" id="exportLeak" role="alert" hidden></p>
+
+    <section class="export-step">
+      <h2><b>1</b> <span data-i18n="export.text_title"></span></h2>
+      <p data-i18n="export.text_note"></p>
+      <div class="export-do">
+        <button class="primary" id="btnSaveText" data-i18n="export.save_text"></button>
+        <span class="export-saved" id="exportSaved"></span>
+      </div>
+    </section>
+
+    <section class="export-step">
+      <h2><b>2</b> <span data-i18n="export.forget_title"></span></h2>
+      <p data-i18n="export.forget_note"></p>
+      <div class="export-do">
+        <button id="btnForget" data-i18n="export.forget"></button>
+      </div>
+    </section>
+
+    <p class="transcribe-error" id="exportError" role="alert"></p>
+  </div>
+</section>
+
 <div id="anonMenu" class="anon-menu" hidden></div>
+<div id="rowMenu" class="anon-menu" hidden></div>
 <div id="toast" class="toast" hidden></div>
 <button type="button" id="markHint" class="mark-hint" hidden data-i18n="hand.hint"></button>
 <div id="proofMenu" class="anon-menu" hidden></div>
@@ -227,8 +250,16 @@
   </form>
 </dialog>
 
-<input type="file" id="guideFile" accept=".txt,text/plain" style="display:none">
-<input type="file" id="notesFile" accept=".txt,text/plain" style="display:none">
+<dialog id="askDialog" class="pass-dialog ask-dialog">
+  <form method="dialog">
+    <h3 id="askTitle"></h3>
+    <div class="ask-body" id="askBody"></div>
+    <div class="pass-buttons">
+      <button type="button" value="cancel" id="askCancel" data-i18n="common.cancel"></button>
+      <button value="ok" id="askOk"></button>
+    </div>
+  </form>
+</dialog>
 
 <script src="/page/i18n.js"></script>
 <script type="module" src="/page/main.js"></script>

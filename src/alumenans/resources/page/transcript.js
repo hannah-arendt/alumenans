@@ -2,17 +2,17 @@
 
 import {$} from "./dom.js";
 import {app} from "./client.js";
-import {switchMode} from "./tabs.js";
+import {renderBar, switchMode} from "./tabs.js";
+import {SESSION} from "./session.js";
 import {keepingScroll} from "./player.js";
 import {changeEnd, focusTurn} from "./turn.js";
 import {renderProof, scheduleCheck} from "./proofreading.js";
 import {ANON, openAnonymizer, renderAnon, searchPersonalData} from "./anonymization.js";
 
 export const PROOF = {
-  sourceName:"",
   duration:0,
-  notes:"",
-  guide:"",
+  // The tab of the interview the application was last told of.
+  stage:"",
   turns:[],
   labels:new Map(),
   // The name the person gave each speaker.
@@ -51,6 +51,7 @@ export function takeTranscript(change){
   // Null when the text has changed since it was searched for personal data.
   ANON.view = change.anonymization;
   placeFlags();
+  renderBar();   // undo and redo follow what can be taken back
 }
 
 /* A flag is on a run of words of one turn. This finds where each flag's
@@ -81,15 +82,20 @@ export let EDITS = Promise.resolve();
 
 export function sendEdit(call, {check = true} = {}){
   const run = async () => {
+    /* An answer that comes after the interview was let go of is of an
+       interview the page no longer holds: it is not taken. */
+    const held = SESSION.interview;
+    const gone = () => SESSION.interview !== held;
     try {
       const reply = await call(PROOF.revision);
+      if (gone()) return {ok:false, error:""};
       takeTranscript(reply);
       // A decision about personal data leaves the text as it was checked.
       if (check) scheduleCheck();
       return reply;
     } catch (error){
       // A stale reply carries the whole transcript the application holds.
-      if (error.kind === "stale"){
+      if (error.kind === "stale" && !gone()){
         takeTranscript(error.reply);
         scheduleCheck();
         return error.reply;

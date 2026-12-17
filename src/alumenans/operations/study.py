@@ -1,14 +1,14 @@
-"""Operations on the study: choosing its folder, unlocking it, and what
-its interviews share."""
+"""Operations on the study: choosing its folder, unlocking it, and the
+list of its interviews."""
 
 import logging
 import re
 import threading
-from pathlib import Path
+from dataclasses import replace
+from pathlib import Path, PureWindowsPath
 
 from alumenans import languages, models
 from alumenans.i18n import t
-from alumenans.interview_name import group_parts, parse_interview_name, study_title_from
 from alumenans.operations.view import detectors
 from alumenans.paths import state_file
 from alumenans.session import (
@@ -27,17 +27,18 @@ from alumenans.session import (
     Transcribing,
     Unlocked,
     operation,
+    refused,
     transition,
 )
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
-from alumenans.storage.exchange import STUDY_FILE_NAME, read_study_file
-from alumenans.storage.interview_store import summaries
+from alumenans.storage.interview_store import InterviewStore, summaries
 from alumenans.storage.study_store import study_path_for
 
 LAST_FOLDER = state_file(".last-folder")
 
 MEDIA_SUFFIXES = {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
+NAME_LENGTH = 120
 
 log = logging.getLogger(__name__)
 
@@ -120,155 +121,234 @@ def load_detectors(state: State):
     return {"detectors": detectors(state)}
 
 
+# -- the list of the study's interviews ---------------------------------------
+
+
 def listed(study: Study) -> None:
-    """Looks at the study's folder again: after an interview was made."""
+    """Looks at the study's folder again: after something the list shows
+    has changed."""
 
     study.listing = study_payload(study)
 
 
-def study_interviews(study: Study, found) -> tuple[list[dict], list[str]]:
-    """The list of the series' interviews, first the work, then the
-    recordings; and the interview files that could not be read.
+def _relisted(state: State, reply: dict | None = None) -> Moved:
+    """The same state with the list looked at again, so that the window is
+    told the list with the reply."""
 
-    The list used to be built from the folder's contents, and that was a
-    mistake. A recording is a consumable: it is deleted once the interview
-    has been processed, and the interview would vanish from the first
-    screen along with the audio file, even though all the work on it lay
-    intact on disk. So the basis of the list is the project files, and the
-    recordings found only supplement it with the interviews that have not
-    been started yet."""
+    listed(state.study)
+    return Moved(replace(state), reply)
 
-    entries = {}
-    order = []
 
-    def slot(key):
-        if key not in entries:
-            entries[key] = {
-                "key": key,
-                "paths": [],
-                "name": "",
-                "label": "",
-                "interviewer": "",
-                "number": "",
-                "respondent": "",
-                "parts": 0,
-                "audio": False,
-                "project": "",
-                "turns": 0,
-                "edited": 0,
-                "anonymized": 0,
-                "duration": 0.0,
-            }
-            order.append(key)
-        return entries[key]
+def _entry(key: str, name: str, **more) -> dict:
+    """One line of the list. `project` is the interview file, if there is
+    work; `paths` the recording's files, if they are there to be heard."""
 
-    def describe(item, source):
-        parsed = parse_interview_name(source)
-        item["name"] = item["name"] or Path(str(source)).name
-        item["label"] = item["label"] or parsed.label
-        item["interviewer"] = item["interviewer"] or parsed.interviewer
-        item["number"] = item["number"] or parsed.number
-        item["respondent"] = item["respondent"] or parsed.respondent
+    return {
+        "key": key,
+        "name": name,
+        "project": "",
+        "paths": [],
+        "size": 0,
+        # The tab the interview was left on; none before it is transcribed.
+        "stage": "",
+        # Whether the anonymized text was saved of the interview as it
+        # stands, when it was last saved, and what its file calls it.
+        "exported": False,
+        "exported_at": None,
+        "export_name": "",
+        # When the interview's file was deleted, for the line that is left
+        # of an interview saved for others.
+        "forgotten_at": None,
+        **more,
+    }
 
-    found_interviews, unreadable = summaries(study.folder, study.secret, study.language.code)
+
+def _in_order(name: str) -> list:
+    """What names are sorted by: a number inside a name by its value."""
+
+    return [int(piece) if piece.isdigit() else piece.casefold() for piece in re.split(r"(\d+)", name)]
+
+
+def located(files: list[str], folder: Path) -> list[Path]:
+    """Where the files of a recording are now, if all of them are there:
+    where the interview remembers them, or under the same name in the
+    study's folder, which may have been moved since."""
+
+    found = []
+    for file in files:
+        # A path may have been written on Windows and be read elsewhere.
+        there = Path(file) if Path(file).is_file() else folder / PureWindowsPath(file).name
+        if not there.is_file():
+            return []
+        found.append(there.resolve())
+    return found
+
+
+def study_interviews(study: Study, media: list[Path], forgotten: list[dict]) -> tuple[list[dict], list[str]]:
+    """The list of the study's interviews, and the interview files that
+    could not be read.
+
+    Its basis is the interview files, not the recordings: a recording may
+    be deleted once it has been transcribed, and the work on it must not
+    vanish from the list with it. Each interview file is a line. A
+    recording of the folder that no interview names as its own is a line
+    too: an interview not started yet. Both are in the order of their
+    names. Last come the lines left of interviews that were saved for
+    others and deleted."""
+
+    found, unreadable = summaries(study.folder, study.secret, study.language.code)
     problems = [t("api.unreadable_interview", name=item["name"], error=item["error"]) for item in unreadable]
-    for summary in found_interviews:
-        source = summary["recording"] or Path(summary["path"]).stem
-        item = slot(parse_interview_name(source).key)
-        describe(item, source)
-        item["project"] = summary["path"]
-        item["turns"] = summary["turns"]
-        item["edited"] = summary["edited"]
-        item["anonymized"] = summary["key_entries"]
-        item["duration"] = summary["duration"]
-        # A recording outside the study's folder, where it was last: taken
-        # if all of it is still there, and the folder has none of its own.
-        if summary["recording_files"] and all(Path(file).is_file() for file in summary["recording_files"]):
-            item["paths"] = summary["recording_files"]
-            item["parts"] = len(item["paths"])
-            item["audio"] = True
-
-    for group in group_parts(found):
-        item = slot(parse_interview_name(group[0]).key)
-        describe(item, group[0])
-        item["paths"] = [str(path) for path in group]
-        item["parts"] = len(group)
-        item["audio"] = True
-
-    def rank(key):
-        item = entries[key]
-        digits = re.sub(r"\D", "", item["number"])
-        return (0, int(digits)) if digits else (1, 0)
-
-    return [entries[key] for key in sorted(order, key=lambda key: (rank(key), entries[key]["label"]))], problems
+    entries = []
+    claimed = set()
+    for summary in found:
+        paths = located(summary["recording_files"], study.folder)
+        claimed.update(paths)
+        entries.append(
+            _entry(
+                summary["path"],
+                summary["name"],
+                project=summary["path"],
+                paths=[str(path) for path in paths],
+                stage=summary["stage"],
+                exported=summary["exported"],
+                exported_at=summary["exported_at"],
+                export_name=summary["export_name"],
+            )
+        )
+    for path in media:
+        if path not in claimed:
+            entries.append(_entry(str(path), path.stem, paths=[str(path)]))
+    for entry in entries:
+        entry["size"] = sum(Path(path).stat().st_size for path in entry["paths"])
+    entries.sort(key=lambda entry: _in_order(entry["name"]))
+    entries.extend(
+        _entry(f"forgotten:{line['id']}", line["name"], exported_at=line["exported_at"], forgotten_at=line["forgotten_at"])
+        for line in forgotten
+    )
+    return entries, problems
 
 
 def study_payload(study: Study) -> dict:
     """Everything the window shows about the unlocked study."""
 
     with study.file() as store:
-        state = store.load_study() or {}
-        found = sorted(item for item in study.folder.iterdir() if item.suffix.lower() in MEDIA_SUFFIXES)
-        recordings, problems = study_interviews(study, found)
-        # The file name already contains the series designation: there is
-        # no point asking for it separately.
-        if not state.get("title"):
-            guessed = study_title_from([item["name"] for item in recordings if item["name"]])
-            if guessed:
-                store.save_study(study.id, title=guessed)
-                state["title"] = guessed
-        # The file put together by the lead is read automatically: the
-        # person has no reason to remember that it needs "updating".
-        if (study.folder / STUDY_FILE_NAME).is_file():
-            _import_study_file(study, store, state)
-        _remember_folder(study.folder)
-        return {
-            "folder": str(study.folder),
-            "path": str(store.path),
-            "recordings": recordings,
-            # Gaps in the numbering are not an error: a sociologist's
-            # device holds only their own interviews. Interview files
-            # the password doesn't open are: they may be whole
-            # interviews, and must not vanish from the list silently.
-            "problems": problems,
-            "title": state.get("title", ""),
-            "guide": state.get("guide", ""),
-            "programme": state.get("programme", ""),
-            "documents": store.documents(study.id),
-            "version": store.version(study.id),
-            "words": store.words(study.id),
-            # The team buttons are needed only by those working from
-            # the lead's file. A solo transcription does without them.
-            "team": bool(store.version(study.id).get("version")),
-        }
+        title = store.load_study()["title"]
+        if not title:
+            # A study is called after its folder until the person renames it.
+            title = study.folder.name
+            store.set_title(study.id, title)
+        forgotten = store.forgotten()
+    media = sorted(item.resolve() for item in study.folder.iterdir() if item.suffix.lower() in MEDIA_SUFFIXES)
+    interviews, problems = study_interviews(study, media, forgotten)
+    _remember_folder(study.folder)
+    return {
+        "folder": str(study.folder),
+        "title": title,
+        "language": study.language.code,
+        "interviews": interviews,
+        # Interview files the password doesn't open may be whole
+        # interviews, and must not vanish from the list silently.
+        "problems": problems,
+    }
 
 
-def _import_study_file(study: Study, store, state) -> None:
-    """Reads the file put together by the lead and puts everything in its place."""
+def entry_of(study: Study, key: str) -> dict:
+    """The line of the list with this key."""
 
-    data = read_study_file(study.folder / STUDY_FILE_NAME)
-    store.save_study(study.id, title=data["title"], guide=data["guide"], programme=data["programme"])
-    store.save_version(
-        study.id,
-        version=data["version"],
-        issued_at=data["issued_at"],
-        issued_by=data["issued_by"],
-        inbox=data["inbox"],
+    for entry in study.listing.get("interviews", ()):
+        if entry["key"] == key:
+            return entry
+    raise Refused(t("api.work_file_not_found"))
+
+
+def interview_of(study: Study, recording: Path) -> dict | None:
+    """The line of the interview that names this file as the first of its
+    recording, if there is one."""
+
+    for entry in study.listing.get("interviews", ()):
+        if entry["project"] and entry["paths"] and Path(entry["paths"][0]) == recording:
+            return entry
+    return None
+
+
+def named(name: str) -> str:
+    """A name the person typed, for a study or an interview."""
+
+    name = " ".join(name.split())
+    if not name or len(name) > NAME_LENGTH:
+        raise Refused(t("api.bad_name", n=NAME_LENGTH))
+    return name
+
+
+@transition(*AT_REST)
+def study_refresh(state: Unlocked | Chosen | Open):
+    """Looks at the folder again and tells the window the list: asked when
+    the list comes into view."""
+
+    return _relisted(state)
+
+
+@transition(*AT_REST)
+def study_rename(state: Unlocked | Chosen | Open, title: str):
+    with state.study.file() as store:
+        store.set_title(state.study.id, named(title))
+    return _relisted(state)
+
+
+@transition(*AT_REST)
+def rename_interview(state: Unlocked | Chosen | Open, id: str, name: str):
+    """Gives an interview of the list another name. Its files keep theirs."""
+
+    entry = entry_of(state.study, id)
+    if not entry["project"]:
+        raise Refused(t("api.work_file_not_found"))
+    store = InterviewStore(entry["project"], state.study.secret)
+    try:
+        store.set_name(named(name))
+    finally:
+        store.close()
+    return _relisted(state)
+
+
+@transition(*AT_REST)
+def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: bool = False):
+    """Deletes an interview of the list: its file, and its recording too if
+    asked. Really deleted, not moved to a bin. If its anonymized text was
+    saved, the study keeps a line about it, under the name that text
+    carries. The window asks the person first."""
+
+    study = state.study
+    # What the list last said of the interview may be older than its last save.
+    listed(study)
+    entry = entry_of(study, id)
+    if not entry["project"]:
+        raise Refused(t("api.work_file_not_found"))
+    project = Path(entry["project"])
+    recording = getattr(state, "recording", None)
+    about_it = (isinstance(state, Open) and state.interview.path == project) or (
+        recording is not None and not {str(path) for path in recording.paths}.isdisjoint(entry["paths"])
     )
-    for word in data["words"]:
-        store.add_word(study.id, word, source="study")
-    for document in data["documents"]:
-        if document["text"]:
-            store.save_document(
-                study.id, filename=document["name"], text=document["text"], kind=document["kind"]
-            )
-    state.update(
-        {
-            "title": data["title"],
-            "guide": data["guide"] or state.get("guide", ""),
-            "programme": data["programme"] or state.get("programme", ""),
-        }
-    )
+    # What the session holds of the interview is let go of first.
+    after = Unlocked(study) if about_it else replace(state)
+
+    def delete() -> Moved | None:
+        problem = None
+        try:
+            for path in entry["paths"] if with_recording else ():
+                Path(path).unlink(missing_ok=True)
+            # With the files the database keeps beside its own.
+            for suffix in ("", "-wal", "-shm"):
+                project.with_name(project.name + suffix).unlink(missing_ok=True)
+            if entry["exported_at"]:
+                with study.file() as store:
+                    store.add_forgotten(entry["export_name"], entry["exported_at"])
+        except OSError as error:
+            log.exception("an interview was not deleted")
+            problem = refused(t("api.delete_failed", error=error))
+        listed(study)
+        return Moved(replace(after), problem) if problem else None
+
+    return Moved(after, then=delete)
 
 
 def _remember_folder(folder) -> None:
@@ -294,23 +374,6 @@ def last_study_folder(state: State):
     if not path or not study_path_for(path).is_file():
         return {"folder": ""}
     return {"folder": path, "name": Path(path).name}
-
-
-@operation(*WITH_STUDY)
-def study_documents(state: Unlocked | Chosen | Transcribing | Open, interview: str | None = None):
-    with state.study.file() as store:
-        return {"documents": store.documents(state.study.id, interview)}
-
-
-@operation(*WITH_STUDY)
-def study_save_documents(state: Unlocked | Chosen | Transcribing | Open, title: str = "", guide: str = "", programme: str = ""):
-    """The guide and the programme belong to the study, not to an individual recording."""
-
-    with state.study.file() as store:
-        store.save_study(
-            state.study.id, title=title, guide=guide, programme=programme
-        )
-        return {"path": str(store.path)}
 
 
 # -- the words the study remembers: they silence a proofreading flag, and

@@ -41,13 +41,33 @@ body{
   padding:12px 22px; border-bottom:1px solid var(--rule);
   background:var(--paper-raised); flex:none; flex-wrap:wrap;
 }
-.mark{
-  display:flex; align-items:center;
-  padding-right:20px; border-right:1px solid var(--rule); white-space:nowrap;
-}
-.mark em{font-family:var(--serif); font-size:16px; font-style:italic; color:var(--ink-soft)}
 .bar-spacer{flex:1}
-.appbar{padding-block:8px; flex-wrap:nowrap; background:#F5F4F0}
+.appbar{padding-block:8px; flex-wrap:nowrap; gap:14px; background:#F5F4F0}
+/* The way home: the study, by its title. */
+.bar-study{
+  flex:0 2 auto; min-width:64px; max-width:230px; padding:6px 10px; font-weight:600;
+  border-color:transparent; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.bar-study.active{background:#fff; border-color:var(--rule); box-shadow:0 1px 2px #00000012}
+.bar-interview{
+  display:flex; align-items:center; gap:12px; min-width:0;
+  padding-left:14px; border-left:1px solid var(--rule);
+}
+.bar-name{
+  flex:0 1 auto; min-width:48px; max-width:260px; font:16px var(--serif);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+/* Kept free for the search field: it holds a field of 220px and a counter
+   at the narrowest window, with the longest names of the tabs. */
+.bar-search{flex:1 0 270px}
+.bar-steps{display:flex; gap:2px; flex:none}
+.bar-steps button{
+  width:30px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center;
+}
+.bar-steps svg{
+  width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6;
+  stroke-linecap:round; stroke-linejoin:round;
+}
 .mode-tabs{
   display:flex; align-items:center; gap:2px; padding:2px;
   background:#E4E6DE; border:1px solid var(--rule); border-radius:3px;
@@ -60,6 +80,23 @@ body{
 .mode-tab.active{
   background:#fff; color:var(--ink); box-shadow:0 1px 2px #00000012;
 }
+/* The number of a step, in the bar and on the export tab. */
+.mode-tab b, .export-step h2 b{
+  display:inline-block; width:17px; height:17px; margin-right:3px; border-radius:50%;
+  font:700 10.5px/17px var(--sans); text-align:center; vertical-align:1px;
+  background:var(--rule); color:var(--ink-soft);
+}
+.mode-tab.active b, .export-step h2 b{background:var(--ink); color:var(--paper-raised)}
+
+/* ---------- the hint strip ---------- */
+.hints{
+  flex:none; display:flex; align-items:center; gap:18px; min-height:31px; padding:5px 22px;
+  border-bottom:1px solid var(--rule-soft); background:var(--paper);
+  font-size:12px; color:var(--ink-soft);
+}
+.hints-keys{flex:1; min-width:0; display:flex; flex-wrap:wrap; gap:4px 20px}
+.hint{white-space:nowrap}
+.hint kbd{margin-right:3px}
 .ui-language{
   font:inherit; font-size:13px; color:var(--ink-soft);
   padding:4px 6px; border:1px solid var(--rule); border-radius:3px; background:#fff;
@@ -78,113 +115,81 @@ button:disabled{opacity:.38; cursor:default}
 button:focus-visible{outline:2px solid var(--org); outline-offset:2px}
 button.primary{background:var(--ink); color:var(--paper-raised); border-color:var(--ink)}
 button.primary:hover:not(:disabled){background:#000}
+/* A button that is part of a line of text until it is pointed at. */
+button.quiet{border-color:transparent; color:var(--ink-soft); padding:4px 8px; font-size:12.5px}
+button.quiet:hover:not(:disabled){color:var(--ink)}
 
-/* ---------- transcription ---------- */
-.transcriber-workspace{overflow-y:auto; background:var(--paper)}
-/* The first screen must fit on the screen entirely: a person comes here
-   to pick a file and press one button, not to scroll. */
-.transcriber-main{
-  width:min(100%, 980px); margin:0 auto; padding:28px 44px 60px;
-}
-.section-label{
-  margin:0 0 8px; color:var(--ink-faint); font-size:10.5px;
-  font-weight:700; letter-spacing:0; text-transform:uppercase;
-}
-/* The study is one line above everything else: it is set once and then
-   never changes, and space on the first screen is precious. */
-.study-bar{
-  display:flex; align-items:center; gap:12px; padding:0 0 10px;
-}
-.study-copy{flex:1; min-width:0}
-.study-title{font:600 13.5px/1.35 var(--sans); color:var(--ink)}
-.study-meta{margin-top:2px; font-size:11.5px; color:var(--ink-soft)}
-.study-bar input{
-  width:130px; padding:5px 8px; border:1px solid var(--rule); border-radius:2px;
-  background:var(--paper-raised); color:var(--ink); font:12.5px var(--sans);
-}
+/* ---------- the study tab ---------- */
+.study-workspace{overflow-y:auto; background:var(--paper)}
+.study-main{width:min(100%, 980px); margin:0 auto; padding:32px 44px 60px}
+/* Without a study: the ways into one, in the middle of the tab. */
+.study-welcome{max-width:520px; margin:14vh auto 0; text-align:center}
+.study-welcome-note{margin:0 0 22px; color:var(--ink-soft); font-size:14px; line-height:1.6}
+.study-welcome-ways{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
+.study-head{margin-bottom:20px}
+.study-head-line{display:flex; align-items:baseline; gap:10px}
+.study-title{margin:0; min-width:0; font:400 27px/1.25 var(--serif); letter-spacing:0}
+.study-meta{margin-top:5px; font-size:12.5px; color:var(--ink-soft); overflow-wrap:anywhere}
 .study-problems{
   margin-bottom:10px; padding:8px 11px; font-size:11.5px; line-height:1.5;
   border:1px solid var(--contact-line); background:#B93A310D; color:var(--contact);
 }
-.study-problems[hidden]{display:none}
-.study-list{
-  display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px;
-}
-.study-list[hidden]{display:none}
-.study-item{
-  padding:5px 10px; font-size:12px; text-align:left;
-  border:1px solid var(--rule); background:var(--paper-raised);
-}
-.study-item.on{border-color:var(--org); color:var(--org); font-weight:600}
-.study-item small{color:var(--ink-faint); font-size:10.5px; margin-left:5px}
+.transcribe-error{color:var(--contact); font-size:13px; line-height:1.45}
+.transcribe-error:empty{display:none}
+.study-head ~ .transcribe-error{margin-bottom:10px}
 
-.media-section{
-  display:flex; align-items:center; gap:24px; padding:0 0 16px;
+/* The interviews, a line each: its name, where it was left, its recording. */
+.study-table{border-top:1px solid var(--rule)}
+.study-row{
+  display:grid; grid-template-columns:minmax(0,5fr) minmax(0,3fr) minmax(0,4fr) 34px;
+  gap:14px; align-items:center; padding:9px 10px; border-bottom:1px solid var(--rule-soft);
 }
-.media-copy{flex:1; min-width:0}
-.media-empty{color:var(--ink-soft); font-size:14px}
-.media-name{
-  font-family:var(--serif); font-size:20px; line-height:1.35;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+.study-columns{
+  padding-block:7px; color:var(--ink-faint); font-size:10.5px; font-weight:700; text-transform:uppercase;
 }
-.media-meta{margin-top:4px; color:var(--ink-soft); font-size:12.5px}
-.transcribe-actions{
-  min-height:58px; display:flex; align-items:center; justify-content:flex-end;
-  gap:14px; padding-top:16px; flex-wrap:wrap;
+.study-item{cursor:pointer}
+.study-item:hover{background:var(--paper-raised)}
+.study-item.on{background:#fff; box-shadow:inset 3px 0 var(--org)}
+.study-item.busy, .study-item.gone{cursor:default}
+.study-item.gone{color:var(--ink-faint)}
+.study-item.gone:hover{background:none}
+.row-name{font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.study-item.on .row-name{font-weight:600}
+.row-stage{font-size:12.5px; color:var(--ink-soft)}
+.row-stage.done{color:#4A6B2A}
+/* What is left of a deleted interview has no recording to name. */
+.gone .row-stage{grid-column:2 / 4; color:var(--ink-faint)}
+.gone .row-recording{display:none}
+.row-recording{
+  font:11.5px var(--mono); color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-.speaker-section{padding:0 0 4px}
-.speaker-count-control{display:flex; flex-direction:column; gap:5px}
-.speaker-count-control label{
-  color:var(--ink-soft); font-size:12.5px; line-height:1.3;
+button.row-more{padding:1px 8px; font-size:17px; line-height:1}
+.study-add{margin-top:12px}
+/* A name being changed where it stands. */
+.in-place{
+  width:100%; margin:-3px -6px; padding:2px 5px; font:inherit; color:inherit;
+  border:1px solid var(--org); border-radius:2px; background:#fff; outline:none;
 }
-.speaker-count-control select{
-  width:180px; height:36px; padding:0 30px 0 10px;
-  border:1px solid var(--rule); border-radius:2px;
-  background:var(--paper-raised); color:var(--ink);
-  font:13.5px var(--sans);
+
+/* Under the line of a chosen recording: what its transcription needs,
+   and then how far it has come. */
+.row-panel{
+  padding:16px 18px 18px; background:#fff; border-bottom:1px solid var(--rule);
+  box-shadow:inset 3px 0 var(--org);
 }
-.speaker-count-control select:focus{
-  outline:2px solid var(--org); outline-offset:2px;
+.choice{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 24px; align-items:end}
+.choice-field{display:flex; flex-direction:column; gap:5px; min-width:0; font-size:12.5px; color:var(--ink-soft)}
+.choice-field:nth-child(-n+2){grid-column:1 / -1}
+.choice input, .choice select{
+  height:34px; padding:0 10px; border:1px solid var(--rule); border-radius:2px;
+  background:var(--paper-raised); color:var(--ink); font:13.5px var(--sans);
 }
-.speaker-count-control select:disabled{opacity:.45}
-.transcribe-error{
-  margin-right:auto; color:var(--contact); font-size:13px; line-height:1.45;
-}
-/* Guide, programme and notes are three equal, optional fields.
-   Side by side they take a third of the height, and they are needed together. */
-.interview-context-row{
-  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr));
-  gap:14px; padding:14px 0 0;
-}
-.interview-context{min-width:0}
-.context-label-row{
-  display:flex; align-items:center; gap:8px; margin-bottom:5px;
-}
-.context-label-row label{
-  color:var(--ink-soft); font-size:11.5px;
-  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-}
-.context-label-row button{
-  margin-left:auto; padding:3px 6px; font-size:10.5px; flex:none;
-}
-.interview-context textarea{
-  width:100%; height:76px; min-height:76px; resize:vertical; padding:8px 10px;
-  border:1px solid var(--rule); border-radius:2px;
-  background:var(--paper-raised); color:var(--ink);
-  font:13px/1.45 var(--sans);
-}
-.proof-notes textarea{
-  width:100%; min-height:92px; resize:vertical; padding:11px 12px;
-  border:1px solid var(--rule); border-radius:2px;
-  background:var(--paper-raised); color:var(--ink);
-  font:14px/1.5 var(--sans);
-}
-.interview-context textarea:focus,
-.proof-notes textarea:focus{
-  outline:2px solid var(--org); outline-offset:2px; background:#fff;
-}
-.progress-section{margin-top:34px; border-top:1px solid var(--rule); padding-top:24px}
-.progress-head{display:flex; align-items:flex-start; gap:18px}
+.choice input:focus, .choice select:focus{outline:2px solid var(--org); outline-offset:2px; background:#fff}
+.choice select{width:200px}
+.choice-files{display:flex; align-items:center; gap:10px; flex-wrap:wrap; font:12.5px var(--mono); color:var(--ink)}
+.choice-go{justify-self:end}
+.progress-section{margin:0}
+.progress-head{display:flex; align-items:center; gap:18px}
 .progress-copy{flex:1; min-width:0}
 .progress-copy h2{
   margin:0 0 5px; font-family:var(--serif); font-size:21px;
@@ -201,8 +206,8 @@ button.primary:hover:not(:disabled){background:#000}
   transition:width .25s ease;
 }
 .transcription-stages{
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
-  border-top:1px solid var(--rule-soft); border-bottom:1px solid var(--rule-soft);
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  border-top:1px solid var(--rule-soft);
 }
 .transcription-stage{
   min-width:0; padding:13px 12px 13px 0; color:var(--ink-faint);
@@ -217,14 +222,37 @@ button.primary:hover:not(:disabled){background:#000}
 .transcription-stage.active::before{background:var(--org); border-color:var(--org)}
 .transcription-stage.done{color:#4A6B2A}
 .transcription-stage.done::before{background:#4A6B2A; border-color:#4A6B2A}
-.listen-prompt{
-  display:flex; align-items:center; gap:20px; padding:16px 0;
-  border-bottom:1px solid var(--rule-soft);
+
+/* ---------- the export tab ---------- */
+.export-view{overflow-y:auto; background:var(--paper)}
+.export-main{width:min(100%, 720px); margin:0 auto; padding:36px 44px 60px}
+/* Whether everything the search found was decided: what the saving waits for. */
+.export-gate{
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:26px; padding:11px 15px;
+  font-size:13.5px; border-left:3px solid var(--rule); background:var(--paper-raised);
 }
-.listen-prompt p{
-  flex:1; margin:0; color:var(--ink-soft); font-size:13.5px; line-height:1.55;
+.export-gate.open{background:#E6EDE4; border-left-color:#4A6B2A}
+.export-gate.bad{background:#B93A310D; border-left-color:var(--contact)}
+.export-gate.busy{background:#E7EAF2; border-left-color:var(--org)}
+.export-name{display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--ink-soft)}
+.export-name input{
+  height:40px; padding:0 11px; border:1px solid var(--rule); border-radius:2px;
+  background:var(--paper-raised); color:var(--ink); font:18px var(--serif);
 }
-.progress-foot{display:flex; justify-content:flex-end; padding-top:14px}
+.export-name input:focus{outline:2px solid var(--org); outline-offset:2px; background:#fff}
+.export-note{margin:6px 0 0; font-size:12px; color:var(--ink-soft)}
+.export-leak{
+  margin:8px 0 0; padding:8px 11px; font-size:12.5px;
+  border:1px solid var(--contact-line); background:#B93A310D; color:var(--contact);
+}
+.export-step{margin-top:28px; padding-top:20px; border-top:1px solid var(--rule)}
+.export-step h2{margin:0 0 6px; font:400 20px/1.3 var(--serif); letter-spacing:0}
+.export-step h2 b{margin-right:6px; vertical-align:3px}
+.export-step p{margin:0 0 12px; font-size:13px; line-height:1.55; color:var(--ink-soft)}
+.export-do{display:flex; align-items:center; gap:14px; flex-wrap:wrap}
+.export-saved{font-size:12.5px; color:var(--ink-soft)}
+.export-saved.stale{color:#8A6913}
+.export-main > .transcribe-error{margin-top:18px}
 
 /* ---------- proofreading ---------- */
 .proofreading-workspace{min-height:0; overflow:hidden; background:var(--paper)}
@@ -234,30 +262,12 @@ button.primary:hover:not(:disabled){background:#000}
 }
 .proof-main{min-width:0; overflow-y:auto; padding:0 42px 110px}
 .proof-main-inner{width:100%; max-width:860px; margin:0 auto}
-/* The file name, status and player are pinned as one shade: if only the
-   player is pinned, an empty strip is left above it when scrolling. */
+/* The player is pinned above the turns. */
 .proof-sticky{
   position:sticky; top:0; z-index:6;
-  margin:0 -42px; padding:20px 42px 6px;
+  margin:0 -42px; padding:14px 42px 6px;
   background:var(--paper);
 }
-.proof-head{
-  display:flex; align-items:baseline; gap:22px; padding-bottom:8px;
-}
-/* Words are edited through a selection, and this has to be said up front:
-   otherwise a person will try to delete a word right in the text and won't
-   understand why it came back. */
-/* The hint about small edits.
-
-   It pops up over the text instead of being embedded in it: it has to
-   appear at the very moment a person is already editing the text the
-   wrong way, and the page cannot be shifted under them at that moment. */
-.proof-head-copy{flex:1; min-width:0}
-.proof-head h1{
-  margin:0 0 5px; font:400 27px/1.25 var(--serif); letter-spacing:0;
-}
-.proof-meta{color:var(--ink-soft); font-size:12.5px}
-.proof-actions{display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end}
 .proof-status{
   display:flex; align-items:center; gap:8px; flex:none;
   color:var(--ink-soft); font-size:12.5px; text-align:right;
@@ -333,8 +343,6 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
   display:flex; align-items:center; gap:10px; padding:2px 0 0; margin:0;
 }
 .proof-player[hidden]{display:none}
-.proof-player-hint{font-size:11.5px; color:var(--ink-faint); margin:0 0 2px}
-.proof-player-hint:has(+ .proof-player[hidden]){display:none}
 .proof-player button{padding:3px 9px; font-size:12px}
 .proof-player .proof-player-play{
   width:28px; height:28px; padding:0; flex:none;
@@ -385,8 +393,6 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 .proof-panel-details summary:hover{background:#EEF0E9}
 .proof-panel-count{float:right; color:var(--ink-faint); font:11px var(--mono)}
 .proof-details-body{padding:0 20px 18px}
-.proof-notes textarea{min-height:150px; background:#fff}
-.proof-note-state{min-height:18px; margin-top:6px; color:#8A6913; font-size:11.5px}
 .proof-topic-row{
   width:100%; padding:8px 0; border:none; border-top:1px solid var(--rule-soft);
   text-align:left; background:none;
@@ -616,20 +622,16 @@ kbd{
 .pass-buttons button[value="ok"]{
   background:var(--key-bg); color:var(--key-ink); border-color:var(--key-bg);
 }
-.study-docs{padding:10px 22px 14px; display:flex; flex-direction:column; gap:8px}
-.study-docs-list{display:flex; flex-direction:column; gap:4px}
-.study-doc{
-  display:flex; align-items:center; gap:10px; font-size:11.5px;
-  padding:4px 0; border-bottom:1px solid var(--rule);
-}
-.study-doc-kind{opacity:.62; min-width:150px}
-.study-doc-name{flex:1; font-family:var(--mono)}
-.study-doc-drop{
-  background:none; border:none; color:inherit; opacity:.45;
-  cursor:pointer; font-size:14px; line-height:1; padding:2px 6px;
-}
-.study-doc-drop:hover{opacity:1}
-.study-doc-empty{font-size:11.5px; line-height:1.55; opacity:.6}
+/* A question before something that cannot be taken back. */
+.ask-dialog{max-width:470px}
+.ask-body{font-size:12.5px; line-height:1.55}
+.ask-body p{margin:0 0 9px}
+.ask-body code{font-family:var(--mono); font-size:11.5px; overflow-wrap:anywhere}
+.ask-body label{margin-bottom:9px}
+.ask-body .ask-check{align-items:flex-start}
+.ask-check input{flex:none; margin:3px 0 0; padding:0}
+.ask-check small{font-family:var(--mono); color:var(--ink-soft); overflow-wrap:anywhere}
+.ask-lost{color:var(--contact); font-weight:600}
 .anon-menu{
   position:fixed; z-index:50; min-width:210px; padding:4px 0;
   background:var(--paper-raised); border:1px solid var(--rule); border-radius:6px;
@@ -664,7 +666,6 @@ kbd{
 }
 .toast button:hover:not(:disabled){background:none}
 .anon-menu button:hover{background:var(--paper)}
-.study-version{font-size:11px; opacity:.6; font-family:var(--mono); margin-right:8px}
 .study-words-list{display:flex; flex-wrap:wrap; gap:6px}
 .study-word{
   display:inline-flex; align-items:center; gap:4px; font-size:11.5px;
@@ -677,35 +678,32 @@ kbd{
 .study-word button:hover{opacity:1}
 
 @media (max-width:1000px){
-  .transcriber-main{padding:36px 28px 70px}
+  .study-main{padding:28px 28px 60px}
+  /* The bar at its narrowest: the room for the search field is kept. */
+  .appbar{gap:10px; padding-inline:14px}
+  .bar-name{display:none}
+  .mode-tab{padding-inline:8px}
   .proof-layout{grid-template-columns:minmax(0,1fr) 220px}
   .proof-main{padding:32px 28px 90px}
-  .proof-head{flex-direction:column; gap:14px}
-  .proof-actions{justify-content:flex-start}
   .stage{flex-direction:column}
   .rail{width:auto; border-left:none; border-top:1px solid var(--rule)}
   .sheet{padding:28px 22px 60px}
 }
 @media (max-width:700px){
-  .appbar{align-items:flex-start; flex-wrap:wrap}
-  .appbar .mark{width:100%; border-right:none; padding-right:0}
-  .mode-tabs{width:100%}
-  .mode-tab{flex:1}
-  .transcriber-main{padding:28px 20px 60px}
+  .appbar{flex-wrap:wrap}
+  .study-main{padding:24px 20px 60px}
+  .study-row{grid-template-columns:minmax(0,1fr) auto 34px}
+  .row-recording{display:none}
   .proofreading-workspace{overflow-y:auto}
   .proof-layout{height:auto; display:block}
   .proof-main{overflow:visible; padding:26px 20px 60px}
-  .proof-head{flex-direction:column}
-  .proof-actions{justify-content:flex-start}
   .proof-turn{grid-template-columns:1fr; gap:8px}
   .proof-turn-meta{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
   .proof-time{margin:0}
   .proof-topic-toggle{margin:0 0 0 auto}
   .proof-rail{height:auto; overflow:visible; border-left:none; border-top:1px solid var(--rule)}
   .proof-rail-scroll{overflow:visible}
-  .media-section{align-items:flex-start; flex-direction:column}
   .transcription-stages{grid-template-columns:1fr}
   .transcription-stage + .transcription-stage{padding-left:0; border-left:none; border-top:1px solid var(--rule-soft)}
-  .listen-prompt{align-items:flex-start; flex-direction:column; gap:12px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none !important}}

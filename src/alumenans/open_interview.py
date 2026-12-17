@@ -65,6 +65,8 @@ class OpenFindings(Exception):
 # looking at: a step made in the other tab is first shown.
 PROOFREADING = "proofreading"
 ANONYMIZATION = "anonymization"
+# The tabs of an interview: where it can be left, and is opened again.
+STAGES = (PROOFREADING, ANONYMIZATION, "export")
 
 
 class OpenInterview:
@@ -102,11 +104,39 @@ class OpenInterview:
         with self._lock:
             return self._store.details()
 
-    def save_context(self, guide: str, notes: str) -> None:
-        """Saves the guide and the notes the person wrote for this interview."""
+    def set_stage(self, stage: str) -> None:
+        """The tab the interview is on. Not a step: undo does not take it back."""
 
         with self._lock:
-            self._store.save_context(guide, notes)
+            self._store.set_stage(stage)
+
+    def set_export_name(self, name: str) -> None:
+        with self._lock:
+            self._store.set_export_name(name)
+
+    def remember_export(self, revision: int, file: str) -> None:
+        """The anonymized text of that revision was saved as `file`."""
+
+        with self._lock:
+            self._store.remember_export(revision, file)
+
+    def export(self) -> dict:
+        """What was saved of the interview for others, and under what name:
+        the name, the words of it that would give away what the interview
+        masks, and when and as which file the anonymized text was last
+        saved, with whether the interview is still as it was then."""
+
+        with self._lock:
+            details = self._store.details()
+            return {
+                "name": details.export_name,
+                "leaks": rendering.given_away(self._value, self._language, details.export_name),
+                "saved": details.exported_at and {
+                    "at": details.exported_at,
+                    "file": details.exported_file,
+                    "current": details.exported_revision == self._value.revision,
+                },
+            }
 
     def close(self) -> None:
         with self._lock:
@@ -315,20 +345,21 @@ class OpenInterview:
             tab=PROOFREADING,
         )
 
-    def anonymized(self) -> Interview:
-        """The interview, once no place the search found is left undecided:
-        what the anonymized text is made from. Raises OpenFindings
-        otherwise."""
+    def anonymized_text(self, title: str) -> tuple[str, int]:
+        """The interview as anonymized text under `title`, and the revision
+        it is of. Only once no place the search found is left undecided:
+        raises OpenFindings otherwise."""
 
         self.anonymization()
         with self._lock:
             interview = self._value
-            if self._found[0] is not interview.transcript:
+            found = self._groups()
+            if found is None:
                 raise StaleRevision()
-            left = sum(len(group.free) for group in self._groups())
+            left = sum(len(group.free) for group in found)
             if left:
                 raise OpenFindings(left)
-            return interview
+            return rendering.text(interview, groups.masks(found), self._language, title), interview.revision
 
     # -- how ------------------------------------------------------------------
 

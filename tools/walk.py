@@ -18,8 +18,8 @@ side's mistakes in the other.
 Recordings are transcribed by a stand-in for the worker, which answers at
 once: the walk is of the page and the application, not of the models.
 
-Not walked: the dialogs of the system (choosing a file, saving the text
-and the key) and the export.
+Not walked: the dialogs of the system (choosing a file, saying where a
+recording was moved to, saving the anonymized text).
 """
 
 from __future__ import annotations
@@ -63,6 +63,7 @@ await until("the bridge", () => window.pywebview && typeof window.pywebview.api.
 const session = await import("/page/session.js");
 const transcript = await import("/page/transcript.js");
 const anonymization = await import("/page/anonymization.js");
+const exporting = await import("/page/export.js");
 const {app} = await import("/page/client.js");
 const player = await import("/page/player.js");
 const turns = await import("/page/turn.js");
@@ -92,23 +93,42 @@ note("a new study is created and unlocked", [state(), $("transcribeError").textC
 THE_REST = r"""
 const opening = session.openStudyFolder(FOLDER);
 await until("the folder", () => state() === "locked");
-note("choosing the folder again locks the study", $("studyList").hidden);
+note("choosing the folder again locks the study", $("studyHome").hidden);
 await password("not the password");
 await until("the complaint", () => $("studyPassword").open && !$("studyPassError").hidden);
 note("a wrong password is asked for again", $("studyPassError").textContent !== "");
 await password(PASSWORD);
 await opening;
 await until("the study", () => state() === "unlocked");
-note("the study lists its interviews: one has no recording, two have no work",
-     session.SESSION.view.study.recordings.map(item => [item.name, item.audio, item.turns]));
-const inList = name => $("studyList").querySelector(
-  `[data-recording="${session.SESSION.view.study.recordings.findIndex(item => item.name.startsWith(name))}"]`);
+const listed = () => session.SESSION.view.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
+note("the study lists its interviews: one has no recording, two have no work", listed());
+note("the bar is the study's, and has no interview yet", [$("tabStudy").textContent, $("barInterview").hidden, $("hints").hidden]);
+const inList = name => [...$("studyList").querySelectorAll(".study-item")]
+  .find(row => row.querySelector(".row-name").textContent.startsWith(name));
+const hints = () => [...$("hintKeys").children].map(hint => hint.textContent);
+/* The menu of an interview's line, and one of its entries. */
+const fromMenu = (name, what) => {
+  inList(name).querySelector("[data-more]").click();
+  $("rowMenu").querySelector(`[data-do="${what}"]`).click();
+};
+
+// Its recording is not there: the menu of its line offers to say where it is.
+inList("Interview_01").querySelector("[data-more]").click();
+note("the menu of an interview without its recording offers to find it",
+     [...$("rowMenu").querySelectorAll("[data-do]")].map(item => item.dataset.do));
+document.body.click();
 
 inList("Interview_01").click();
 await until("proofreading", () => state() === "open" && transcript.PROOF.turns.length > 0 && !$("proofreadingView").hidden);
 await until("the check", () => !transcript.PROOF.loading);
 note("an interview with work opens at once, in proofreading", [transcript.PROOF.turns.map(turn => turn.text), transcript.PROOF.error]);
 note("its turns are drawn", $("proofTurns").querySelectorAll("article").length);
+note("the bar names it and shows its tabs; the strip says what the keys do",
+     [$("barName").textContent, $("barInterview").hidden, $("tabProofreading").classList.contains("active"), hints()]);
+turns.focusTurn(transcript.PROOF.turns[0].id, 0);
+await wait(100);
+note("with the caret in a turn the hints are of the turn", hints());
+document.activeElement.blur();
 
 const turn = transcript.PROOF.turns[1];
 const edited = await transcript.sendEdit(revision => app.interview_retext(revision, turn.id, "My name is Anna Petrovna."));
@@ -117,6 +137,11 @@ await transcript.undoProof();
 note("undo takes it back", transcript.PROOF.turns[1].text);
 await transcript.redoProof();
 note("redo makes it again", transcript.PROOF.turns[1].text);
+$("btnUndo").click();
+await until("the undo", () => transcript.PROOF.turns[1].text === "My name is Anna.");
+note("the buttons in the bar do the same", [$("btnUndo").disabled, $("btnRedo").disabled]);
+$("btnRedo").click();
+await until("the redo", () => transcript.PROOF.turns[1].text === "My name is Anna Petrovna.");
 
 note("an edit of an older revision is stale", await thrown(() => app.interview_merge(0, turn.id)));
 const stale = await transcript.sendEdit(() => app.interview_merge(0, turn.id));
@@ -139,9 +164,11 @@ const firstChip = () => document.querySelector("#anonTurns .chip");
 const press = (key, code) => document.dispatchEvent(new KeyboardEvent("keydown", {key, code: code || key, bubbles: true}));
 note("the anonymization tab shows the key", [anonymization.ANON.error, key()]);
 note("a group nobody decided on is a dashed chip", firstChip().className);
+note("with nothing selected the hints say how to go on", hints());
 firstChip().click();
 note("a click selects it, opens it in the key and saves nothing",
      [anonymization.ANON.selected, !!document.querySelector("#key .key-detail"), key()[0][2]]);
+note("and the hints are of what the keys do to it", hints());
 press("Enter");
 await until("the mask", () => key()[0][2] === "masked");
 note("Enter masks it under the pseudonym worked out for it", [key(), firstChip().classList.contains("masked")]);
@@ -220,17 +247,45 @@ await until("the place moved out", () => groups().length === 2);
 note("moved out, words marked by hand are a masked group of their own again", groups());
 }
 
+// Export: everything found is decided, and the name for the files is not the interview's.
+$("tabExport").click();
+await until("the export", () => exporting.EXPORT.info && !$("exportView").hidden);
+note("the export tab has a made-up name, and saving is open once everything is decided",
+     [$("exportName").value, $("exportGate").className, $("btnSaveText").disabled, $("exportSaved").textContent, $("hints").hidden]);
+$("exportName").value = "Talk with Anna";
+$("exportName").dispatchEvent(new Event("change", {bubbles: true}));
+await until("the name", () => exporting.EXPORT.info.name === "Talk with Anna");
+note("a name that gives away what is masked is said so", [$("exportLeak").hidden, exporting.EXPORT.info.leaks]);
+
+// The study's list says where the interview was left, and it opens there again.
+$("tabStudy").click();
+await until("the list", () => listed()[0][2] === "export");
+note("the list says the tab the interview was left on", [listed(), inList("Interview_01").querySelector(".row-stage").textContent]);
+fromMenu("Interview_01", "rename");
+const naming = $("studyList").querySelector(".row-name input");
+naming.value = "Anna, first";
+naming.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
+await until("the name", () => listed()[0][0] === "Anna, first");
+note("renamed in the list, it is called so in the bar too", [$("barName").textContent, !!inList("Anna, first")]);
+await app.open_interview(session.SESSION.view.study.interviews[2].key);
+await until("the other recording", () => state() === "chosen");
+inList("Anna, first").click();
+await until("the interview again", () => state() === "open" && !$("exportView").hidden && exporting.EXPORT.info, 120000);
+note("opened again, it is on the tab it was left on", [$("tabExport").classList.contains("active"), $("exportName").value]);
+$("tabStudy").click();
+
 // A recording without work: chosen, transcribed, and then it is an interview.
 inList("Interview_02").click();
 await until("the recording", () => state() === "chosen");
-note("a recording without work is chosen, and the first tab is back",
-     [$("mediaName").textContent, $("transcriberView").hidden, $("tabProofreading").disabled, transcript.PROOF.turns.length]);
-$("interviewNotes").value = "Notes of the second.";
+note("a recording without work is chosen: what its transcription needs stands under its line",
+     [$("choicePanel").hidden, $("choicePanel").previousElementSibling === inList("Interview_02"),
+      $("interviewName").value, $("choiceFiles").textContent, $("barInterview").hidden, transcript.PROOF.turns.length]);
+$("interviewName").value = "The second";
 $("btnTranscribe").click();
 await until("the interview", () => state() === "open" && transcript.PROOF.turns.length > 0, 30000);
 note("its transcription ends in an open interview, in proofreading",
-     [transcript.PROOF.turns.map(item => item.text), transcript.PROOF.notes, $("proofreadingView").hidden]);
-note("and the list knows its work", session.SESSION.view.study.recordings.map(item => [item.name, item.turns]));
+     [transcript.PROOF.turns.map(item => item.text), $("barName").textContent, $("proofreadingView").hidden]);
+note("and the list knows its work, under the name it was given", listed());
 
 // The marks, the position and the flag's menu, in the turns as they are drawn.
 await until("the check", () => !transcript.PROOF.loading && transcript.PROOF.issues.length > 0);
@@ -330,32 +385,42 @@ await until("the undo", () => !transcript.PROOF.turns[1].text.startsWith("Well, 
 note("undo in the text is the application's, and the turn with the caret is rewritten",
      [transcript.PROOF.turns[1].text, box.textContent, document.activeElement === box]);
 
-// Transcribed again: the page asks first, and the work is replaced.
+// Transcribed again, from the menu of its line: the page asks first, and the work is replaced.
 await transcript.sendEdit(revision => app.interview_retext(revision, transcript.PROOF.turns[0].id, "Changed."));
-$("tabTranscriber").click();
-note("the button offers to transcribe again", $("btnTranscribe").textContent);
-let asked = "";
-window.confirm = message => { asked = message; return false; };
-$("btnTranscribe").click();
+$("tabStudy").click();
+fromMenu("The second", "again");
+await until("the question", () => $("askDialog").open);
+note("it asks first, and how many speakers to listen for", [$("askTitle").textContent, !!$("againSpeakers")]);
+$("askCancel").click();
 await wait(500);
-note("it asks first, and a no leaves the work", [asked !== "", state(), transcript.PROOF.turns[0].text]);
-window.confirm = () => true;
-$("btnTranscribe").click();
+note("a no leaves the work", [state(), transcript.PROOF.turns[0].text]);
+fromMenu("The second", "again");
+await until("the question", () => $("askDialog").open);
+$("askOk").click();
 await until("the new interview", () => state() === "open" && transcript.PROOF.revision === 0 && transcript.PROOF.turns.length > 0, 30000);
-note("a yes replaces the work", transcript.PROOF.turns.map(item => item.text));
+note("a yes replaces the work, and the interview keeps its name", [transcript.PROOF.turns.map(item => item.text), $("barName").textContent]);
 
 // A transcription that is stopped.
-$("tabTranscriber").click();
+$("tabStudy").click();
 inList("Slow_03").click();
 await until("the recording", () => state() === "chosen");
 $("btnTranscribe").click();
 await until("the transcription", () => state() === "transcribing" && !$("transcriptionProgress").hidden);
 note("while it runs, nothing else is chosen",
-     [$("btnStudyFolder").disabled, $("btnChooseMedia").disabled, inList("Interview_01").disabled,
-      await thrown(() => app.open_interview("x"))]);
+     [$("btnOtherStudy").disabled, $("btnChooseMedia").disabled, inList("Anna, first").classList.contains("busy"),
+      $("choiceForm").hidden, await thrown(() => app.open_interview("x"))]);
 $("btnCancelTranscription").click();
 await until("the stop", () => state() === "chosen", 30000);
-note("stopped, the recording is chosen as before", [$("transcriptionProgress").hidden, $("transcribeError").textContent]);
+note("stopped, the recording is chosen as before", [$("transcriptionProgress").hidden, $("choiceForm").hidden, $("transcribeError").textContent]);
+
+// An interview made by mistake is deleted from the menu of its line.
+fromMenu("The second", "delete");
+await until("the question", () => $("askDialog").open);
+note("the question names the file and what is not saved",
+     [$("askBody").querySelector("code").textContent, !!$("deleteRecording"), $("askBody").querySelector(".ask-lost").textContent !== ""]);
+$("askOk").click();
+await until("the deletion", () => !listed().some(item => item[0] === "The second"));
+note("deleted, its recording is a recording without work again", listed());
 
 await session.openStudyFolder(FOLDER + "-absent");
 note("a folder that is not there is said so", [$("transcribeError").textContent !== "", state()]);
@@ -366,15 +431,24 @@ EXPECTED = {
     "choosing the folder again locks the study": True,
     "a wrong password is asked for again": True,
     "the study lists its interviews: one has no recording, two have no work": [
-        ["Interview_01.m4a", False, 2], ["Interview_02.wav", True, 0], ["Slow_03.m4a", True, 0],
+        ["Interview_01", False, "proofreading"], ["Interview_02", True, ""], ["Slow_03", True, ""],
     ],
+    "the bar is the study's, and has no interview yet": ["study", True, True],
+    "the menu of an interview without its recording offers to find it": ["rename", "find", "delete"],
     "an interview with work opens at once, in proofreading": [["What is your name ?", "My name is Anna."], ""],
     "its turns are drawn": 2,
+    "the bar names it and shows its tabs; the strip says what the keys do": [
+        "Interview_01", False, True, ["Right-click an underlined word for suggestions"],
+    ],
+    "with the caret in a turn the hints are of the turn": [
+        "Enter split the turn", "Backspace at the start: join to the turn before", "Delete at the end: join the next turn",
+    ],
     "an edit comes back as the new text": [True, "My name is Anna Petrovna.", 1],
     "undo takes it back": "My name is Anna.",
     "redo makes it again": "My name is Anna Petrovna.",
+    "the buttons in the bar do the same": [True, False],
     "an edit of an older revision is stale": "stale",
-    "and through sendEdit it is a reply, with the page up to date": ["stale", 3],
+    "and through sendEdit it is a reply, with the page up to date": ["stale", 5],
     "an edit that does not fit is refused with a message": [False, True],
     "an operation the state does not allow is refused": "refused",
     "a call that does not fit the operation fails": "failed",
@@ -382,7 +456,13 @@ EXPECTED = {
     "the study remembers a word": ["gizmo"],
     "the anonymization tab shows the key": ["", [["person", "Персона 1", None]]],
     "a group nobody decided on is a dashed chip": "chip free",
+    "with nothing selected the hints say how to go on": [
+        "Tab next undecided", "Select words to mask them", "Right-click a chip or a row of the key for more",
+    ],
     "a click selects it, opens it in the key and saves nothing": ["w9-10", True, None],
+    "and the hints are of what the keys do to it": [
+        "Enter mask and go on", "Space leave visible", "Del not personal data", "Esc deselect",
+    ],
     "Enter masks it under the pseudonym worked out for it": [[["person", "Персона 1", "masked"]], True],
     "Space leaves it visible": "chip visible sel",
     "Delete says it is not personal data": [None, [1]],
@@ -398,11 +478,24 @@ EXPECTED = {
     "dropped, the two are one group, which is selected": [2, True],
     "the group is called what the person typed": "The guest",
     "moved out, words marked by hand are a masked group of their own again": [["masked", ["w3-3"]], ["masked", ["w9-10"]]],
-    "a recording without work is chosen, and the first tab is back": ["Interview_02.wav", False, True, 0],
-    "its transcription ends in an open interview, in proofreading": [
-        ["Good morning.", "Good morning to you."], "Notes of the second.", False,
+    "the export tab has a made-up name, and saving is open once everything is decided": [
+        "Interview 1", "export-gate open", False, "Not saved yet.", True,
     ],
-    "and the list knows its work": [["Interview_01.m4a", 2], ["Interview_02.wav", 2], ["Slow_03.m4a", 0]],
+    "a name that gives away what is masked is said so": [False, ["Anna"]],
+    "the list says the tab the interview was left on": [
+        [["Interview_01", False, "export"], ["Interview_02", True, ""], ["Slow_03", True, ""]], "Export",
+    ],
+    "renamed in the list, it is called so in the bar too": ["Anna, first", True],
+    "opened again, it is on the tab it was left on": [True, "Talk with Anna"],
+    "a recording without work is chosen: what its transcription needs stands under its line": [
+        False, True, "Interview_02", "Interview_02.wav (00:20)", True, 0,
+    ],
+    "its transcription ends in an open interview, in proofreading": [
+        ["Good morning.", "Good morning to you."], "The second", False,
+    ],
+    "and the list knows its work, under the name it was given": [
+        ["Anna, first", False, "export"], ["Slow_03", True, ""], ["The second", True, "proofreading"],
+    ],
     "every flag is marked at once, also in the turn with the caret": [True, True],
     "the caret in a word puts the position and the audio at that word": [True, 3, 11, 1],
     "while the audio plays, the position moves with it and the caret is hidden": [False, True, True, True],
@@ -421,11 +514,15 @@ EXPECTED = {
     "undo in the text is the application's, and the turn with the caret is rewritten": [
         "Good morning to you.", "Good morning to you.", True,
     ],
-    "the button offers to transcribe again": "Transcribe again",
-    "it asks first, and a no leaves the work": [True, "open", "Changed."],
-    "a yes replaces the work": ["Good morning.", "Good morning to you."],
-    "while it runs, nothing else is chosen": [True, True, True, "refused"],
-    "stopped, the recording is chosen as before": [True, ""],
+    "it asks first, and how many speakers to listen for": ["Transcribe “The second” again", True],
+    "a no leaves the work": ["open", "Changed."],
+    "a yes replaces the work, and the interview keeps its name": [["Good morning.", "Good morning to you."], "The second"],
+    "while it runs, nothing else is chosen": [True, True, True, True, "refused"],
+    "stopped, the recording is chosen as before": [True, False, ""],
+    "the question names the file and what is not saved": ["Interview_02.interview.alumenans", True, True],
+    "deleted, its recording is a recording without work again": [
+        ["Anna, first", False, "export"], ["Interview_02", True, ""], ["Slow_03", True, ""],
+    ],
     "a folder that is not there is said so": [True, "chosen"],
 }
 
@@ -481,7 +578,7 @@ def make_interview(study) -> None:
     try:
         store.create(
             from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),
-            Details(recording="Interview_01.m4a", duration=20.0, language=study.language.code),
+            Details(recording="Interview_01.m4a", duration=20.0, language=study.language.code, name="Interview_01"),
         )
     finally:
         store.close()
