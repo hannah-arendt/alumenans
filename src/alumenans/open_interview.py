@@ -462,8 +462,10 @@ class OpenInterview:
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
             "anonymization": None if found is None else _view(interview, found, self._language),
-            "can_undo": bool(self._undo),
-            "can_redo": bool(self._redo),
+            # The tab of the step that undo, and redo, would take next; none
+            # when there is no such step.
+            "undo": self._undo[-1][1] if self._undo else None,
+            "redo": self._redo[-1][1] if self._redo else None,
         }
 
 

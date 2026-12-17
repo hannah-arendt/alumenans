@@ -7,6 +7,7 @@ import {PROGRESS, watch} from "./session.js";
 import {PROOF, sendEdit, undoIn} from "./transcript.js";
 import {saveTyping, turnArticle} from "./turn.js";
 import {renderExport} from "./export.js";
+import {hideToast, toast} from "./toast.js";
 import {
   ALL_CATEGORIES,
   baseCategory,
@@ -34,7 +35,6 @@ export const ANON = {
   error:"",
   selected:null,       // the key of the selected group
   folded:new Set(["dismissed"]),   // the categories the person folded
-  toastTimer:0,
 };
 
 /* The categories a person can choose when marking by hand, each with what
@@ -359,7 +359,7 @@ async function mask(group, pseudonym = null){
   const masked = reply.ok && pseudonym && groupOf(reply.about);
   const same = masked && samePseudonym(ANON.view.groups, masked);
   if (same){
-    toast(tr("toast.same_pseudonym", {pseudonym: masked.pseudonym, name: same.name}), false,
+    toast(tr("toast.same_pseudonym", {pseudonym: masked.pseudonym, name: same.name}),
           tr("toast.merge"), () => merge(groupOf(masked.key), groupOf(same.key)));
   }
   return reply;
@@ -380,25 +380,25 @@ async function dismissGroup(group){
   if (hasSpeaker(group)) return;
   const spans = group.places.map(place => place.span);
   const reply = await decide(group, revision => app.interview_dismiss(revision, spans, "personal_data"));
-  if (reply.ok) toast(tr("toast.not_pd", {name: group.name}), true);
+  if (reply.ok) done(tr("toast.not_pd", {name: group.name}));
 }
 
 async function dismissPlace(place){
   if (!place.span) return;
   const reply = await anonAct(revision => app.interview_dismiss(revision, [place.span], "personal_data"));
-  if (reply.ok) toast(tr("toast.not_pd", {name: place.text}), true);
+  if (reply.ok) done(tr("toast.not_pd", {name: place.text}));
 }
 
 async function setCategory(group, category){
   const reply = await anonAct(revision => app.interview_set_category(revision, group.key, category));
-  if (reply.ok) toast(tr("toast.category", {name: group.name, category: categoryName(category)}), true);
+  if (reply.ok) done(tr("toast.category", {name: group.name, category: categoryName(category)}));
 }
 
 /* Two groups are one: the one joined into keeps its category, pseudonym
    and decision, and stays selected and open. */
 async function merge(group, into){
   const reply = await anonAct(revision => app.interview_join_entities(revision, group.key, into.key));
-  if (reply.ok) toast(tr("toast.merged", {name: group.name, into: into.name}), true);
+  if (reply.ok) done(tr("toast.merged", {name: group.name, into: into.name}));
 }
 
 const placeOf = key => {
@@ -417,12 +417,12 @@ async function moveOut(place){
   if (!now) return;
   const message = now.group.places.length < 2 ? tr("toast.out_alone", {text: place.text})
     : tr(now.group.decision ? "toast.out_new" : "toast.out_like", {text: place.text, name: now.group.name});
-  toast(message, true);
+  done(message);
 }
 
 async function movePlace(place, into){
   const reply = await anonAct(revision => app.interview_move_place(revision, place.key, into.key));
-  if (reply.ok) toast(tr("toast.moved", {text: place.text, name: into.name}), true);
+  if (reply.ok) done(tr("toast.moved", {text: place.text, name: into.name}));
 }
 
 /* The person's own name for a group. Emptied, it is the one taken from the
@@ -433,20 +433,10 @@ function rename(group, value){
   return anonAct(revision => app.interview_rename(revision, group.key, name));
 }
 
-/* A line at the bottom of the window that goes away after a few seconds.
-   With `undo` it offers to take the step back; or it offers `action`,
-   called `label`. */
-function toast(message, undo, label, action){
-  const box = $("toast");
-  if (undo){ label = tr("toast.undo"); action = undoAnon; }
-  box.innerHTML = `<span>${esc(message)}</span>${label ? `<button type="button">${esc(label)}</button>` : ""}`;
-  if (label) box.querySelector("button").onclick = () => { hideToast(); void action(); };
-  box.hidden = false;
-  clearTimeout(ANON.toastTimer);
-  ANON.toastTimer = setTimeout(hideToast, 6000);
+/* Says what a step did, and offers to take it back. */
+function done(message){
+  toast(message, tr("toast.undo"), undoAnon);
 }
-
-function hideToast(){ $("toast").hidden = true; }
 
 async function putBack(entry){
   const reply = await anonAct(revision => app.interview_restore(revision, entry.spans));
@@ -719,14 +709,14 @@ export async function searchPersonalData(fresh = false){
 /* Undo and redo are the one history the tabs share. Here they also select
    the group the step was about: after Enter has moved on, that is the way
    back to the group one has just left. */
-async function stepIn(step){
+async function stepIn(redo){
   hideToast();
-  const reply = await undoIn("anonymization", step);
+  const reply = await undoIn("anonymization", redo);
   if (reply.ok && reply.about && groupOf(reply.about)) selectInAnon(reply.about, "both");
   return reply;
 }
-export function undoAnon(){ return stepIn(tab => app.interview_undo(tab)); }
-export function redoAnon(){ return stepIn(tab => app.interview_redo(tab)); }
+export function undoAnon(){ return stepIn(false); }
+export function redoAnon(){ return stepIn(true); }
 
 /* ---------- dragging ----------
    A group is dragged by its handle onto a category, onto another group or

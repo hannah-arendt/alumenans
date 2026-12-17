@@ -33,8 +33,8 @@ export function resetProofreading(){
   PROOF.issues = [];
   clearTimeout(PROOF.checkTimer);
   PROOF.revision = 0;
-  PROOF.canUndo = false;
-  PROOF.canRedo = false;
+  PROOF.undo = "";
+  PROOF.redo = "";
   PROOF.loading = false;
   PROOF.error = "";
   $("proofTurns").innerHTML = "";

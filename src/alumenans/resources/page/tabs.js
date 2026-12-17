@@ -12,11 +12,12 @@ import {hintsFor} from "./hints.js";
 
 /* The tabs: the study's, and the three of an interview, in the order of
    the work. Each with its view, its button, and, for a tab of an
-   interview, what the application calls it. */
+   interview, what the application calls it; for one where steps are made
+   and taken back, its number in the bar and its name. */
 const MODES = {
   study:{view:"studyView", tab:"tabStudy"},
-  proofreading:{view:"proofreadingView", tab:"tabProofreading", stage:"proofreading"},
-  anonymizer:{view:"anonymizerView", tab:"tabAnonymizer", stage:"anonymization"},
+  proofreading:{view:"proofreadingView", tab:"tabProofreading", stage:"proofreading", number:1, name:"tab.proofreading"},
+  anonymizer:{view:"anonymizerView", tab:"tabAnonymizer", stage:"anonymization", number:2, name:"tab.anonymizer"},
   export:{view:"exportView", tab:"tabExport", stage:"export"}
 };
 
@@ -60,9 +61,18 @@ export function renderBar(){
   $("barInterview").hidden = $("barSteps").hidden = !open;
   const line = open && view.study.interviews.find(item => item.project === view.interview);
   $("barName").textContent = $("barName").title = line ? line.name : "";
+  /* A step made in the other tab is taken back there: the button wears
+     that tab's number, and the first press only goes there. */
+  const here = MODES[mode].stage;
   const steps = mode === "proofreading" || mode === "anonymizer";
-  $("btnUndo").disabled = !steps || !PROOF.canUndo;
-  $("btnRedo").disabled = !steps || !PROOF.canRedo;
+  for (const [button, badge, tab, say] of
+       [["btnUndo", "undoTab", PROOF.undo, "bar.undo"], ["btnRedo", "redoTab", PROOF.redo, "bar.redo"]]){
+    const other = steps && tab && tab !== here ? Object.values(MODES).find(item => item.stage === tab) : null;
+    $(button).disabled = !steps || !tab;
+    $(button).title = other ? tr(say + "_elsewhere", {tab: tr(other.name)}) : tr(say);
+    $(badge).hidden = !other;
+    $(badge).textContent = other ? other.number : "";
+  }
   drawHints();
 }
 

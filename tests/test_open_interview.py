@@ -79,7 +79,7 @@ class OpenInterviewTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(view["can_undo"] or view["can_redo"])
+        self.assertFalse(view["undo"] or view["redo"])
 
     def test_typing_reports_the_one_turn_and_is_saved(self):
         change = self.open().retext(0, 2, "Хорошо. А у вас?")
@@ -87,7 +87,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(change["order"], [1, 2, 3])
         self.assertEqual([turn["id"] for turn in change["changed"]], [2])
         self.assertEqual(change["changed"][0]["words"][3]["text"], "вас?")
-        self.assertTrue(change["can_undo"])
+        self.assertTrue(change["undo"])
         self.assert_saved()
 
     def test_deleting_a_turns_text_takes_it_out_of_the_order(self):
@@ -120,7 +120,7 @@ class OpenInterviewTests(unittest.TestCase):
             with self.assertRaises(EditError):
                 action()
         self.assertEqual(interview.value.revision, 0)
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
 
     def test_an_edit_that_changes_nothing_is_not_a_step(self):
@@ -132,7 +132,7 @@ class OpenInterviewTests(unittest.TestCase):
             interview.redo(),
         ):
             self.assertEqual((change["revision"], change["changed"]), (0, []))
-            self.assertFalse(change["can_undo"])
+            self.assertFalse(change["undo"])
 
     # -- turns -----------------------------------------------------------------
 
@@ -214,16 +214,16 @@ class OpenInterviewTests(unittest.TestCase):
         change = interview.undo()
         self.assertEqual(self.texts()[1], (2, "Хорошо."))
         self.assertEqual([turn["id"] for turn in change["changed"]], [2])
-        self.assertTrue(change["can_undo"] and change["can_redo"])
+        self.assertTrue(change["undo"] and change["redo"])
         self.assert_saved()
         interview.undo()
         self.assertEqual(self.texts()[1], (2, "Хорошо. А у тебя?"))
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
         interview.redo()
         interview.redo()
         self.assertEqual(self.texts()[1], (2, "Плохо."))
-        self.assertFalse(interview.view()["can_redo"])
+        self.assertFalse(interview.view()["redo"])
         self.assert_saved()
 
     def test_each_save_of_typing_is_a_step(self):
@@ -235,7 +235,7 @@ class OpenInterviewTests(unittest.TestCase):
         for expected in ("Хорошо. А у вас", "Хорошо. А у", "Хорошо. А у тебя?"):
             interview.undo()
             self.assertEqual(self.texts()[1], (2, expected))
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
 
     def test_the_revision_never_repeats(self):
@@ -251,7 +251,7 @@ class OpenInterviewTests(unittest.TestCase):
         interview.retext(0, 2, "Хорошо.")
         interview.undo()
         change = interview.retext(2, 1, "Привет!")
-        self.assertFalse(change["can_redo"])
+        self.assertFalse(change["redo"])
         self.assertEqual(interview.redo()["changed"], [])
 
     def test_a_topic_mark_is_a_step_like_any_other(self):
@@ -272,7 +272,7 @@ class OpenInterviewTests(unittest.TestCase):
     def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
         interview = self.open()
         dismissed = interview.dismiss(0, [(2, 3)], PROOFREADING)
-        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["can_undo"]), (1, [], True))
+        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["undo"]), (1, [], "proofreading"))
         self.assertEqual(len(interview.value.dismissals), 1)
         self.assert_saved()
         interview.retext(1, 1, "Привет, как твои дела?")

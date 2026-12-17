@@ -8,6 +8,7 @@ import {keepingScroll} from "./player.js";
 import {changeEnd, focusTurn} from "./turn.js";
 import {renderProof, scheduleCheck} from "./proofreading.js";
 import {ANON, openAnonymizer, renderAnon, searchPersonalData} from "./anonymization.js";
+import {toast} from "./toast.js";
 
 export const PROOF = {
   duration:0,
@@ -21,8 +22,9 @@ export const PROOF = {
   issues:[],
   checkTimer:null,
   revision:0,
-  canUndo:false,
-  canRedo:false,
+  // The tab of the step undo, and redo, would take next: "" without one.
+  undo:"",
+  redo:"",
   loading:false,
   error:""
 };
@@ -44,8 +46,8 @@ export function takeTranscript(change){
     turn.topic_title = topics.get(turn.id) || "";
   }
   PROOF.revision = change.revision;
-  PROOF.canUndo = change.can_undo;
-  PROOF.canRedo = change.can_redo;
+  PROOF.undo = change.undo || "";
+  PROOF.redo = change.redo || "";
   PROOF.labels = new Map(change.labels);
   PROOF.names = new Map(change.names);
   // Null when the text has changed since it was searched for personal data.
@@ -109,14 +111,15 @@ export function sendEdit(call, {check = true} = {}){
 
 /* Undo and redo are the application's: it keeps the earlier interviews, and
    one history serves both tabs. A step made in the other tab is not taken
-   back blindly: the application replies with the tab to show, and the next
-   press undoes it there. In proofreading the caret goes to where the text
-   changed. */
-export async function undoIn(tab, step){
+   back blindly: the application replies with the tab to show, a toast says
+   why the person is there, and the next press undoes it there. In
+   proofreading the caret goes to where the text changed. */
+export async function undoIn(tab, redo){
   const texts = new Map(PROOF.turns.map(turn => [turn.id, turn.text]));
-  const reply = await sendEdit(() => step(tab));
+  const reply = await sendEdit(() => redo ? app.interview_redo(tab) : app.interview_undo(tab));
   if (reply.switch === "anonymization") await openAnonymizer();
   else if (reply.switch === "proofreading") switchMode("proofreading");
+  if (reply.switch) toast(tr(redo ? "toast.redo_here" : "toast.undo_here"));
   keepingScroll(renderProof);
   const changed = reply.ok && !$("proofreadingView").hidden
     ? PROOF.turns.find(turn => reply.changed.some(item => item.id === turn.id)) : null;
@@ -126,8 +129,8 @@ export async function undoIn(tab, step){
   return reply;
 }
 
-export function undoProof(){ return undoIn("proofreading", tab => app.interview_undo(tab)); }
-export function redoProof(){ return undoIn("proofreading", tab => app.interview_redo(tab)); }
+export function undoProof(){ return undoIn("proofreading", false); }
+export function redoProof(){ return undoIn("proofreading", true); }
 
 /* What a speaker is called in proofreading: the name the person gave, or
    a number. */

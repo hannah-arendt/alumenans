@@ -666,7 +666,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(split["order"], [1, 2, 3])
         given = self.api.interview_set_speaker(split["revision"], 3, "1")
         self.assertEqual(given["changed"][0]["speaker"], 1)
-        self.assertTrue(self.api.interview_undo()["can_redo"])
+        self.assertTrue(self.api.interview_undo()["redo"])
         latest = self.api.interview_redo()["revision"]
 
         # The window still shows the first version: it gets the current one.

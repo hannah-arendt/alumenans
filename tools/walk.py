@@ -248,6 +248,23 @@ await until("the place moved out", () => groups().length === 2);
 note("moved out, words marked by hand are a masked group of their own again", groups());
 }
 
+// A step made in proofreading is not taken back from anonymization unseen: the
+// button wears that tab's number, the first press goes there and says so, the next undoes.
+{
+const marked = transcript.PROOF.turns[0].id;
+await transcript.sendEdit(revision => app.interview_set_topic(revision, marked, "A topic"));
+note("undo wears the number of the tab its step was made in", [$("undoTab").hidden, $("undoTab").textContent, $("redoTab").hidden]);
+$("btnUndo").click();
+await until("proofreading", () => !$("proofreadingView").hidden);
+note("the first press goes there, says so and undoes nothing",
+     [transcript.PROOF.turns[0].topic_start, !$("toast").hidden, $("undoTab").hidden]);
+$("btnUndo").click();
+await until("the undo", () => !transcript.PROOF.turns[0].topic_start);
+note("the next press undoes, and what comes next is the other tab's again", [$("undoTab").textContent, $("redoTab").hidden]);
+await anonymization.openAnonymizer();
+note("back in anonymization, redo is the one that would leave", [$("undoTab").hidden, $("redoTab").textContent]);
+}
+
 // Export: everything found is decided, and the name for the files is not the interview's.
 $("tabExport").click();
 await until("the export", () => exporting.EXPORT.info && !$("exportView").hidden);
@@ -479,6 +496,10 @@ EXPECTED = {
     "dropped, the two are one group, which is selected": [2, True],
     "the group is called what the person typed": "The guest",
     "moved out, words marked by hand are a masked group of their own again": [["masked", ["w3-3"]], ["masked", ["w9-10"]]],
+    "undo wears the number of the tab its step was made in": [False, "1", True],
+    "the first press goes there, says so and undoes nothing": [True, True, True],
+    "the next press undoes, and what comes next is the other tab's again": ["2", True],
+    "back in anonymization, redo is the one that would leave": [True, "1"],
     "the export tab has a made-up name, and saving is open once everything is decided": [
         "Interview 1", "export-gate open", False, "Not saved yet.", True,
     ],

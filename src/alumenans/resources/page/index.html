@@ -22,11 +22,11 @@
   <!-- Room for the search field, which is to come: it stays empty till then. -->
   <div class="bar-search"></div>
   <div class="bar-steps" id="barSteps" hidden>
-    <button id="btnUndo" disabled data-i18n-title="bar.undo" data-i18n-aria-label="bar.undo">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5 3 7l3.5 3.5M3 7h6.5a3.5 3.5 0 0 1 0 7H7"/></svg>
+    <button id="btnUndo" disabled data-i18n-aria-label="bar.undo">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5 3 7l3.5 3.5M3 7h6.5a3.5 3.5 0 0 1 0 7H7"/></svg><b id="undoTab" hidden></b>
     </button>
-    <button id="btnRedo" disabled data-i18n-title="bar.redo" data-i18n-aria-label="bar.redo">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5 13 7l-3.5 3.5M13 7H6.5a3.5 3.5 0 0 0 0 7H9"/></svg>
+    <button id="btnRedo" disabled data-i18n-aria-label="bar.redo">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3.5 13 7l-3.5 3.5M13 7H6.5a3.5 3.5 0 0 0 0 7H9"/></svg><b id="redoTab" hidden></b>
     </button>
   </div>
   <select class="ui-language" id="uiLanguage" data-i18n-aria-label="app.language"

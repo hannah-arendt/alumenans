@@ -241,8 +241,8 @@ document.addEventListener("keydown", event => {
   const isRedo = isKey("KeyY", "y") || (isKey("KeyZ", "z") && event.shiftKey);
   if (!isUndo && !isRedo) return;
   if (isTypingTarget(document.activeElement)) return;   // in a field the browser does the editing
-  if (isUndo && !PROOF.canUndo) return;
-  if (isRedo && !PROOF.canRedo) return;
+  if (isUndo && !PROOF.undo) return;
+  if (isRedo && !PROOF.redo) return;
   event.preventDefault();
   if (isUndo) void undoAnon(); else void redoAnon();
 });
@@ -267,8 +267,8 @@ document.addEventListener("keydown", event => {
   if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   event.preventDefault();
   void saveTyping().then(() => {
-    if (isUndo && PROOF.canUndo) return undoProof();
-    if (isRedo && PROOF.canRedo) return redoProof();
+    if (isUndo && PROOF.undo) return undoProof();
+    if (isRedo && PROOF.redo) return redoProof();
   });
 });
 
