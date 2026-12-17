@@ -27,6 +27,7 @@ export function resetProofreading(){
   ANON.view = null;
   ANON.selected = null;
   ANON.error = "";
+  ANON.scanning = false;
   EXPORT.info = null;
   EXPORT.error = "";
   PROOF.issues = [];

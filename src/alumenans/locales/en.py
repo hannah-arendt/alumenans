@@ -97,6 +97,7 @@ MESSAGES = {
     'models.incomplete': 'The model {name} did not download in full.',
     'transcription.no_speech_model': 'The program has no speech model for this language.',
     'api.bad_name': 'A name cannot be empty or longer than {n} characters.',
+    'api.recording_has_work': 'This recording is already transcribed. To transcribe it anew, use “Transcribe again…” in the menu of its interview.',
     'api.recording_taken': 'This file is the recording of another interview, “{name}”.',
     'api.delete_failed': 'Could not delete the files: {error}',
     'api.filetype_text': 'Text (*.txt)',

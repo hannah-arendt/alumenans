@@ -46,14 +46,16 @@ def opened(study: Study, path: Path, recording: Recording | None) -> OpenIntervi
 def created(study: Study, recording: Recording, result: dict, name: str) -> OpenInterview:
     """The interview that a finished transcription of the recording makes.
     If an interview of the study has this recording, its work is replaced,
-    and it keeps its name, unless one is given, and the name its saved
-    files carry. Otherwise the interview gets a file of its own in the
+    and it keeps its name, unless one is given, the name its saved files
+    carry, and the fact that its anonymized text was saved, of an interview
+    that is not this one any more. Otherwise it gets a file of its own in the
     study's folder, and without a name is called after the recording."""
 
     had = interview_of(study, recording.first)
     path = had["project"] if had else new_interview_path(recording.first, study.folder)
     store = InterviewStore(path, study.secret)
     try:
+        was = (store.details() if had else None) or Details()
         machine = from_machine_turns(result.get("turns") or [])
         store.create(
             machine,
@@ -62,7 +64,11 @@ def created(study: Study, recording: Recording, result: dict, name: str) -> Open
                 duration=float(result.get("duration") or 0.0),
                 language=study.language.code,
                 name=name or (had["name"] if had else recording.first.stem),
-                export_name=had["export_name"] if had else "",
+                export_name=was.export_name,
+                # No revision of the new interview is the one that was saved.
+                exported_revision=None if was.exported_at is None else -1,
+                exported_at=was.exported_at,
+                exported_file=was.exported_file,
             ),
         )
         store.remember_recording(recording.paths)

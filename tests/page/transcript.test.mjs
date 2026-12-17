@@ -135,6 +135,7 @@ test("an answer that comes after the interview was let go of is not taken", asyn
     return {ok: true, ...whole(1, [], {order: [1, 2, 3]})};
   });
   assert.equal(late.ok, false);
+  assert.equal(late.kind, "gone");
   assert.deepEqual([PROOF.revision, PROOF.turns.length], [0, 2]);
   settle();
 });

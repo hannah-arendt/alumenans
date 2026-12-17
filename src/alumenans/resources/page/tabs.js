@@ -84,6 +84,7 @@ export function drawHints(){
     menu: !$(mode === "proofreading" ? "proofMenu" : "anonMenu").hidden,
     caret: !!active && !!active.closest("#proofTurns .proof-turn-text"),
     selection: !!PLAYER.loop,
+    mac: /Mac/.test(navigator.platform),
     audio: PLAYER.available,
     field: !!active && active.matches(".key-pseudonym, .key-rename"),
     more: !!next && next !== group,

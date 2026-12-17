@@ -88,7 +88,7 @@ export function sendEdit(call, {check = true} = {}){
     const gone = () => SESSION.interview !== held;
     try {
       const reply = await call(PROOF.revision);
-      if (gone()) return {ok:false, error:""};
+      if (gone()) return {ok:false, kind:"gone", error:""};
       takeTranscript(reply);
       // A decision about personal data leaves the text as it was checked.
       if (check) scheduleCheck();

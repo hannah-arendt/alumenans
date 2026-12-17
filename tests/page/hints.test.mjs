@@ -13,9 +13,12 @@ test("proofreading with nothing in focus: the audio, and the menu of a flag", ()
 
 test("proofreading with the caret in a turn: playing from it, and the keys that cut and join turns", () => {
   assert.deepEqual(says({tab: "proofreading", audio: true, caret: true}),
-    ["proof.play_from_caret", "proof.split", "proof.join_before", "proof.join_next"]);
+    ["proof.play_from_caret", "proof.split", "proof.join"]);
   assert.deepEqual(says({tab: "proofreading", audio: false, caret: true}),
-    ["proof.split", "proof.join_before", "proof.join_next"]);
+    ["proof.split", "proof.join"]);
+  // A Mac's keys that delete are written otherwise.
+  assert.deepEqual(says({tab: "proofreading", audio: false, caret: true, mac: true}),
+    ["proof.split", "proof.join_mac"]);
   // Selected words are played on repeat, and the keys do not cut or join there.
   assert.deepEqual(says({tab: "proofreading", audio: true, caret: true, selection: true}), ["proof.loop"]);
   assert.deepEqual(says({tab: "proofreading", audio: false, caret: true, selection: true}), []);

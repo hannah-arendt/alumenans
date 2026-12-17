@@ -65,7 +65,7 @@ export function applySession(view){
     attachProofAudio("");
     switchMode("study");
   }
-  if (view.state !== before.state || view.problem) $("transcribeError").textContent = view.problem || "";
+  if (view.state !== before.state || view.problem) sayProblem(view.problem || "");
   clearInterval(PROGRESS.clock);
   PROGRESS.clock = view.state === "transcribing" ? setInterval(updateTranscriptionClock, 1000) : null;
   if (view.state !== "transcribing") PROGRESS.shown = 0;
@@ -92,8 +92,14 @@ async function showInterview(view){
     void runProofreading();
   } catch (error){
     SESSION.interview = "";
-    $("transcribeError").textContent = error.message || String(error);
+    sayProblem(error.message || String(error));
   }
+}
+
+/* What went wrong, on the study tab: under the study's head, and on the
+   welcome screen, which is all there is to see before a study is open. */
+function sayProblem(text){
+  $("transcribeError").textContent = $("welcomeError").textContent = text;
 }
 
 /* One timer asks the application how far things have come, and only while
@@ -303,11 +309,11 @@ export function renderSession(){
 /* What the buttons of the tab ask for. Each asks the application and leaves
    the rest to the view that comes back; what goes wrong is said by the tab. */
 async function asking(what){
-  $("transcribeError").textContent = "";
+  sayProblem("");
   try {
     return await what();
   } catch (error){
-    $("transcribeError").textContent = error.message || String(error);
+    sayProblem(error.message || String(error));
     return null;
   }
 }

@@ -151,6 +151,9 @@ class Unlocked:
     """The study is open and nothing in it is chosen."""
 
     study: Study
+    # Why what was asked of an interview of the list did not happen, if it
+    # did not: its transcription anew, say.
+    problem: str = ""
 
 
 @dataclass(frozen=True)

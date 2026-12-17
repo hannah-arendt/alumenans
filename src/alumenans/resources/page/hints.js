@@ -3,8 +3,9 @@
 
    `where` describes the place: the tab ("proofreading" or "anonymization");
    whether a menu is open; in proofreading, whether the caret is in a turn,
-   whether words are selected there, and whether there is a recording to
-   play; in anonymization, whether a field of the key is being typed in,
+   whether words are selected there, whether there is a recording to play,
+   and whether the keyboard is a Mac's, where the keys that delete are
+   written otherwise; in anonymization, whether a field of the key is being typed in,
    whether there is an undecided group to go to (`more`), and the selected
    group, if any: whether somebody decided on it, whether it was left
    visible, how many new places it has, and whether a speaker's name is in
@@ -22,7 +23,7 @@ export function hintsFor(where){
     if (where.caret && where.selection) return where.audio ? [hint("hint.proof.loop")] : [];
     if (where.caret) return [
       ...(where.audio ? [hint("hint.proof.play_from_caret")] : []),
-      hint("hint.proof.split"), hint("hint.proof.join_before"), hint("hint.proof.join_next")
+      hint("hint.proof.split"), hint(where.mac ? "hint.proof.join_mac" : "hint.proof.join")
     ];
     return [
       ...(where.audio ? [hint("hint.proof.play"), hint("hint.proof.click_word"), hint("hint.proof.select_words")] : []),

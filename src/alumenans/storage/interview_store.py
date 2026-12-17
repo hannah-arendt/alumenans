@@ -20,7 +20,7 @@ import time
 import zlib
 from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 # The SQLCipher driver under the stdlib name: its exceptions are its own.
 from sqlcipher3 import dbapi2 as sqlite3
@@ -206,6 +206,10 @@ class InterviewStore:
                     )
             else:
                 _migrate(connection)
+        except sqlite3.Error as error:
+            # A file that cannot be written to, or that something else holds.
+            connection.close()
+            raise InterviewFileError(t("project.open_failed", error=error)) from error
         except BaseException:
             connection.close()
             raise
@@ -327,16 +331,19 @@ class InterviewStore:
         return None if row is None else Details(*row)
 
     def remember_recording(self, files) -> None:
-        """Where the recording's files are on this computer. A recording need
-        not be in the study's folder, and the interview has to find it again
-        to be listened to. Kept beside the schema's version, as a fact that a
-        file may lack: nothing depends on it."""
+        """Where the recording's files are, for the interview to find them
+        again to be listened to. A file is in one of two places, and which
+        one is written down: in the study's folder (the folder of this
+        file), by its path from there, so that the study can be moved with
+        its sound; or elsewhere on this computer, by its whole path. Kept
+        beside the schema's version, as a fact that a file may lack."""
 
+        folder = self.path.resolve().parent
         connection = self.connect()
         with connection:
             connection.execute(
                 "INSERT OR REPLACE INTO meta VALUES ('recording_files', ?)",
-                (json.dumps([str(file) for file in files]),),
+                (json.dumps([_place(Path(file).resolve(), folder) for file in files]),),
             )
 
     def set_name(self, name: str) -> None:
@@ -468,6 +475,18 @@ def _from_10(connection: sqlite3.Connection) -> None:
     change what it makes."""
 
     row = connection.execute("SELECT recording, duration, language FROM interview").fetchone()
+    # Schema 10 remembered every file of the recording by its whole path,
+    # and found it by its name when the study's folder had been moved. A
+    # file of that name in the study's folder is taken for it, this once.
+    remembered = connection.execute("SELECT value FROM meta WHERE key = 'recording_files'").fetchone()
+    if remembered is not None:
+        folder = Path(connection.execute("PRAGMA database_list").fetchone()[2]).parent
+        places = []
+        for file in json.loads(remembered[0]):
+            # A path may have been written on Windows and be read elsewhere.
+            name = PureWindowsPath(file).name
+            places.append({"in_study": name} if (folder / name).is_file() else {"elsewhere": file})
+        connection.execute("UPDATE meta SET value = ? WHERE key = 'recording_files'", (json.dumps(places),))
     connection.execute("DROP TABLE key_archive")
     connection.execute("DROP TABLE interview")
     connection.execute(
@@ -629,17 +648,32 @@ def summarize(path: str | Path, secret: StudySecret) -> dict | None:
             "stage": details.stage,
             "export_name": details.export_name,
             "exported_at": details.exported_at,
+            "exported_file": details.exported_file,
             # Whether the text that was saved is the interview as it stands.
             "exported": details.exported_revision == revision,
-            "recording_files": _recording_files(connection),
+            "recording_files": _recording_files(connection, Path(path).resolve().parent),
         }
 
 
-def _recording_files(connection: sqlite3.Connection) -> list[str]:
-    """Where the recording was when it was last used with the interview."""
+def _place(file: Path, folder: Path) -> dict:
+    """Where a file of a recording is, as it is written down: in the study's
+    folder `folder` or under it, or elsewhere."""
+
+    if file.is_relative_to(folder):
+        return {"in_study": file.relative_to(folder).as_posix()}
+    return {"elsewhere": str(file)}
+
+
+def _recording_files(connection: sqlite3.Connection, folder: Path) -> list[str]:
+    """Where the files of the recording should be, for an interview file
+    in `folder`. A file that was in the study's folder is looked for in the
+    folder the study is in now, and one that was elsewhere only there."""
 
     row = connection.execute("SELECT value FROM meta WHERE key = 'recording_files'").fetchone()
-    return [] if row is None else json.loads(row[0])
+    places = [] if row is None else json.loads(row[0])
+    # A bare path is how the first files of this schema wrote a place.
+    places = [{"elsewhere": place} if isinstance(place, str) else place for place in places]
+    return [str(folder / place["in_study"]) if "in_study" in place else place["elsewhere"] for place in places]
 
 
 def _schema_version(connection: sqlite3.Connection) -> str | None:

@@ -709,6 +709,8 @@ export async function searchPersonalData(fresh = false){
   ANON.error = "";
   renderAnon();
   const reply = await sendEdit(() => app.interview_anonymization(fresh), {check:false});
+  // The interview was let go of meanwhile: the tab is another interview's now.
+  if (reply.kind === "gone") return;
   ANON.scanning = false;
   if (!reply.ok && reply.kind !== "stale") ANON.error = reply.error || tr("error.empty_reply");
   renderAnon();

@@ -53,7 +53,7 @@ def view(session: Session) -> dict:
     recording = getattr(state, "recording", None)
     if recording is not None:
         shown["recording"] = _described(recording)
-    if isinstance(state, Chosen):
+    if isinstance(state, (Unlocked, Chosen)):
         shown["problem"] = state.problem
     if isinstance(state, Transcribing):
         shown["name"] = state.name

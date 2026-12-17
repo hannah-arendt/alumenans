@@ -5,7 +5,7 @@ import logging
 import re
 import threading
 from dataclasses import replace
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from alumenans import languages, models
 from alumenans.i18n import t
@@ -155,6 +155,7 @@ def _entry(key: str, name: str, **more) -> dict:
         # stands, when it was last saved, and what its file calls it.
         "exported": False,
         "exported_at": None,
+        "exported_file": None,
         "export_name": "",
         # When the interview's file was deleted, for the line that is left
         # of an interview saved for others.
@@ -166,22 +167,26 @@ def _entry(key: str, name: str, **more) -> dict:
 def _in_order(name: str) -> list:
     """What names are sorted by: a number inside a name by its value."""
 
-    return [int(piece) if piece.isdigit() else piece.casefold() for piece in re.split(r"(\d+)", name)]
+    # `isdecimal`, as `\d` is: a superscript two is a digit and no number.
+    return [int(piece) if piece.isdecimal() else piece.casefold() for piece in re.split(r"(\d+)", name)]
 
 
-def located(files: list[str], folder: Path) -> list[Path]:
-    """Where the files of a recording are now, if all of them are there:
-    where the interview remembers them, or under the same name in the
-    study's folder, which may have been moved since."""
+def located(files: list[str]) -> list[Path]:
+    """The files of a recording, if all of them are where they should be."""
 
-    found = []
-    for file in files:
-        # A path may have been written on Windows and be read elsewhere.
-        there = Path(file) if Path(file).is_file() else folder / PureWindowsPath(file).name
-        if not there.is_file():
-            return []
-        found.append(there.resolve())
-    return found
+    return [Path(file).resolve() for file in files] if all(Path(file).is_file() for file in files) else []
+
+
+def taken_by(study: Study, paths, but: dict | None = None) -> dict | None:
+    """The line of an interview that has one of these files as its
+    recording, if there is one besides `but`: a file is the sound of one
+    interview, or deleting one would take the other's."""
+
+    files = {str(path) for path in paths}
+    for entry in study.listing.get("interviews", ()):
+        if entry["project"] and entry is not but and not files.isdisjoint(entry["paths"]):
+            return entry
+    return None
 
 
 def study_interviews(study: Study, media: list[Path], forgotten: list[dict]) -> tuple[list[dict], list[str]]:
@@ -201,7 +206,7 @@ def study_interviews(study: Study, media: list[Path], forgotten: list[dict]) -> 
     entries = []
     claimed = set()
     for summary in found:
-        paths = located(summary["recording_files"], study.folder)
+        paths = located(summary["recording_files"])
         claimed.update(paths)
         entries.append(
             _entry(
@@ -212,6 +217,7 @@ def study_interviews(study: Study, media: list[Path], forgotten: list[dict]) -> 
                 stage=summary["stage"],
                 exported=summary["exported"],
                 exported_at=summary["exported_at"],
+                exported_file=summary["exported_file"],
                 export_name=summary["export_name"],
             )
         )
@@ -314,8 +320,9 @@ def rename_interview(state: Unlocked | Chosen | Open, id: str, name: str):
 def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: bool = False):
     """Deletes an interview of the list: its file, and its recording too if
     asked. Really deleted, not moved to a bin. If its anonymized text was
-    saved, the study keeps a line about it, under the name that text
-    carries. The window asks the person first."""
+    saved, the study keeps a line about it, under the name of the file it
+    was saved as: the name for export may have been changed since. The
+    window asks the person first."""
 
     study = state.study
     # What the list last said of the interview may be older than its last save.
@@ -341,11 +348,12 @@ def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: b
                 project.with_name(project.name + suffix).unlink(missing_ok=True)
             if entry["exported_at"]:
                 with study.file() as store:
-                    store.add_forgotten(entry["export_name"], entry["exported_at"])
-        except OSError as error:
+                    store.add_forgotten(entry["exported_file"] or entry["export_name"], entry["exported_at"])
+            listed(study)
+        except Exception as error:
+            # Whatever went wrong, the window is told where the session is now.
             log.exception("an interview was not deleted")
             problem = refused(t("api.delete_failed", error=error))
-        listed(study)
         return Moved(replace(after), problem) if problem else None
 
     return Moved(after, then=delete)

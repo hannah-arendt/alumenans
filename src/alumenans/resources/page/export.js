@@ -10,7 +10,7 @@ import {ANON, searchPersonalData} from "./anonymization.js";
 /* What the application last said of the export: the name the saved files
    carry, the words of it that give away what the interview masks, and
    what was saved, if anything. */
-export const EXPORT = {info:null, error:""};
+export const EXPORT = {info:null, error:"", naming:null};
 
 export async function openExport(){
   await saveTyping();   // what was being typed is saved first
@@ -74,10 +74,15 @@ export function renderExport(){
 }
 
 export function nameForExport(name){
-  return said(() => app.interview_set_export_name(name));
+  EXPORT.naming = said(() => app.interview_set_export_name(name));
+  return EXPORT.naming;
 }
 
-export function saveText(){
+/* A name typed just before the click is said first: the field says it
+   when it is left, which the click on the button is, and the text must
+   not be saved under the name it replaces. */
+export async function saveText(){
+  await EXPORT.naming;
   return said(() => app.interview_save_text());
 }
 

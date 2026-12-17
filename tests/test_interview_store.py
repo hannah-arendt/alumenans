@@ -1,10 +1,15 @@
 """The interview file: the interview goes in and comes out unchanged."""
 
+import json
 import random
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from sqlcipher3 import dbapi2
 
 from alumenans import i18n
 from alumenans.document.editing import MergeTurns, SetSpeaker, SplitTurn
@@ -280,8 +285,9 @@ class InterviewStoreTests(unittest.TestCase):
                 "stage": "proofreading",
                 "export_name": "Interview 3",
                 "exported_at": summary["exported_at"],
+                "exported_file": "Interview 3-anonymized.txt",
                 "exported": True,
-                "recording_files": [str(Path("elsewhere", "recording.mp3"))],
+                "recording_files": [str(Path("elsewhere", "recording.mp3").resolve())],
             },
         )
         # The text that was saved is of an interview that has changed since.
@@ -290,6 +296,30 @@ class InterviewStoreTests(unittest.TestCase):
         self.assertFalse(summarize(self.path, self.secret)["exported"])
         with self.assertRaises(cipher.CipherError):
             summarize(self.path, StudySecret(b"s" * 16, b"x" * 32))
+
+    def test_a_recording_in_the_study_folder_moves_with_it_and_one_elsewhere_does_not(self):
+        home = Path(self.temporary.name).resolve()
+        self.store.create(machine_transcript(), DETAILS)
+        self.store.remember_recording([home / "parts" / "one.mp3", home.parent / "two.mp3"])
+        self.store.close()
+        self.assertEqual(
+            summarize(self.path, self.secret)["recording_files"],
+            [str(home / "parts" / "one.mp3"), str(home.parent / "two.mp3")],
+        )
+        with tempfile.TemporaryDirectory() as other:
+            moved = Path(other).resolve() / self.path.name
+            shutil.copy(self.path, moved)
+            self.assertEqual(
+                summarize(moved, self.secret)["recording_files"],
+                [str(moved.parent / "parts" / "one.mp3"), str(home.parent / "two.mp3")],
+            )
+
+    def test_a_file_that_cannot_be_converted_is_an_interview_file_that_cannot_be_opened(self):
+        self.store.create(machine_transcript(), DETAILS)
+        self.store.close()
+        with patch("alumenans.storage.interview_store._migrate", side_effect=dbapi2.OperationalError("readonly")):
+            with self.assertRaises(InterviewFileError):
+                InterviewStore(self.path, self.secret).connect()
 
     def test_another_password_is_refused(self):
         self.store.create(machine_transcript(), DETAILS)
@@ -370,7 +400,7 @@ class ConversionTests(unittest.TestCase):
         self.path = Path(self.temporary.name, "Study_AB_3_Anna.interview.alumenans")
         self.secret = StudySecret(b"s" * 16, b"k" * 32)
 
-    def schema_10(self):
+    def schema_10(self, recording="/audio/Study_AB_3_Anna.m4a"):
         """A file as schema 10 had it, row by row: two turns, one of them
         typed in, a masked person, a topic mark and a speaker's name."""
 
@@ -379,7 +409,6 @@ class ConversionTests(unittest.TestCase):
         old.executescript(
             """
             INSERT INTO meta VALUES ('schema', '10');
-            INSERT INTO meta VALUES ('recording_files', '["/audio/Study_AB_3_Anna.m4a"]');
             INSERT INTO interview VALUES (1, 'Study_AB_3_Anna.m4a', 31.5, 'A guide.', 'Notes.', 'ru');
             INSERT INTO machine_transcript VALUES (1, x'00');
             INSERT INTO key_archive VALUES (1, x'00', 3);
@@ -396,6 +425,8 @@ class ConversionTests(unittest.TestCase):
             INSERT INTO speakers VALUES (1, 'Anna', NULL, '[]');
             """
         )
+        old.execute("INSERT INTO meta VALUES ('recording_files', ?)", (json.dumps([recording]),))
+        old.commit()
         old.close()
 
     def test_a_file_of_schema_10_opens_with_its_interview(self):
@@ -431,7 +462,17 @@ class ConversionTests(unittest.TestCase):
         summary = summarize(self.path, self.secret)
         self.assertEqual(summary["name"], "Study_AB_3_Anna")
         self.assertEqual(summary["stage"], "proofreading")
+        # Its recording was not beside it: it is where it was said to be.
         self.assertEqual(summary["recording_files"], ["/audio/Study_AB_3_Anna.m4a"])
+
+    def test_a_recording_beside_a_file_of_schema_10_is_in_the_study_folder_from_then_on(self):
+        # Wherever the folder was when the path was written, on whatever system.
+        Path(self.temporary.name, "Study_AB_3_Anna.m4a").touch()
+        self.schema_10("C:\\study\\Study_AB_3_Anna.m4a")
+        self.assertEqual(
+            summarize(self.path, self.secret)["recording_files"],
+            [str(Path(self.temporary.name).resolve() / "Study_AB_3_Anna.m4a")],
+        )
 
     def test_a_file_without_an_interview_converts(self):
         old = cipher.connect(self.path, self.secret)

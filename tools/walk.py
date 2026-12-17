@@ -127,7 +127,8 @@ note("the bar names it and shows its tabs; the strip says what the keys do",
      [$("barName").textContent, $("barInterview").hidden, $("tabProofreading").classList.contains("active"), hints()]);
 turns.focusTurn(transcript.PROOF.turns[0].id, 0);
 await wait(100);
-note("with the caret in a turn the hints are of the turn", hints());
+// A Mac writes the keys that delete otherwise.
+note("with the caret in a turn the hints are of the turn", hints().map(hint => hint.replace(/^Delete\/Fn\+Delete/, "Backspace/Delete")));
 document.activeElement.blur();
 
 const turn = transcript.PROOF.turns[1];
@@ -441,7 +442,7 @@ EXPECTED = {
         "Interview_01", False, True, ["Right-click an underlined word for suggestions"],
     ],
     "with the caret in a turn the hints are of the turn": [
-        "Enter split the turn", "Backspace at the start: join to the turn before", "Delete at the end: join the next turn",
+        "Enter split the turn", "Backspace/Delete at the edge of a turn: join turns",
     ],
     "an edit comes back as the new text": [True, "My name is Anna Petrovna.", 1],
     "undo takes it back": "My name is Anna.",
