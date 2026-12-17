@@ -451,9 +451,11 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual((undone.get("switch"), undone["revision"]), (None, 3))
         self.assertEqual(interview.undo("anonymization")["switch"], "proofreading")
         self.assertEqual(interview.redo("proofreading")["switch"], "anonymization")
-        # A change of the text is seen in both tabs.
-        interview.retext(3, 2, "Зарема приедет.")
-        self.assertNotIn("switch", interview.undo("anonymization"))
+        # A change of the text is made in proofreading, and taken back there.
+        revision = interview.retext(3, 2, "Зарема приедет.")["revision"]
+        shown = interview.undo("anonymization")
+        self.assertEqual((shown["switch"], shown["revision"]), ("proofreading", revision))
+        self.assertNotIn("switch", interview.undo("proofreading"))
         self.assert_saved()
 
     def test_the_anonymized_text_is_had_only_when_no_place_is_free(self):

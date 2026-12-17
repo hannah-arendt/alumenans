@@ -84,8 +84,9 @@ class OpenInterview:
         self._value = interview
         # Earlier and later values, each with the tab its step is seen in;
         # None for a change of the text, which both tabs show.
-        self._undo: list[tuple[Interview, str | None]] = []
-        self._redo: list[tuple[Interview, str | None]] = []
+        # The earlier interviews, each with the tab its step was made in.
+        self._undo: list[tuple[Interview, str]] = []
+        self._redo: list[tuple[Interview, str]] = []
         # The last search for personal data, and the transcript it read.
         self._found: tuple[Transcript, list[Evidence]] | None = None
         self._lock = threading.Lock()
@@ -159,7 +160,7 @@ class OpenInterview:
         page saves a turn each time the person stops typing for a moment,
         and each save is a step for undo."""
 
-        return self._act(revision, lambda interview: actions.retext(interview, turn_id, text))
+        return self._act(revision, lambda interview: actions.retext(interview, turn_id, text), PROOFREADING)
 
     def replace(self, revision: int, replacements: Sequence[tuple[Span, str]]) -> dict:
         """Puts new text in place of each span, as one step: accepting a
@@ -183,7 +184,7 @@ class OpenInterview:
                 interview = actions.edit(interview, change)
             return interview
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def split(self, revision: int, turn_id: TurnId, before: str, after: str) -> dict:
         """Cuts a turn in two where the caret is: `before` and `after` are
@@ -195,7 +196,7 @@ class OpenInterview:
             interview = actions.retext(interview, turn_id, f"{before} {after}")
             return actions.edit(interview, SplitTurn(turn_id, at))
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def merge(self, revision: int, turn_id: TurnId) -> dict:
         """Joins a turn to the one before it, which must be by the same
@@ -208,13 +209,13 @@ class OpenInterview:
             previous = interview.transcript.turns[index - 1]
             return actions.edit(interview, MergeTurns(previous.id))
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def set_speaker(self, revision: int, turn_id: TurnId, speaker: int) -> dict:
         """Gives a whole turn to another speaker."""
 
         return self._act(
-            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker))
+            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker)), PROOFREADING
         )
 
     def set_topic(self, revision: int, turn_id: TurnId, title: str) -> dict:
@@ -383,10 +384,12 @@ class OpenInterview:
         self,
         revision: int,
         edit: Callable[[Interview], Interview | tuple[Interview, EntityId]],
-        tab: str | None = None,
+        tab: str,
     ) -> dict:
-        """One step. `edit` gives the interview after it, and may name the
-        entity the step was about: the reply names its group as `about`."""
+        """One step, made in `tab`: every step is made in one, and is taken
+        back only where the person sees it. `edit` gives the interview
+        after it, and may name the entity the step was about: the reply
+        names its group as `about`."""
 
         with self._lock:
             before = self._value
@@ -408,7 +411,7 @@ class OpenInterview:
         before = self._value
         if source:
             earlier, where = source[-1]
-            if tab and where and where != tab:
+            if tab and where != tab:
                 return {**self._report(before), "switch": where}
             # A new revision, so that the page can tell this interview from
             # the one that had the same number before.
