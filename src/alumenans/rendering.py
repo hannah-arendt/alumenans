@@ -14,7 +14,7 @@ from alumenans.document.interview import EntityId, Interview, Masked
 from alumenans.document.transcript import Span, Turn, WordId, span_words, word_ranges
 from alumenans.languages import Language
 from alumenans.lexicon import base_forms
-from alumenans.text import bare
+from alumenans.text import LETTERS, bare
 
 
 def replacements(
@@ -111,16 +111,12 @@ def given_away(interview: Interview, language: Language, name: str) -> list[str]
     """The words of `name` that the interview hides: a word of a masked
     mention, of a speaker's real name, or of the name the person gave an
     entity, in any of its forms. A name written on what is passed to
-    others must not carry them. Words without a letter are not looked at:
-    a number in a name is not somebody's age."""
+    others must not carry them. A word is letters in a row, so that
+    "Anna-interview" and "Anna_2" are looked at as "Anna" is, and a number
+    in a name is not somebody's age."""
 
     def forms(words: str) -> set[str]:
-        return {
-            form
-            for word in words.split()
-            if any(character.isalpha() for character in word)
-            for form in base_forms(word, language)
-        }
+        return {form for word in LETTERS.findall(words) for form in base_forms(word, language)}
 
     hidden: set[str] = set()
     for mention in interview.mentions:
@@ -130,5 +126,5 @@ def given_away(interview: Interview, language: Language, name: str) -> list[str]
         hidden |= forms(named.name)
     for entity in interview.entities.values():
         hidden |= forms(entity.name or "")
-    return [word for word in name.split() if not hidden.isdisjoint(forms(word))]
+    return [word for word in LETTERS.findall(name) if not hidden.isdisjoint(forms(word))]
 

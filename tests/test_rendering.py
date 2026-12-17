@@ -124,7 +124,10 @@ class RenderingTests(unittest.TestCase):
 
         self.assertEqual(given_away("Interview 3"), [])
         # A masked word in another form, a speaker's name, the name given to an entity.
-        self.assertEqual(given_away("Ирина, разговор 2"), ["Ирина,"])
+        self.assertEqual(given_away("Ирина, разговор 2"), ["Ирина"])
+        # Whatever stands between the words of a name.
+        self.assertEqual(given_away("Ирина-интервью"), ["Ирина"])
+        self.assertEqual(given_away("разговор_с_Олегом.2"), ["Олегом"])
         self.assertEqual(given_away("с Олегом про фонд"), ["Олегом", "фонд"])
         # What is left visible gives nothing away, and a number is not somebody's age.
         self.assertEqual(given_away("Казань 40"), [])
