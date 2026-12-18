@@ -26,7 +26,7 @@ GLINER_PROMPTS = {
 
 # How sure GLiNER has to be. The search favours finding over being right:
 # a wrong finding costs the person one "not personal data". Measured on
-# the corpus (`python tools/corpus.py sources`).
+# the corpus (`python tools/corpus.py detectors`).
 GLINER_THRESHOLD = 0.4
 
 # Contacts and numbers as Russia writes them.

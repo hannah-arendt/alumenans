@@ -140,9 +140,8 @@ def _check_http() -> str:
 
 
 def _check_worker_process() -> str:
-    from alumenans.paths import INSTALL_ROOT, child_environment
-    from alumenans.transcription.core import existing_directory
-    from alumenans.transcription.service import WORKER_MODULE, worker_python
+    from alumenans.paths import INSTALL_ROOT, child_environment, existing_directory, worker_python
+    from alumenans.transcription.service import WORKER_MODULE
 
     from alumenans import languages
 

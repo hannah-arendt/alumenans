@@ -11,10 +11,10 @@ import os
 import sys
 from unittest.mock import patch
 
+from alumenans.paths import worker_python
 from alumenans.transcription.service import (
     ACTIVE_STATES,
     TranscriptionManager,
-    worker_python,
 )
 from alumenans import i18n
 
@@ -225,7 +225,7 @@ class WorkerPythonTests(unittest.TestCase):
             link = Path(folder) / "bin" / "python"
             link.parent.mkdir()
             link.symlink_to(sys.executable)
-            with patch("alumenans.transcription.service.sys.executable", str(link)):
+            with patch("alumenans.paths.sys.executable", str(link)):
                 self.assertEqual(worker_python(), link)
 
 

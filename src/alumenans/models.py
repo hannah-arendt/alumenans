@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping
 
 from alumenans.i18n import t
-from alumenans.paths import INSTALL_ROOT, child_environment, models_home
+from alumenans.paths import INSTALL_ROOT, child_environment, existing_directory, models_home, worker_python
 
 
 log = logging.getLogger(__name__)
@@ -174,8 +174,6 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
     downloads the rest, in a process of its own. Returns what went wrong,
     or None."""
 
-    from alumenans.transcription.service import worker_python
-
     models = of(language) if language else SHARED
     try:
         bring_over(models)
@@ -184,7 +182,7 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
         log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
         process = subprocess.Popen(
             [str(worker_python()), "-m", "alumenans.models", *([language.code] if language else [])],
-            cwd=INSTALL_ROOT if INSTALL_ROOT.is_dir() else None,
+            cwd=existing_directory(INSTALL_ROOT),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,

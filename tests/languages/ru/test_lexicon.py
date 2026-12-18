@@ -4,7 +4,7 @@ and the names it ships."""
 import unittest
 
 from alumenans import languages
-from alumenans.lexicon import Lexicon, study_lexicon
+from alumenans.lexicon import Lexicon, in_dictionary, study_lexicon
 
 RU = languages.get("ru")
 
@@ -48,6 +48,33 @@ class LexiconTests(unittest.TestCase):
         lexicon = study_lexicon(RU, ["задонатить"])
         self.assertTrue(lexicon.knows("Вахштайн"))
         self.assertTrue(lexicon.knows("задонатили"))
+
+
+
+class DictionaryTests(unittest.TestCase):
+    """Telling a name from an ordinary word."""
+
+    def known(self, word):
+        return in_dictionary(word, RU)
+
+    def test_ordinary_words_are_recognised(self):
+        for word in ("морем", "хоспис", "работа"):
+            with self.subTest(word=word):
+                self.assertTrue(self.known(word))
+
+    def test_invented_forms_are_not(self):
+        for word in ("Марем", "Морел", "Федермессер", "Нюфедраместер"):
+            with self.subTest(word=word):
+                self.assertFalse(self.known(word))
+
+    def test_case_and_yo_do_not_matter(self):
+        self.assertEqual(self.known("Морем"), self.known("морем"))
+        self.assertTrue(self.known("ёлка"))
+
+    def test_junk_is_not_a_word(self):
+        for word in ("", " ", "—", "1"):
+            with self.subTest(word=word):
+                self.assertFalse(self.known(word))
 
 
 if __name__ == "__main__":

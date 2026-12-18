@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
@@ -44,6 +44,9 @@ class Detector:
     # Loads what it needs, if that takes long: called ahead of the first
     # search, so that the search does not wait.
     load: Callable[[], object] | None = None
+    # Of a detector that asks GLiNER: the prompts and the threshold it asks
+    # with, for measuring it at other thresholds.
+    asks: tuple[Mapping[str, str], float] | None = field(default=None, compare=False)
 
     @property
     def available(self) -> bool:
@@ -210,7 +213,7 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
                 found.append(Found(start + answer.start, start + answer.stop, prompts[answer.prompt], answer.score))
         return found
 
-    return Detector(name, read, models=(GLINER,), load=gliner_model)
+    return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))
 
 
 class Loading:

@@ -266,12 +266,12 @@ class GroupTests(unittest.TestCase):
             Evidence((9, 9), "person", "test"),
         ]
         start = Interview(transcript=transcript)
-        # Among free places, with the whole name that appeared last.
+        # Among free places: with no whole name before it, the first after it.
         self.assertEqual(
             self.grouped(start, findings),
             [
-                ([], ["Наталья", "Наталья Сидорова", "Наталья"], None, "person", "Персона 1"),
-                ([], ["Наталья Петрова"], None, "person", "Персона 2"),
+                ([], ["Наталья", "Наталья Петрова"], None, "person", "Персона 1"),
+                ([], ["Наталья Сидорова", "Наталья"], None, "person", "Персона 2"),
             ],
         )
         saved = add_entity(start, [(3, 4)], "person")

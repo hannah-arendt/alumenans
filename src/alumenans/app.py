@@ -15,6 +15,7 @@ the transcript is ready, the memory is freed before the anonymisation
 models are loaded.
 """
 
+import logging
 import os
 import sys
 import threading
@@ -37,7 +38,6 @@ from alumenans.launch import (
     signal_setup_window_close,
     start_setup_window_process,
 )
-from alumenans import logs
 from alumenans.server import (
     Server,
     SCREEN,
@@ -108,8 +108,26 @@ def show_error(message):
         pass
 
 
+def configure_logging() -> None:
+    """Errors are reported to the terminal the program was started from.
+
+    Every module logs through the standard `logging` module, and this sets
+    up the one place the messages go, the standard error stream. Started as
+    a window with no console, the program has no such stream, and the
+    messages go nowhere. They are deliberately not written to a file: an
+    error message may quote the interview, and nothing of an interview is
+    kept on disk unencrypted."""
+
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+
 def main():
-    logs.configure()
+    configure_logging()
     # Before anything that opens a window or downloads models: CI runs this
     # on the installed program (see self_test.py).
     if len(sys.argv) > 1 and sys.argv[1] == SELF_TEST_ARG:

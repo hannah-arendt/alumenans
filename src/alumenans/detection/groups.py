@@ -11,6 +11,14 @@ the person put them. Free places are grouped by how they read, around the
 fixed ones, each time anew: groups are computed when they are shown and
 never stored. So is the pseudonym of a group for which the person typed
 none.
+
+Two places read alike when they are forms of one wording ("Zemfira" in two
+cases: word by word, some base form in common, the question proofreading
+asks of a word), or when one is a single word of the other, a name given in
+part. The second sign is the most useful and the most dangerous: with two
+Natalyas in a conversation, a lone "Natalya" could be either. It goes with
+the one named nearest before it, else the first after it, and the person
+moves it if that is wrong.
 """
 
 from __future__ import annotations
@@ -32,13 +40,20 @@ from alumenans.document.interview import (
     Visible,
 )
 from alumenans.document.transcript import Span, span_words
-from alumenans.entities import Reading, alike, group_mentions, read
 from alumenans.languages import Language
 from alumenans.lexicon import base_forms
-from alumenans.text import bare, key as word_key
+from alumenans.text import WORD, bare, key as word_key
 
 # The source of the evidence that stands for words marked by hand.
 HAND = "hand"
+
+# A wording as the grouping reads it: for each of its words, what the base
+# form of that word may be.
+Reading = tuple[frozenset[str], ...]
+
+# The categories in which a name can be given in part. Ages and dates do not
+# come in parts.
+IN_PARTS = {"person", "org", "place"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +116,7 @@ def groups(interview: Interview, open: Iterable[Evidence], language: Language) -
     A free place goes to the entity that has a place it reads alike with:
     the nearest such place before it in the text, else the first after it.
     Entities it was moved out of are left out. The free places that fit no
-    entity are grouped among themselves."""
+    entity are grouped among themselves, by the same rule."""
 
     places = _places(interview, open, language)
     gathered: dict[EntityId, list[_Read]] = {entity: [] for entity in interview.entities}
@@ -113,14 +128,7 @@ def groups(interview: Interview, open: Iterable[Evidence], language: Language) -
         else:
             gathered[home].append(place)
     found = [(interview.entities[entity], members) for entity, members in gathered.items()]
-    among_themselves = group_mentions(
-        [
-            {"id": index, "cat": _base(place.category), "text": place.place.text}
-            for index, place in enumerate(loose)
-        ],
-        lambda word: base_forms(word, language),
-    )
-    found += [(None, [loose[index] for index in sorted(group.mentions)]) for group in among_themselves]
+    found += [(None, members) for members in _among_themselves(loose)]
     found.sort(key=lambda group: group[1][0].at)
     return [
         Group(
@@ -402,6 +410,42 @@ class _Read:
     at: tuple[int, int]
     reading: Reading
 
+    @property
+    def kind(self) -> str:
+        return _base(self.category)
+
+
+def _reading(text: str, language: Language) -> Reading:
+    return tuple(base_forms(word, language) for word in WORD.findall(text))
+
+
+def _same(one: Reading, other: Reading) -> bool:
+    """Whether two wordings are forms of one: word by word, some base form
+    in common."""
+
+    return len(one) == len(other) and all(left & right for left, right in zip(one, other))
+
+
+def _part_of(part: Reading, whole: Reading, kind: str) -> bool:
+    """Whether the first wording is a single word of the second, a name of
+    this kind given in part."""
+
+    return kind in IN_PARTS and len(part) == 1 < len(whole) and any(part[0] & word for word in whole)
+
+
+def _alike(one: Reading, other: Reading, kind: str) -> bool:
+    """Whether two wordings of this kind may name one thing."""
+
+    return _same(one, other) or _part_of(one, other, kind) or _part_of(other, one, kind)
+
+
+def _nearest(place: _Read, fits: list[_Read]) -> _Read | None:
+    """Of the places a place could go with, given in the order of the text,
+    the nearest before it, else the first after it."""
+
+    before = [other for other in fits if other.at <= place.at]
+    return before[-1] if before else fits[0] if fits else None
+
 
 def _places(interview: Interview, open: Iterable[Evidence], language: Language) -> list[_Read]:
     """Every place, fixed and free, in the order of the text."""
@@ -413,8 +457,7 @@ def _places(interview: Interview, open: Iterable[Evidence], language: Language) 
         return turn, first, transcript.positions[span[1]][1]
 
     def as_read(place: Place, category: str, at, entity=None, apart=frozenset()) -> _Read:
-        reading = read(place.text, lambda word: base_forms(word, language))
-        return _Read(place, category, entity, apart, at, reading)
+        return _Read(place, category, entity, apart, at, _reading(place.text, language))
 
     def words(span: Span, category: str, entity=None, apart=frozenset()) -> _Read:
         text = " ".join(word.text for word in span_words(transcript, span))
@@ -449,18 +492,49 @@ def _home(place: _Read, places: list[_Read], interview: Interview) -> EntityId |
     """The entity a free place shows in; None if it reads like no place of
     an entity it may be in."""
 
-    kind = _base(place.category)
     fits = [
         other
         for other in places
         if other.entity is not None
         and other.entity not in place.apart
-        and _base(interview.entities[other.entity].category) == kind
-        and alike(place.reading, other.reading, kind)
+        and _base(interview.entities[other.entity].category) == place.kind
+        and _alike(place.reading, other.reading, place.kind)
     ]
-    before = [other for other in fits if other.at <= place.at]
-    nearest = before[-1] if before else fits[0] if fits else None
+    nearest = _nearest(place, fits)
     return nearest and nearest.entity
+
+
+def _among_themselves(loose: list[_Read]) -> list[list[_Read]]:
+    """The free places that fit no entity, given in the order of the text,
+    in groups. The places that are forms of one wording are a group. A
+    single word of a name then goes with the name, as it would with an
+    entity: with the place it is a part of that is nearest before it, else
+    the first after it."""
+
+    gathered: list[list[_Read]] = []
+    for place in loose:
+        group = next(
+            (
+                group
+                for group in gathered
+                if group[0].kind == place.kind and any(_same(place.reading, other.reading) for other in group)
+            ),
+            None,
+        )
+        if group is None:
+            gathered.append([place])
+        else:
+            group.append(place)
+    of = {id(place): group for group in gathered for place in group}
+    for place in loose:
+        whole = _nearest(
+            place,
+            [other for other in loose if other.kind == place.kind and _part_of(place.reading, other.reading, place.kind)],
+        )
+        if whole is not None:
+            of[id(place)].remove(place)
+            of[id(whole)].append(place)
+    return [sorted(group, key=lambda place: place.at) for group in gathered if group]
 
 
 def _base(category: str) -> str:

@@ -140,7 +140,6 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 | `make startup-check` | Diagnose a slow or failing launch. |
 | `python -m alumenans.transcription.worker --language ru transcribe rec.m4a --output result.json --speakers 2` | Transcribe without the UI. |
 | `python -m alumenans.models ru` | Get the models of a language without the window. |
-| `python tools/evaluate.py --reference .golden/<ref> --result result.json` | Score a transcript against a reference: word error rate (WER), speaker labels, anonymization. |
 
 **Models.** The program downloads:
 
@@ -157,12 +156,7 @@ with `python -m alumenans.models ru`.
 
 **State.** The app keeps a few small files in `INSTALL_ROOT`:
 `.startup.log`, `.last-folder` and `.ui-language`. In a checkout that folder
-is `src/`. Set `ALUMENANS_HOME` to use another one. When a launch fails, the
-stack goes to `startup_stack.txt` in the same folder, because the app runs
-under `pythonw` with no console.
-
-On Windows, `packaging/windows/dev/run.bat`, `check-startup.bat` and
-`diagnose-hang.bat` do the same from a checkout.
+is `src/`. Set `ALUMENANS_HOME` to use another one.
 
 ## Testing
 
@@ -386,12 +380,11 @@ src/alumenans/            the package
   storage/                encrypted SQLite interview and study files
   resources/              page/ (the UI: markup, style sheet, script modules), icons
 tests/                    unittest suite
-tools/                    evaluate.py (metrics), startup_check.py (diagnostics)
+tools/                    startup_check.py (diagnostics)
 packaging/
   dependencies.py         pyproject deps → requirements for the builds
   standalone_python.py    python-build-standalone download helper
   windows/                Inno Setup script, build-installer.ps1, fetch-runtime.py
-  windows/dev/            .bat launchers for a checkout
   macos/                  build-mac.py, launcher, Info.plist, icon
 .github/workflows/ci.yml  CI
 ```
@@ -437,10 +430,7 @@ packaging/
 - **Source-reading tests** locate files through `alumenans.paths.PACKAGE_DIR`
   and `RESOURCES`, not `__file__`.
 - **No console output.** The app runs under `pythonw`, with `sys.stdout`
-  and `sys.stderr` pointed at devnull. Use the startup log or
-  `startup_stack.txt` for diagnostics, never `print`.
-- **Windows `.bat` files** keep their commands ASCII-only, because cmd
-  breaks on Cyrillic labels and variable names.
+  and `sys.stderr` pointed at devnull. Use the startup log for diagnostics, never `print`.
 
 ## License
 

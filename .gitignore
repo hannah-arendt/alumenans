@@ -17,7 +17,6 @@ dist/
 src/.*
 src/models
 src/tools/
-startup_stack.txt
 
 *.m4a
 *.mp3

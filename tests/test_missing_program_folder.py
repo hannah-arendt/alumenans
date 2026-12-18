@@ -24,11 +24,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from alumenans.paths import PACKAGE_DIR
+from alumenans.paths import PACKAGE_DIR, existing_directory
 
 FILES = PACKAGE_DIR
 
-from alumenans.transcription.core import existing_directory
 from alumenans.transcription.service import TranscriptionManager
 from alumenans import i18n
 

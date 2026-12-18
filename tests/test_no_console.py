@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """Launching without a console.
 
-The shortcut and "run.bat" open the program via pythonw — as a window,
+The shortcut opens the program via pythonw — as a window,
 with no console. There sys.stdout and sys.stderr are None. Any attempt to
 print anything dies with an error, and often that happens inside someone
 else's library, in its own thread. From the outside only one thing is

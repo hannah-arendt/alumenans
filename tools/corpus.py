@@ -15,7 +15,7 @@ before. tests/test_corpus.py runs the same check as unit tests.
     python tools/corpus.py accept [CASE ...]
     python tools/corpus.py metrics [CASE ...]
     python tools/corpus.py flags [CASE ...]
-    python tools/corpus.py sources [CASE ...]
+    python tools/corpus.py detectors [CASE ...]
 
 There is one check: the output of a stage is the accepted one. A stage's
 output is kept in the case's expected/ folder once a person accepted it;
@@ -30,7 +30,6 @@ from __future__ import annotations
 import argparse
 import difflib
 import getpass
-import itertools
 import json
 import re
 import subprocess
@@ -40,8 +39,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-if str(REPO / "src") not in sys.path:
-    sys.path.insert(0, str(REPO / "src"))
+for _folder in (REPO / "src", REPO / "tools"):
+    if str(_folder) not in sys.path:
+        sys.path.insert(0, str(_folder))
+
+import metrics  # noqa: E402
 
 CORPUS = REPO / "tests" / "corpus"
 MANIFEST = "case.toml"
@@ -541,16 +543,14 @@ def parse_marked_reference(text: str, language):
     Returns the reference for the recognition metrics and, per turn, the
     marked fragments."""
 
-    from alumenans.evaluation import Reference, ReferenceTurn, parse_reference
-
-    marked = parse_reference(text, language)
+    marked = metrics.parse_reference(text, language)
     turns = []
     marks = []
     for turn in marked.turns:
         clean, found = strip_markup(turn.text)
-        turns.append(ReferenceTurn(turn.start, turn.speaker, clean))
+        turns.append(metrics.ReferenceTurn(turn.start, turn.speaker, clean))
         marks.append(found)
-    return Reference(tuple(turns), marked.end), marks
+    return metrics.Reference(tuple(turns), marked.end), marks
 
 
 def draft_reference(case: Case, *, mark: bool = True) -> str:
@@ -653,16 +653,10 @@ def _precise_clock(seconds: float) -> str:
     return f"{int(hours):02d}:{stamp}" if hours else stamp
 
 
-def _overlaps(first: dict, second: dict) -> bool:
-    return first["start"] < second["stop"] and first["stop"] > second["start"]
-
-
 def recognition_numbers(transcript: dict, reference, language) -> dict:
     """How far a machine transcript is from the reference."""
 
-    from alumenans.evaluation import evaluate
-
-    report = evaluate(reference, transcript, language)
+    report = metrics.evaluate(reference, transcript, language)
     return {
         "wer": report["recognition"]["wer"],
         "speaker_error_rate": report["speakers"]["speaker_error_rate"],
@@ -676,89 +670,52 @@ def flag_counts(transcript: dict, flags: list[dict], reference, language) -> dic
     or none."""
 
     from alumenans.document.transcript import from_machine_turns
-    from alumenans.evaluation import confidence_bands, flag_quality, wrong_words
 
     made = from_machine_turns(transcript["turns"])
     # The same window as the word error rate: the turns that begin before
     # the reference ends.
     words = [word for turn in made.turns if turn.start < reference.end for word in turn.words]
-    wrong = wrong_words(
+    wrong = metrics.wrong_words(
         " ".join(turn.text for turn in reference.turns), [word.text for word in words], language
     )
     place = {word.id: index for index, word in enumerate(words)}
     spans = [flag["span"] for flag in flags if flag["span"][0] in place]
     return {
-        **flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
-        "confidence": confidence_bands([word.confidence for word in words], wrong),
+        **metrics.flag_quality(wrong, [range(place[first], place[last] + 1) for first, last in spans]),
+        "confidence": metrics.confidence_bands([word.confidence for word in words], wrong),
     }
 
 
 def flag_numbers(transcript: dict, flags: list[dict], reference, language) -> dict:
     """The share of the flags that are on a wrong word, and the share of
-    the wrong words that have a flag. A share of nothing is left out."""
+    the wrong words that have a flag."""
 
-    counts = flag_counts(transcript, flags, reference, language)
-    result = {}
-    if counts["flags"]:
-        result["flag_precision"] = round(counts["flags_on_wrong_words"] / counts["flags"], 4)
-    if counts["wrong_words"]:
-        result["flag_recall"] = round(counts["wrong_words_with_a_flag"] / counts["wrong_words"], 4)
-    return result
+    scores = metrics.flag_scores(flag_counts(transcript, flags, reference, language))
+    return {f"flag_{name}": value for name, value in scores.items()}
 
 
 def detection_numbers(found: list[dict], marks: list[list[dict]]) -> dict:
     """How the findings of the search on the reference's words meet its
-    marks. Every finding counts, whether the program suggests masking it
-    or leaving it: finding it is the program's job, deciding is not."""
+    marks, given turn by turn. Every finding counts, whether the program
+    suggests masking it or leaving it: finding it is the program's job,
+    deciding is not."""
 
-    from alumenans.evaluation import anonymization_scores
-
-    if not any(marks):
+    listed = [dict(mark, turn=index) for index, turn_marks in enumerate(marks) for mark in turn_marks]
+    if not listed:
         return {}
-    # Places inside a turn become places in one line of numbers, the turns
-    # far apart, so that marks and findings of different turns never meet.
-    apart = 1_000_000
-    found = [
-        dict(
-            finding,
-            start=finding["turn"] * apart + finding["start"],
-            stop=finding["turn"] * apart + finding["stop"],
-            cat=finding["cat"].split(":")[0],
-        )
-        for finding in found
-    ]
-    gold = [
-        dict(mark, start=index * apart + mark["start"], stop=index * apart + mark["stop"])
-        for index, turn_marks in enumerate(marks)
-        for mark in turn_marks
-    ]
-    scores = anonymization_scores(
-        [(mark["start"], mark["stop"]) for mark in gold],
-        [(span["start"], span["stop"]) for span in found],
-    )
-    # Of the fragments that were found, how many got the right category.
-    hits = [
-        (mark, [span for span in found if _overlaps(span, mark)]) for mark in gold
-    ]
-    hits = [(mark, spans) for mark, spans in hits if spans]
-    right = sum(
-        1 for mark, spans in hits if any(span.get("cat") == mark["cat"] for span in spans)
-    )
+    scores = metrics.detection_scores(found, listed)
     return {
         "detection_recall": scores["recall"],
         "detection_precision": scores["precision"],
-        "category_accuracy": round(right / len(hits), 4) if hits else 0.0,
+        "category_accuracy": scores["category_accuracy"],
     }
 
 
 def grouping_numbers(groups: list[dict], marks: list[list[dict]]) -> dict:
-    """How the program's groups of the marks meet the reference's, counted
-    in pairs of marks: the share of the pairs the program put together
-    that name one thing, and the share of the pairs that name one thing
-    that it put together. Only marks with a number count; a share of
-    nothing is left out."""
+    """How the program's groups of the marks meet the reference's. Only
+    the marks with a number count: the number says what a mark names."""
 
-    gold = {
+    reference = {
         (index, mark["start"]): mark["entity"]
         for index, turn_marks in enumerate(marks)
         for mark in turn_marks
@@ -769,15 +726,7 @@ def grouping_numbers(groups: list[dict], marks: list[list[dict]]) -> dict:
         for number, group in enumerate(groups)
         for place in group["places"]
     }
-    pairs = list(itertools.combinations(sorted(gold.keys() & made.keys()), 2))
-    together = {pair for pair in pairs if made[pair[0]] == made[pair[1]]}
-    one_thing = {pair for pair in pairs if gold[pair[0]] == gold[pair[1]]}
-    result = {}
-    if together:
-        result["grouping_precision"] = round(len(together & one_thing) / len(together), 4)
-    if one_thing:
-        result["grouping_recall"] = round(len(together & one_thing) / len(one_thing), 4)
-    return result
+    return {f"grouping_{name}": value for name, value in metrics.grouping_scores(made, reference).items()}
 
 
 def numbers(case: Case, stage: str, output: str) -> dict:
@@ -800,7 +749,7 @@ def numbers(case: Case, stage: str, output: str) -> dict:
         return {}
 
 
-def metrics(case: Case) -> dict:
+def case_metrics(case: Case) -> dict:
     """The numbers of everything that is accepted for a case."""
 
     result = {}
@@ -945,7 +894,7 @@ def command_accept(arguments) -> int:
 def command_metrics(arguments) -> int:
     for case in select(arguments.cases):
         print(case.name)
-        for name, value in sorted(metrics(case).items()):
+        for name, value in sorted(case_metrics(case).items()):
             print(f"  {name}: {value}")
     return 0
 
@@ -1002,17 +951,17 @@ def command_flags(arguments) -> int:
     return 0
 
 
-def command_sources(arguments) -> int:
-    """The measurements of `corpus_sources`, as Markdown. Cases are printed
+def command_detectors(arguments) -> int:
+    """The measurements of `corpus_detectors`, as Markdown. Cases are printed
     by number, in the order of `list`."""
 
     # This file under its own name, also when it runs as a script.
     sys.modules.setdefault("corpus", sys.modules[__name__])
-    import corpus_sources
+    import corpus_detectors
 
     chosen = select(arguments.cases)
     numbered = [(number, case) for number, case in enumerate(discover(), start=1) if case in chosen]
-    corpus_sources.report_sources(numbered)
+    corpus_detectors.report_detectors(numbered)
     return 0
 
 
@@ -1071,11 +1020,11 @@ def build_parser() -> argparse.ArgumentParser:
     flags.add_argument("cases", nargs="*")
     flags.set_defaults(run=command_flags)
 
-    sources = commands.add_parser(
-        "sources", help="what each source of the personal-data search adds, and its filter"
+    detectors = commands.add_parser(
+        "detectors", help="what each detector of the personal-data search adds, language by language"
     )
-    sources.add_argument("cases", nargs="*")
-    sources.set_defaults(run=command_sources)
+    detectors.add_argument("cases", nargs="*")
+    detectors.set_defaults(run=command_detectors)
     return parser
 
 

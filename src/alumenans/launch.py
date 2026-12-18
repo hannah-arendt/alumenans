@@ -15,9 +15,9 @@ from alumenans.paths import (
     INSTALL_ROOT,
     RESOURCES,
     child_environment,
+    existing_directory,
     state_file,
 )
-from alumenans.transcription.core import existing_directory
 
 
 

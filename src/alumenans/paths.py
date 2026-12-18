@@ -61,6 +61,39 @@ def models_home() -> Path:
     return home / "models"
 
 
+def worker_python() -> Path:
+    """The interpreter a child process is started with: this one, or its
+    console twin when the program runs without a console."""
+
+    # Without resolve(): in a virtualenv, python is a symlink to the base
+    # interpreter, and following it starts the child outside the venv,
+    # without the venv's packages ("No module named 'natasha'").
+    executable = Path(sys.executable).absolute()
+    if executable.name.lower() == "pythonw.exe":
+        console = executable.with_name("python.exe")
+        if console.is_file():
+            return console
+    return executable
+
+
+def existing_directory(path: str | Path) -> str | None:
+    """Working directory for the child process, but only if it still exists.
+
+    On a Mac, an app launched from Downloads may be run by the system from
+    its own copy, which it makes and removes by itself. The program's
+    folder then disappears while it is running, and starting the child
+    process fails with "[Errno 2] No such file or directory", with no hint
+    of what happened.
+
+    The child process doesn't need a working directory: all paths are
+    passed to it in full, and it finds its own folder from its location."""
+
+    try:
+        return str(path) if Path(path).is_dir() else None
+    except OSError:
+        return None
+
+
 def child_environment(base: dict | None = None) -> dict:
     """Environment for a child process in which `python -m alumenans…` finds the package.
 
