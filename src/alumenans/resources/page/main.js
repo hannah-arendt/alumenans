@@ -2,19 +2,25 @@
 
 import {$, isTypingTarget} from "./dom.js";
 import {app, reportError} from "./client.js";
-import {switchMode} from "./tabs.js";
+import {currentMode, drawHints, switchMode} from "./tabs.js";
 import {
   LAST_STUDY,
   SESSION,
+  addPart,
   cancelTranscription,
   chooseRecording,
   hear,
+  hideRowMenu,
   loadLastStudy,
   openInterview,
+  openRowMenu,
   openStudyFolder,
+  refreshStudy,
+  renameStudy,
   renderSession,
   startTranscription
 } from "./session.js";
+import {forgetOriginal, nameForExport, openExport, saveText} from "./export.js";
 import {PROOF, redoProof, sendEdit, undoProof} from "./transcript.js";
 import {TYPING, caretOffset, joinTurns, saveTurn, saveTyping, splitTurnAtCaret} from "./turn.js";
 import {
@@ -34,7 +40,6 @@ import {
   hideFlagMenu,
   openFlagMenu,
   renderProof,
-  saveNotesAndGuide,
   showProofTurn,
   turnIndexOf
 } from "./proofreading.js";
@@ -64,39 +69,59 @@ import {renderLanguageSwitch, switchUiLanguage} from "./language.js";
 window.addEventListener("error", event => reportError("page", event.error || event.message));
 window.addEventListener("unhandledrejection", event => reportError("page", event.reason));
 
-$("tabTranscriber").onclick = () => switchMode("transcriber");
+/* The list of interviews is looked at again when it comes into view: the
+   work on the open one may have changed what it says. */
+$("tabStudy").onclick = () => { switchMode("study"); void refreshStudy(); };
 $("tabProofreading").onclick = () => switchMode("proofreading");
 $("tabAnonymizer").onclick = openAnonymizer;
+$("tabExport").onclick = openExport;
 $("btnChooseMedia").onclick = chooseRecording;
+$("btnAddPart").onclick = addPart;
 $("btnTranscribe").onclick = startTranscription;
 $("btnCancelTranscription").onclick = cancelTranscription;
 
-$("btnStudyFolder").onclick = () => void openStudyFolder();
+$("btnStudyFolder").onclick = $("btnOtherStudy").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);
+$("btnRenameStudy").onclick = renameStudy;
+$("askCancel").onclick = () => $("askDialog").close("cancel");
 /* Cancel is a plain button, not the form's submit: that leaves OK as the
    default, so Enter in a password field confirms rather than cancels. */
 $("studyPassCancel").onclick = () => $("studyPassword").close("cancel");
+/* A click on a line of the list opens it; on its last cell, its menu. The
+   panel of the chosen recording stands in the list and is not a line. */
 $("studyList").addEventListener("click", event => {
-  const item = event.target.closest("[data-recording]");
-  if (item) openInterview(Number(item.dataset.recording));
+  if (event.target.closest("#choicePanel")) return;
+  const more = event.target.closest("[data-more]");
+  const item = event.target.closest(".study-item");
+  if (more) openRowMenu(more);
+  else if (item) openInterview(item.dataset.key);
 });
-$("researcherName").addEventListener("change", event => {
-  void app.settings(event.target.value).catch(() => {});
+document.addEventListener("mousedown", event => {
+  if (!$("rowMenu").contains(event.target)) hideRowMenu();
 });
-/* The guide and programme belong to the study, so they are saved into it. */
-for (const field of ["interviewGuide"]){
-  $(field).addEventListener("change", () => {
-    const study = SESSION.view.study;
-    if (study) void app.study_save_documents(study.title, $("interviewGuide").value, "").catch(() => {});
-  });
+
+/* The export tab. */
+$("exportName").addEventListener("change", event => void nameForExport(event.target.value));
+$("btnSaveText").onclick = saveText;
+$("btnForget").onclick = forgetOriginal;
+$("exportGate").addEventListener("click", event => {
+  if (event.target.closest("[data-back]")) void openAnonymizer();
+});
+
+/* Undo and redo in the bar do what the shortcuts do. Like the play
+   button, they do not take the caret out of the text. */
+function stepBack(redo){
+  if (currentMode() === "anonymizer") return redo ? redoAnon() : undoAnon();
+  return saveTyping().then(() => redo ? redoProof() : undoProof());
 }
-/* What is changed in them while an interview is open is saved with it. */
-for (const field of ["interviewGuide", "interviewNotes"]){
-  $(field).addEventListener("change", () => {
-    if (PROOF.turns.length) saveNotesAndGuide();
-  });
+for (const [button, redo] of [["btnUndo", false], ["btnRedo", true]]){
+  $(button).addEventListener("mousedown", event => event.preventDefault());
+  $(button).onclick = () => void stepBack(redo);
 }
-$("btnProofToAnonymizer").onclick = openAnonymizer;
+/* The hints follow the caret into a turn and out of it, and into a field
+   of the key. */
+document.addEventListener("focusin", drawHints);
+document.addEventListener("focusout", () => setTimeout(drawHints));
 
 /* While audio plays, a touch of the text stops it first: a person cannot
    attend to two places in the text at once. A click leaves the caret
@@ -193,12 +218,15 @@ proofAudio().addEventListener("error", () => {
   if (!PLAYER.available) return;
   PLAYER.available = false;
   $("proofPlayer").hidden = true;
+  drawHints();
 });
 /* The caret has moved, and the position with it. While audio plays the
    caret stands still, so every move is the person's and came after the
    pause. */
 document.addEventListener("selectionchange", () => {
-  if (!$("proofreadingView").hidden && proofAudio().paused) followCaret();
+  if ($("proofreadingView").hidden) return;
+  if (proofAudio().paused) followCaret();
+  drawHints();
 });
 
 /* Undo and redo. Our own, not the browser's: the browser only knows about
@@ -213,8 +241,8 @@ document.addEventListener("keydown", event => {
   const isRedo = isKey("KeyY", "y") || (isKey("KeyZ", "z") && event.shiftKey);
   if (!isUndo && !isRedo) return;
   if (isTypingTarget(document.activeElement)) return;   // in a field the browser does the editing
-  if (isUndo && !PROOF.canUndo) return;
-  if (isRedo && !PROOF.canRedo) return;
+  if (isUndo && !PROOF.undo) return;
+  if (isRedo && !PROOF.redo) return;
   event.preventDefault();
   if (isUndo) void undoAnon(); else void redoAnon();
 });
@@ -239,8 +267,8 @@ document.addEventListener("keydown", event => {
   if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   event.preventDefault();
   void saveTyping().then(() => {
-    if (isUndo && PROOF.canUndo) return undoProof();
-    if (isRedo && PROOF.canRedo) return redoProof();
+    if (isUndo && PROOF.undo) return undoProof();
+    if (isRedo && PROOF.redo) return redoProof();
   });
 });
 
@@ -294,23 +322,6 @@ $("proofTopics").addEventListener("click", event => {
   if (!row) return;
   showProofTurn(Number(row.dataset.showTurn));
 });
-function bindTextImport(buttonId, inputId, textareaId){
-  $(buttonId).onclick = () => $(inputId).click();
-  $(inputId).onchange = event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      $(textareaId).value = String(reader.result || "");
-    };
-    reader.readAsText(file, "utf-8");
-    event.target.value = "";
-  };
-}
-
-bindTextImport("btnLoadGuide", "guideFile", "interviewGuide");
-bindTextImport("btnLoadNotes", "notesFile", "interviewNotes");
-
 $("uiLanguage").onchange = event => void switchUiLanguage(event.target.value);
 applyStaticText();
 renderLanguageSwitch();
@@ -322,10 +333,6 @@ async function bridgeReady(){
     if (language.language !== UI_LANG){
       await switchUiLanguage(language.language, {remember: false});
     }
-  } catch (_error) {}
-  try {
-    const settings = await app.settings();
-    $("researcherName").value = settings.researcher || "";
   } catch (_error) {}
   /* Where the person is, is the application's to say: also to a page that
      was loaded again while a study was open. */

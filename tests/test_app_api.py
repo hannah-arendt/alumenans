@@ -23,6 +23,7 @@ from alumenans import i18n, languages
 from alumenans.operations.study import listed, study_payload
 from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study, Transcribing, Unlocked
 from alumenans.storage.cipher import StudySecret
+from alumenans.storage.interview_store import InterviewStore
 from alumenans.storage.study_store import study_path_for
 
 
@@ -95,7 +96,8 @@ def settled(session, *waiting):
 class AppApiTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.media = Path(self.temporary.name, "интервью.m4a")
+        self.home = Path(self.temporary.name).resolve()
+        self.media = self.home / "интервью.m4a"
         self.media.touch()
         self.transcriber = FakeTranscriber()
         self.api = AppApi(self.transcriber)
@@ -103,7 +105,7 @@ class AppApiTests(unittest.TestCase):
         # Listing a study remembers its folder; never in the real install folder.
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
         # An unlocked study with a recording chosen: a state is a value.
-        self.study = Study.open(Path(self.temporary.name), StudySecret(os.urandom(16), os.urandom(32)), "ru")
+        self.study = Study.open(self.home, StudySecret(os.urandom(16), os.urandom(32)), "ru")
         listed(self.study)
         self.session.enter(Chosen(self.study, Recording.of([self.media])))
 
@@ -114,19 +116,48 @@ class AppApiTests(unittest.TestCase):
     def interview_files(self):
         return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
 
-    def transcribed(self, *turns, guide="", notes=""):
+    def transcribed(self, *turns, name=""):
         """Transcribes the chosen recording into these turns, and returns the interview that opens."""
 
         self.transcriber.result = transcription(*turns)
-        self.assertTrue(self.api.transcribe(2, guide, notes)["ok"])
+        self.assertTrue(self.api.transcribe(2, name)["ok"])
         self.assertIsInstance(settled(self.session), Open)
         return self.api.interview_view()
 
-    def key(self, name=None):
-        """The key, in the study's list, of the interview of a recording."""
+    def entry(self, name=None):
+        """The line, in the study's list, of the interview called so."""
 
-        [entry] = [item for item in self.study.listing["recordings"] if item["name"] == (name or self.media.name)]
-        return entry["key"]
+        [entry] = [item for item in self.study.listing["interviews"] if item["name"] == (name or self.media.stem)]
+        return entry
+
+    def key(self, name=None):
+        return self.entry(name)["key"]
+
+    def names(self):
+        return [entry["name"] for entry in self.study.listing["interviews"]]
+
+    def saving_to(self, target):
+        """The window, with a save dialog in which the person chooses `target`."""
+
+        class Window:
+            asked = None
+
+            def create_file_dialog(window, kind, **options):
+                window.asked = options
+                return target and str(target)
+
+        self.api._shell.window = Window()
+        return self.api._shell.window
+
+    def texts_of_the_file(self):
+        """The turns in the one interview file of the study, as it stands."""
+
+        [file] = Path(self.temporary.name).glob("*.interview.alumenans")
+        store = InterviewStore(file, self.study.secret)
+        try:
+            return [turn.text for turn in store.load().transcript.turns]
+        finally:
+            store.close()
 
     def texts(self, state):
         return [
@@ -172,30 +203,23 @@ class AppApiTests(unittest.TestCase):
             return replies.get(timeout=10)
 
         self.transcriber.result = transcription((1, "Как вас зовут ?"), (2, "Меня зовут Анна.."))
-        self.assertTrue(call(self.api.transcribe, 2, "Guide.", "Notes.")["ok"])
+        self.assertTrue(call(self.api.transcribe, 2, "Анна, вторая встреча")["ok"])
         settled(self.session)
         created = call(self.api.interview_view)
 
         # The fresh transcription is shown as the speech model wrote it.
         self.assertEqual(self.texts(created), ["Как вас зовут ?", "Меня зовут Анна.."])
-        self.assertEqual((created["guide"], created["notes"]), ("Guide.", "Notes."))
-        self.assertEqual(len(self.interview_files()), 1)
-        self.assertEqual(call(self.api.interview_save_context, "Another guide.", "")["ok"], True)
+        self.assertEqual(created["stage"], "proofreading")
+        # The file is called after the recording, the interview as the person said.
+        self.assertEqual(self.interview_files(), ["интервью.interview.alumenans"])
+        self.assertEqual(self.names(), ["Анна, вторая встреча"])
         marked = call(self.api.interview_set_topic, 0, 2, "Name")
         self.assertEqual((marked["ok"], marked["topics"]), (True, [(2, "Name")]))
         self.assertEqual(call(self.api.interview_remove_topic, 0, 2)["kind"], "stale")
         # Opened again from the study's list, it is as it was left.
-        self.assertEqual(call(self.api.open_interview, self.key())["session"]["state"], "open")
+        key = self.key("Анна, вторая встреча")
+        self.assertEqual(call(self.api.open_interview, key)["session"]["state"], "open")
         loaded = call(self.api.interview_view)
-        self.assertEqual(
-            {key: value for key, value in loaded.items() if key not in ("transcript", "ok")},
-            {
-                "recording": "интервью.m4a",
-                "duration": 20.0,
-                "guide": "Another guide.",
-                "notes": "",
-            },
-        )
         self.assertEqual(loaded["transcript"]["topics"], [(2, "Name")])
         self.assertEqual(self.texts(loaded), ["Как вас зовут ?", "Меня зовут Анна.."])
 
@@ -224,7 +248,7 @@ class AppApiTests(unittest.TestCase):
 
         self.assertEqual(self.api.open_interview(self.key())["session"]["state"], "chosen")
         self.assertEqual([path.name for path in self.session.recording().paths], [self.media.name])
-        self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
+        self.assertFalse(self.api.interview_set_stage("export")["ok"])
         self.assertEqual(self.interview_files(), [])
         self.assertFalse(self.api.open_interview("no such interview")["ok"])
 
@@ -244,7 +268,7 @@ class AppApiTests(unittest.TestCase):
     def test_a_recording_outside_the_study_folder_is_found_again(self):
         elsewhere = tempfile.TemporaryDirectory()
         self.addCleanup(elsewhere.cleanup)
-        outside = Path(elsewhere.name, "снаружи.m4a")
+        outside = Path(elsewhere.name, "снаружи.m4a").resolve()
         outside.touch()
         self.session.enter(Chosen(self.study, Recording.of([outside])))
         self.transcriber.result = {**transcription((1, "Да.")), "source_name": outside.name}
@@ -253,8 +277,8 @@ class AppApiTests(unittest.TestCase):
         self.session.enter(Unlocked(self.study))
 
         # The interview knows where its recording was, and the list offers it with it.
-        entry = next(item for item in self.study.listing["recordings"] if item["name"] == outside.name)
-        self.assertEqual((entry["audio"], entry["paths"]), (True, [str(outside)]))
+        entry = self.entry(outside.stem)
+        self.assertEqual(entry["paths"], [str(outside)])
         self.assertIn("recording", self.api.open_interview(entry["key"])["session"])
         self.assertEqual(self.session.recording().first.name, outside.name)
 
@@ -281,13 +305,342 @@ class AppApiTests(unittest.TestCase):
         self.transcribed((1, "Как вас зовут?"), (2, "Анна."))
         self.assertTrue(self.api.interview_retext(0, 2, "Анна Петровна.")["ok"])
 
+        self.api.rename_interview(self.key(), "Анна")
+        self.api.interview_set_stage("anonymization")
         self.transcriber.result = transcription((1, "Как вас зовут? Анна."))
         self.assertEqual(self.api.transcribe(1)["kind"], "refused")  # not by the way: it is asked for by name
-        self.assertTrue(self.api.transcribe_again(1)["ok"])
+        self.assertTrue(self.api.transcribe_again(self.key("Анна"), 1)["ok"])
+        self.assertEqual(self.transcriber.started, ([self.media], 1))
         self.assertIsInstance(settled(self.session), Open)
 
-        self.assertEqual(self.texts(self.api.interview_view()), ["Как вас зовут? Анна."])
+        # The same interview, under the same name, from the start.
+        again = self.api.interview_view()
+        self.assertEqual((self.texts(again), again["stage"]), (["Как вас зовут? Анна."], "proofreading"))
         self.assertEqual(len(self.interview_files()), 1)
+        self.assertEqual(self.names(), ["Анна"])
+
+    def test_an_interview_of_the_list_is_transcribed_again_without_being_opened(self):
+        self.transcribed((1, "Как вас зовут?"))
+        self.session.enter(Unlocked(self.study))
+        self.transcriber.result = transcription((1, "Да."))
+        self.assertTrue(self.api.transcribe_again(self.key(), 3)["ok"])
+        self.assertIsInstance(settled(self.session), Open)
+        self.assertEqual(self.texts(self.api.interview_view()), ["Да."])
+        self.assertEqual(len(self.interview_files()), 1)
+        # Without its recording there is nothing to transcribe.
+        self.media.unlink()
+        listed(self.study)
+        self.assertFalse(self.api.transcribe_again(self.key(), 2)["ok"])
+
+    # -- the list, and names -----------------------------------------------------
+
+    def test_a_recording_is_an_interview_of_its_own_whatever_its_name(self):
+        # Nothing is read out of file names: these used to be two parts of one interview.
+        for name in ("Study_AB_3_Anna1.m4a", "Study_AB_3_Anna2.m4a", "10.m4a", "2.m4a"):
+            Path(self.temporary.name, name).touch()
+        listed(self.study)
+        # In the order of the names, a number by its value.
+        self.assertEqual(self.names(), ["2", "10", "Study_AB_3_Anna1", "Study_AB_3_Anna2", "интервью"])
+        self.assertEqual(self.study.listing["title"], self.home.name)
+
+    def test_the_parts_of_an_interrupted_interview_are_joined_by_the_person(self):
+        second = self.home / "продолжение.m4a"
+        second.touch()
+        listed(self.study)
+        window = self.saving_to(second)
+        added = self.api.add_part()
+        self.assertEqual(window.asked["directory"], str(self.home))
+        self.assertEqual([part["name"] for part in added["session"]["recording"]["parts"]], [self.media.name, second.name])
+        self.assertTrue(self.api.add_part()["cancelled"])  # the same file again adds nothing
+        self.transcribed((1, "Да."))
+        self.assertEqual(self.transcriber.started[0], [self.media, second])
+        # The interview has both files, and neither is a recording without work any more.
+        self.assertEqual(self.names(), ["интервью"])
+        self.assertEqual(self.entry()["paths"], [str(self.media), str(second)])
+
+    def moved_away(self, *names):
+        """An interview transcribed from files with these names, which are
+        now in another folder; returns where they are."""
+
+        files = [self.home / name for name in names]
+        for file in files:
+            file.touch()
+        self.session.enter(Chosen(self.study, Recording.of([self.media, *files])))
+        self.transcribed((1, "Да."))
+        self.session.enter(Unlocked(self.study))
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        moved = [file.rename(elsewhere / file.name) for file in [self.media, *files]]
+        listed(self.study)
+        self.assertEqual(self.entry()["paths"], [])
+        return moved
+
+    def test_an_interview_is_told_where_its_recording_was_moved_to(self):
+        first, second = self.moved_away("часть 2.m4a")
+        self.saving_to(None)
+        self.assertTrue(self.api.find_recording(self.key())["cancelled"])
+        # One file is pointed at, and the other part is found beside it.
+        self.saving_to(second)
+        found = self.api.find_recording(self.key())
+        self.assertEqual((found["ok"], found["cancelled"]), (True, False))
+        self.assertEqual(self.entry()["paths"], [str(first), str(second)])
+        self.assertEqual(found["session"]["study"]["interviews"][0]["paths"], [str(first), str(second)])
+        # It opens with its sound.
+        self.assertTrue(self.api.open_interview(self.key())["ok"])
+        self.assertEqual(self.session.state.recording.paths, (first, second))
+
+    def test_a_recording_of_another_length_is_asked_about_first(self):
+        [moved] = self.moved_away()
+        renamed = moved.rename(moved.with_name("other.m4a"))
+        self.saving_to(renamed)
+        # The interview was transcribed from ten seconds of sound.
+        with patch("alumenans.session.probe_media_duration", return_value=75.0):
+            found = self.api.find_recording(self.key())
+        self.assertEqual((found["files"], found["was"], found["now"]), ([str(renamed)], 10.0, 75.0))
+        self.assertEqual(self.entry()["paths"], [])
+        self.assertTrue(self.api.attach_recording(self.key(), found["files"])["ok"])
+        self.assertEqual(self.entry()["paths"], [str(renamed)])
+        # A length read a little differently is the same recording.
+        again = renamed.rename(renamed.with_name("again.m4a"))
+        listed(self.study)
+        self.saving_to(again)
+        with patch("alumenans.session.probe_media_duration", return_value=10.4):
+            self.assertNotIn("files", self.api.find_recording(self.key()))
+        self.assertEqual(self.entry()["paths"], [str(again)])
+
+    def test_the_recording_of_one_interview_is_not_given_to_another(self):
+        self.transcribed((1, "Да."))
+        other = self.home / "other.m4a"
+        other.touch()
+        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.transcribed((1, "Нет."))
+        self.session.enter(Unlocked(self.study))
+        other.unlink()
+        listed(self.study)
+        self.saving_to(self.media)
+        refused = self.api.find_recording(self.key("other"))
+        self.assertEqual(refused["kind"], "refused")
+        self.assertIn("интервью", refused["error"])
+        self.assertEqual(self.entry("other")["paths"], [])
+
+    def test_an_open_interview_given_its_recording_is_closed_to_open_with_it(self):
+        [moved] = self.moved_away()
+        key = self.key()
+        self.assertTrue(self.api.open_interview(key)["ok"])
+        self.assertIsNone(self.session.state.recording)
+        self.saving_to(moved)
+        self.assertEqual(self.api.find_recording(key)["session"]["state"], "unlocked")
+        self.assertEqual(self.entry()["paths"], [str(moved)])
+
+    def test_a_recording_from_elsewhere_is_not_replaced_by_a_file_of_its_name_in_the_study(self):
+        with tempfile.TemporaryDirectory() as elsewhere:
+            outside = Path(elsewhere).resolve() / "rec1.m4a"
+            outside.touch()
+            self.session.enter(Chosen(self.study, Recording.of([outside])))
+            self.transcribed((1, "Да."))
+            self.session.enter(Unlocked(self.study))
+            listed(self.study)
+            self.assertEqual(self.entry("rec1")["paths"], [str(outside)])
+            outside.unlink()
+        # Another recording that happens to be called the same.
+        (self.home / "rec1.m4a").touch()
+        listed(self.study)
+        with_work, without = [entry for entry in self.study.listing["interviews"] if entry["name"] == "rec1"]
+        self.assertEqual((bool(with_work["project"]), with_work["paths"]), (True, []))
+        self.assertEqual((without["project"], without["paths"]), ("", [str(self.home / "rec1.m4a")]))
+
+    def test_transcribing_a_recording_that_has_work_is_refused(self):
+        self.transcribed((1, "Да."))
+        # However the session came to hold the recording as a chosen one.
+        self.session.enter(Chosen(self.study, Recording.of([self.media])))
+        self.transcriber.started = None
+        self.assertEqual(self.api.transcribe(2)["kind"], "refused")
+        self.assertIsNone(self.transcriber.started)
+        self.assertEqual(self.texts_of_the_file(), ["Да."])
+
+    def test_a_stopped_transcription_anew_leaves_the_work_and_chooses_nothing(self):
+        self.transcribed((1, "Да."))
+        for outcome, problem in (("error", "The worker stopped."), ("cancelled", "")):
+            with self.subTest(outcome=outcome):
+                self.transcriber.outcome = outcome
+                self.assertTrue(self.api.transcribe_again(self.key(), 2)["ok"])
+                state = settled(self.session)
+                self.assertIsInstance(state, Unlocked)
+                self.assertEqual(state.problem, problem)
+                self.assertEqual(self.api.progress(0)["session"]["problem"], problem)
+                self.assertEqual(self.texts_of_the_file(), ["Да."])
+
+    def test_an_interview_is_opened_though_the_study_could_not_be_listed_after_its_transcription(self):
+        self.transcriber.result = transcription((1, "Да."))
+        with patch("alumenans.operations.recording.listed", side_effect=RuntimeError("no list")):
+            with self.assertLogs("alumenans.operations.recording", "ERROR"):
+                self.assertTrue(self.api.transcribe(2)["ok"])
+                self.assertIsInstance(settled(self.session), Open)
+        self.assertEqual(len(self.interview_files()), 1)
+
+    def test_a_part_that_is_another_interviews_recording_is_refused(self):
+        self.transcribed((1, "Да."))
+        other = self.home / "other.m4a"
+        other.touch()
+        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.saving_to(self.media)
+        refused = self.api.add_part()
+        self.assertEqual(refused["kind"], "refused")
+        self.assertEqual(self.session.state.recording.paths, (other,))
+
+    def test_a_name_with_a_digit_that_is_no_number_is_listed(self):
+        self.transcribed((1, "Да."))
+        self.assertTrue(self.api.rename_interview(self.key(), "Room 12\u00b2")["ok"])
+        self.assertEqual(self.names(), ["Room 12\u00b2"])
+
+    def test_transcribing_again_remembers_that_the_text_was_saved(self):
+        group = self.anonymized()
+        self.api.interview_export()
+        self.api.interview_mask(0, group["key"])
+        self.saving_to(Path(self.temporary.name, "saved.txt"))
+        self.assertTrue(self.api.interview_save_text()["ok"])
+        self.api.study_refresh()
+        at = self.entry("Анна")["exported_at"]
+        self.assertTrue(at)
+        self.transcriber.result = transcription((1, "Да."))
+        self.assertTrue(self.api.transcribe_again(self.key("Анна"), 2)["ok"])
+        self.assertIsInstance(settled(self.session), Open)
+        saved = self.api.interview_export()["export"]["saved"]
+        self.assertEqual((saved["file"], saved["at"], saved["current"]), ("saved.txt", at, False))
+        self.assertFalse(self.entry("Анна")["exported"])
+
+    def test_the_line_of_a_forgotten_interview_names_the_file_that_was_saved(self):
+        group = self.anonymized()
+        self.api.interview_export()
+        self.api.interview_mask(0, group["key"])
+        self.saving_to(Path(self.temporary.name, "Интервью 1-anonymized.txt"))
+        self.assertTrue(self.api.interview_save_text()["ok"])
+        # The name for export is changed after the text was given out.
+        self.api.interview_set_export_name("Интервью 7")
+        forgotten = self.api.delete_interview(self.key("Анна"))
+        self.assertEqual(forgotten["session"]["study"]["interviews"][-1]["name"], "Интервью 1-anonymized.txt")
+
+    def test_a_deletion_that_fails_half_way_still_tells_where_the_session_is(self):
+        self.transcribed((1, "Да."))
+        with patch("alumenans.operations.study.listed", side_effect=[None, RuntimeError("no list")]):
+            with self.assertLogs("alumenans.operations.study", "ERROR"):
+                failed = self.api.delete_interview(self.key())
+        self.assertEqual((failed["ok"], failed["session"]["state"]), (False, "unlocked"))
+
+    def test_the_person_renames_the_study_and_an_interview(self):
+        self.transcribed((1, "Да."))
+        renamed = self.api.rename_interview(self.key(), "  Анна,   вторая встреча ")
+        self.assertEqual(renamed["session"]["study"]["interviews"][0]["name"], "Анна, вторая встреча")
+        self.assertEqual(self.interview_files(), ["интервью.interview.alumenans"])
+        self.assertFalse(self.api.rename_interview(self.key("Анна, вторая встреча"), " ")["ok"])
+        self.assertEqual(self.api.study_rename("Волонтёры")["session"]["study"]["title"], "Волонтёры")
+        self.assertFalse(self.api.study_rename("x" * 121)["ok"])
+        # A recording without work has no name to change yet.
+        other = Path(self.temporary.name, "другое.m4a")
+        other.touch()
+        self.api.study_refresh()
+        self.assertFalse(self.api.rename_interview(self.key("другое"), "Борис")["ok"])
+
+    def test_an_interview_opens_on_the_tab_it_was_left_on(self):
+        self.transcribed((1, "Да."))
+        self.assertTrue(self.api.interview_set_stage("anonymization")["ok"])
+        with self.assertLogs("alumenans.session", "ERROR"):
+            self.assertFalse(self.api.interview_set_stage("coding")["ok"])
+        # The list says so once it is looked at again.
+        self.assertEqual(self.api.study_refresh()["session"]["study"]["interviews"][0]["stage"], "anonymization")
+        self.api.open_interview(self.key())
+        self.assertEqual(self.api.interview_view()["stage"], "anonymization")
+
+    # -- export, and deleting ------------------------------------------------------
+
+    def anonymized(self):
+        """An open interview in which a name was found and masked."""
+
+        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
+        self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."), name="Анна")
+        [group] = self.api.interview_anonymization()["anonymization"]["groups"]
+        return group
+
+    def test_the_name_for_export_is_made_up_and_checked_against_what_is_masked(self):
+        group = self.anonymized()
+        export = self.api.interview_export()["export"]
+        # Never the name the interview is worked on under.
+        self.assertEqual(export, {"name": "Интервью 1", "leaks": [], "saved": None})
+        self.assertEqual(self.api.interview_export()["export"]["name"], "Интервью 1")
+        self.api.interview_mask(0, group["key"])
+        named = self.api.interview_set_export_name("Разговор с Анной 3")["export"]
+        self.assertEqual((named["name"], named["leaks"]), ("Разговор с Анной 3", ["Анной"]))
+        self.assertFalse(self.api.interview_set_export_name("")["ok"])
+        # The next interview of the study gets the next free number.
+        self.api.interview_set_export_name("Интервью 1")
+        other = Path(self.temporary.name, "другое.m4a")
+        other.touch()
+        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.transcribed((1, "Да."))
+        self.assertEqual(self.api.interview_export()["export"]["name"], "Интервью 2")
+
+    def test_the_anonymized_text_is_saved_once_everything_found_is_decided(self):
+        group = self.anonymized()
+        self.api.interview_export()
+        target = Path(self.temporary.name, "out", "saved.txt")
+        target.parent.mkdir()
+        window = self.saving_to(target)
+        refused = self.api.interview_save_text()
+        self.assertEqual((refused["ok"], window.asked), (False, None))
+        self.assertIn("нерешённых", refused["error"])
+
+        masked = self.api.interview_mask(0, group["key"])
+        self.api.interview_set_topic(masked["revision"], 2, "Имя")
+        saved = self.api.interview_save_text()
+        self.assertTrue(saved["ok"], saved)
+        self.assertEqual(window.asked["save_filename"], "Интервью 1-anonymized.txt")
+        self.assertEqual(window.asked["directory"], str(self.home))
+        self.assertEqual(
+            target.read_text(encoding="utf-8"),
+            "Интервью 1\n\nСпикер 1: Как вас зовут?\n\n[00:00:10] Имя\n\nСпикер 2: Меня зовут Персона 1.\n",
+        )
+        self.assertEqual((saved["export"]["saved"]["file"], saved["export"]["saved"]["current"]), ("saved.txt", True))
+        self.assertTrue(self.api.study_refresh()["session"]["study"]["interviews"][0]["exported"])
+        # The interview changes: what was saved is of an earlier one.
+        self.api.interview_retext(masked["revision"] + 1, 1, "Как вас звать?")
+        self.assertFalse(self.api.interview_export()["export"]["saved"]["current"])
+        self.assertFalse(self.api.study_refresh()["session"]["study"]["interviews"][0]["exported"])
+        # A dialog that is closed saves nothing.
+        self.saving_to(None)
+        self.assertTrue(self.api.interview_save_text()["cancelled"])
+
+    def test_an_interview_made_by_mistake_is_deleted_and_leaves_nothing(self):
+        self.transcribed((1, "Да."))
+        self.session.enter(Unlocked(self.study))
+        deleted = self.api.delete_interview(self.key())
+        self.assertTrue(deleted["ok"], deleted)
+        self.assertEqual(self.interview_files(), [])
+        # Its recording is a recording without work again.
+        [entry] = deleted["session"]["study"]["interviews"]
+        self.assertEqual((entry["name"], entry["project"], entry["paths"]), ("интервью", "", [str(self.media)]))
+        self.assertFalse(self.api.delete_interview(entry["key"])["ok"])  # the program deletes no bare recording
+
+    def test_forgetting_an_exported_interview_leaves_a_line_under_its_name_for_export(self):
+        group = self.anonymized()
+        self.api.interview_export()
+        self.api.interview_mask(0, group["key"])
+        self.saving_to(Path(self.temporary.name, "Интервью 1-anonymized.txt"))
+        self.assertTrue(self.api.interview_save_text()["ok"])
+
+        # The open interview, with its recording.
+        forgotten = self.api.delete_interview(self.key("Анна"), True)
+        self.assertTrue(forgotten["ok"], forgotten)
+        self.assertEqual(forgotten["session"]["state"], "unlocked")
+        self.assertEqual(
+            sorted(item.name for item in Path(self.temporary.name).iterdir() if not item.name.startswith(".")),
+            ["Интервью 1-anonymized.txt"],
+        )
+        [line] = forgotten["session"]["study"]["interviews"]
+        self.assertEqual((line["name"], line["project"], line["paths"]), ("Интервью 1-anonymized.txt", "", []))
+        self.assertTrue(line["forgotten_at"] >= line["exported_at"] > 0)
+        # Nothing of it opens, and the line is not deleted.
+        self.assertFalse(self.api.open_interview(line["key"])["ok"])
+        self.assertFalse(self.api.delete_interview(line["key"])["ok"])
 
     def test_the_window_decides_on_a_group_of_the_key(self):
         self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
@@ -313,7 +666,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(split["order"], [1, 2, 3])
         given = self.api.interview_set_speaker(split["revision"], 3, "1")
         self.assertEqual(given["changed"][0]["speaker"], 1)
-        self.assertTrue(self.api.interview_undo()["can_redo"])
+        self.assertTrue(self.api.interview_undo()["redo"])
         latest = self.api.interview_redo()["revision"]
 
         # The window still shows the first version: it gets the current one.
@@ -375,14 +728,14 @@ class AppApiTests(unittest.TestCase):
         other.touch()
         listed(self.study)
 
-        self.assertTrue(self.api.open_interview(self.key(other.name))["ok"])
+        self.assertTrue(self.api.open_interview(self.key(other.stem))["ok"])
 
         self.assertIsInstance(self.session.state, Chosen)
-        self.assertFalse(self.api.interview_save_context("Guide.", "")["ok"])
+        self.assertFalse(self.api.interview_set_stage("export")["ok"])
 
     def test_the_window_is_told_the_session_again_only_when_it_moved(self):
         told = self.api.progress(-1)
-        self.assertEqual((told["session"]["state"], told["session"]["recording"]["name"]), ("chosen", self.media.name))
+        self.assertEqual((told["session"]["state"], told["session"]["recording"]["key"]), ("chosen", str(self.media)))
         self.assertEqual(told["transcription"], {"status": "idle"})
         self.assertNotIn("session", self.api.progress(told["session"]["version"]))
         self.session.enter(Unlocked(self.study))
@@ -539,13 +892,13 @@ class StudyLockTests(unittest.TestCase):
         [told] = during
         self.assertEqual((told["state"], told["folder"]), ("preparing", str(self.folder)))
         self.assertNotIn("study", told)
-        self.assertEqual(self.api.progress(-1)["session"]["study"]["recordings"][0]["name"], self.media.name)
+        self.assertEqual(self.api.progress(-1)["session"]["study"]["interviews"][0]["name"], self.media.stem)
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         self.assertTrue(study_path_for(self.folder).is_file())
-        [entry] = self.session.state.study.listing["recordings"]
+        [entry] = self.session.state.study.listing["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
         reopened = AppApi(FakeTranscriber())
@@ -582,7 +935,7 @@ class StudyLockTests(unittest.TestCase):
     def test_choosing_another_folder_locks_again(self):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
-        [entry] = self.session.state.study.listing["recordings"]
+        [entry] = self.session.state.study.listing["interviews"]
         self.api.open_interview(entry["key"])
         other = Path(self.temporary.name, "other")
         other.mkdir()
@@ -597,12 +950,12 @@ class StudyLockTests(unittest.TestCase):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         study = self.session.state.study
-        self.session.enter(Transcribing(study, Recording.of([self.media]), "", ""))
+        self.session.enter(Transcribing(study, Recording.of([self.media])))
 
         refused = self.api.study_open(str(self.folder))
 
         self.assertEqual((refused["ok"], refused["kind"]), (False, "refused"))
-        self.assertIn("транскрибац", refused["error"])
+        self.assertIn("расшифровк", refused["error"])
         self.assertIsInstance(self.session.state, Transcribing)
 
     def test_the_last_study_is_offered_only_while_it_exists(self):

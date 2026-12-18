@@ -1,6 +1,22 @@
-/* The password dialog. */
+/* The dialogs: a question to the person, and the study's password. */
 
 import {$} from "./dom.js";
+
+/* Asks the person before something that cannot be taken back: a title,
+   what is to happen (markup, which may hold fields for the caller to read
+   afterwards), and what the button that agrees says. True if they agree. */
+export function ask(title, body, agree){
+  return new Promise(resolve => {
+    const box = $("askDialog");
+    $("askTitle").textContent = title;
+    $("askBody").innerHTML = body;
+    $("askOk").textContent = agree;
+    // Esc closes a dialog without saying how: what the last one said must not stay.
+    box.returnValue = "";
+    box.addEventListener("close", () => resolve(box.returnValue === "ok"), {once:true});
+    box.showModal();
+  });
+}
 
 /* The study password: set once when a study is started, typed once per
    session to open it. mode is "new" or "unlock"; the reply is "" on cancel. */

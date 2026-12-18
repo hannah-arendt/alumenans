@@ -28,7 +28,6 @@ from alumenans.languages import Language
 from alumenans.open_interview import OpenInterview, StaleRevision
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
-from alumenans.storage.exchange import ExchangeError
 from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
 from alumenans.transcription.core import TranscriptionError, probe_media_duration
 
@@ -49,8 +48,7 @@ class Study:
         self.language = language
         self.id = store.ensure_study()
         self.loading = Loading()
-        # What the window shows of the study: its interviews and what they
-        # share. Made when the study is unlocked and again when the list of
+        # What the window shows of the study: its title and its interviews. Made when the study is unlocked and again when the list of
         # its interviews has changed (`operations.study.listed`).
         self.listing: dict = {}
         self._store = store
@@ -106,7 +104,8 @@ class Recording:
 
     @classmethod
     def of(cls, paths) -> Recording:
-        paths = tuple(Path(path) for path in paths)
+        # Resolved, so that a file is the same file however it was reached.
+        paths = tuple(Path(path).resolve() for path in paths)
         parts = []
         start = 0.0
         for index, path in enumerate(paths):
@@ -152,6 +151,9 @@ class Unlocked:
     """The study is open and nothing in it is chosen."""
 
     study: Study
+    # Why what was asked of an interview of the list did not happen, if it
+    # did not: its transcription anew, say.
+    problem: str = ""
 
 
 @dataclass(frozen=True)
@@ -166,13 +168,13 @@ class Chosen:
 
 @dataclass(frozen=True)
 class Transcribing:
-    """The recording is being transcribed. The guide and the notes the
-    person wrote go into the interview that is made when it is over."""
+    """The recording is being transcribed. The interview that is made when
+    it is over gets this name; none keeps the name the recording's
+    interview had, or takes the recording's."""
 
     study: Study
     recording: Recording
-    guide: str
-    notes: str
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -222,7 +224,7 @@ class Refused(Exception):
 
 
 # Raised with a message for the person, by the code an operation calls.
-SAID_TO_THE_PERSON = (Refused, StudyError, ExchangeError, TranscriptionError, cipher.CipherError)
+SAID_TO_THE_PERSON = (Refused, StudyError, TranscriptionError, cipher.CipherError)
 
 
 @dataclass(frozen=True)

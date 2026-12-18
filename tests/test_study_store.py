@@ -1,19 +1,15 @@
-"""The study file: the vocabularies of a study."""
+"""The study file: what the interviews of a study share."""
 
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
-from alumenans import languages
 from alumenans import i18n
 from alumenans.storage import cipher
-from alumenans.lexicon import Lexicon
 from alumenans.storage.cipher import StudySecret
-from alumenans.storage.study_store import STUDY_FILE_NAME, StudyError, StudyStore
-
-
-RU = languages.get("ru")
+from alumenans.storage.study_store import SCHEMA_VERSION, STUDY_FILE_NAME, StudyError, StudyStore
+from tests.old_schemas import STUDY_3
 
 
 def setUpModule():
@@ -36,69 +32,74 @@ class StudyTests(unittest.TestCase):
             self.assertEqual(store.ensure_study("en"), study)
             self.assertEqual(store.load_study()["language"], "ru")
 
-    def test_a_file_of_another_version_is_refused(self):
+    def test_a_file_of_a_schema_nobody_can_convert_is_refused(self):
+        for version in ("2", str(SCHEMA_VERSION + 1)):
+            with self.subTest(version=version):
+                self.path.unlink(missing_ok=True)
+                other = cipher.connect(self.path, self.secret)
+                other.executescript(
+                    "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+                    f"INSERT INTO meta VALUES ('schema', '{version}');"
+                )
+                other.close()
+                with self.assertRaisesRegex(StudyError, "another version"):
+                    StudyStore(self.path, self.secret).connect()
+
+    def test_a_file_of_schema_3_opens_with_its_title_and_words(self):
         old = cipher.connect(self.path, self.secret)
+        old.executescript(STUDY_3)
         old.executescript(
-            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
-            "INSERT INTO meta VALUES ('schema', '2');"
+            """
+            INSERT INTO meta VALUES ('schema', '3');
+            INSERT INTO study VALUES ('abc', 'ru', 'Volunteers', 'A guide.', 'A programme.', 'Notes.', 1.0, 2.0);
+            INSERT INTO study_words VALUES ('abc', 'crowdfunding', 'proofreading', 3.0);
+            INSERT INTO study_version VALUES ('abc', '2', '2026-01-01', 'AB', 'inbox', 4.0);
+            INSERT INTO documents VALUES ('d1', 'abc', '', 'vocabulary', 'names', 'names.txt', 'Pacman', 5.0);
+            """
         )
         old.close()
-        with self.assertRaisesRegex(StudyError, "another version"):
-            StudyStore(self.path, self.secret).connect()
+        with StudyStore(self.path, self.secret) as store:
+            self.assertEqual(store.ensure_study(), "abc")
+            self.assertEqual(
+                store.load_study(), {"id": "abc", "language": "ru", "title": "Volunteers", "updated_at": 2.0}
+            )
+            self.assertEqual(store.words("abc"), ["crowdfunding"])
+            self.assertEqual(store.forgotten(), [])
+            tables = {tuple(row) for row in store.connect().execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")}
+        with StudyStore(self.path.with_name("fresh"), self.secret) as fresh:
+            self.assertEqual(
+                tables,
+                {tuple(row) for row in fresh.connect().execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")},
+            )
 
+    def test_the_title_can_be_changed(self):
+        with StudyStore(self.path, self.secret) as store:
+            study = store.ensure_study("ru")
+            self.assertEqual(store.load_study()["title"], "")
+            store.set_title(study, "Volunteers")
+        with StudyStore(self.path, self.secret) as store:
+            self.assertEqual(store.load_study()["title"], "Volunteers")
 
-class VocabularyTests(unittest.TestCase):
-    def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.folder = Path(temporary.name)
-        self.store = StudyStore(self.folder / STUDY_FILE_NAME, StudySecret(os.urandom(16), os.urandom(32)))
-        self.addCleanup(self.store.close)
-        self.study = self.store.ensure_study("ru")
+    def test_the_words_the_person_asked_to_remember(self):
+        with StudyStore(self.path, self.secret) as store:
+            study = store.ensure_study("ru")
+            store.add_word(study, " отписка ")
+            store.add_word(study, "задонатить")
+            store.add_word(study, "задонатить")
+            self.assertEqual(store.words(study), ["задонатить", "отписка"])
+            store.remove_word(study, "отписка")
+            self.assertEqual(store.words(study), ["задонатить"])
+            with self.assertRaises(StudyError):
+                store.add_word(study, " ")
 
-    def file(self, name, text):
-        path = self.folder / name
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def test_a_new_study_has_only_its_own_empty_vocabulary(self):
-        self.assertEqual(self.store.vocabularies(self.study), [""])
-
-    def test_the_words_the_person_remembers_are_the_study_s_own_vocabulary(self):
-        self.store.add_word(self.study, "задонатить")
-        self.store.add_word(self.study, "отписка")
-        self.assertEqual(self.store.vocabularies(self.study), ["задонатить\nотписка"])
-
-    def test_a_file_is_copied_into_the_study(self):
-        path = self.file("names.txt", "Пакман\nМедиазона, МЗ\n")
-        self.store.add_vocabulary(self.study, path)
-        path.unlink()
-
-        self.assertEqual(self.store.vocabularies(self.study), ["", "Пакман\nМедиазона, МЗ\n"])
-        lexicon = Lexicon(RU, self.store.vocabularies(self.study))
-        self.assertTrue(lexicon.knows("Пакмана"))
-        # The copy is inside the encrypted file, not readable from outside.
-        self.assertNotIn("Пакман".encode("utf-8"), (self.folder / STUDY_FILE_NAME).read_bytes())
-
-    def test_the_same_file_again_replaces_its_copy_and_another_file_is_one_more(self):
-        self.store.add_vocabulary(self.study, self.file("names.txt", "Пакман\n"))
-        self.store.add_vocabulary(self.study, self.file("names.txt", "Росстат\n"))
-        self.store.add_vocabulary(self.study, self.file("slang.txt", "задонатить\n"))
-        self.assertEqual(
-            sorted(self.store.vocabularies(self.study)), ["", "Росстат\n", "задонатить\n"]
-        )
-
-    def test_other_documents_of_the_study_are_not_vocabularies(self):
-        self.store.save_document(self.study, filename="field.txt", text="Заметки о поле.")
-        self.assertEqual(self.store.vocabularies(self.study), [""])
-
-    def test_a_file_that_is_not_text_is_refused(self):
-        path = self.folder / "names.bin"
-        path.write_bytes(b"\xff\xfe\x00\x01")
-        with self.assertRaises(StudyError):
-            self.store.add_vocabulary(self.study, path)
-        with self.assertRaises(StudyError):
-            self.store.add_vocabulary(self.study, self.folder / "missing.txt")
+    def test_an_interview_that_was_saved_and_deleted_leaves_a_line(self):
+        with StudyStore(self.path, self.secret) as store:
+            store.ensure_study("ru")
+            store.add_forgotten("Interview 3", 100.0)
+        with StudyStore(self.path, self.secret) as store:
+            [line] = store.forgotten()
+            self.assertEqual((line["name"], line["exported_at"]), ("Interview 3", 100.0))
+            self.assertGreater(line["forgotten_at"], 100.0)
 
 
 if __name__ == "__main__":

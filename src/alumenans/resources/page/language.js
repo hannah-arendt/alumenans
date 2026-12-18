@@ -3,6 +3,7 @@
 import {$, esc} from "./dom.js";
 import {app} from "./client.js";
 import {renderSession, renderStudyWords} from "./session.js";
+import {renderExport} from "./export.js";
 import {PROOF} from "./transcript.js";
 import {renderProofTurns} from "./turn.js";
 import {renderPlayerState} from "./player.js";
@@ -22,7 +23,7 @@ function rerenderForLanguage(){
   applyStaticText();
   renderLanguageSwitch();
   const views = [
-    renderSession, renderSetup, renderAnon, renderStudyWords, renderPlayerState
+    renderSession, renderSetup, renderAnon, renderStudyWords, renderPlayerState, renderExport
   ];
   if (PROOF.turns.length){
     views.push(renderProofStatus, renderProofTopics,

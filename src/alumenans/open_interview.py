@@ -65,6 +65,8 @@ class OpenFindings(Exception):
 # looking at: a step made in the other tab is first shown.
 PROOFREADING = "proofreading"
 ANONYMIZATION = "anonymization"
+# The tabs of an interview: where it can be left, and is opened again.
+STAGES = (PROOFREADING, ANONYMIZATION, "export")
 
 
 class OpenInterview:
@@ -82,8 +84,9 @@ class OpenInterview:
         self._value = interview
         # Earlier and later values, each with the tab its step is seen in;
         # None for a change of the text, which both tabs show.
-        self._undo: list[tuple[Interview, str | None]] = []
-        self._redo: list[tuple[Interview, str | None]] = []
+        # The earlier interviews, each with the tab its step was made in.
+        self._undo: list[tuple[Interview, str]] = []
+        self._redo: list[tuple[Interview, str]] = []
         # The last search for personal data, and the transcript it read.
         self._found: tuple[Transcript, list[Evidence]] | None = None
         self._lock = threading.Lock()
@@ -102,11 +105,39 @@ class OpenInterview:
         with self._lock:
             return self._store.details()
 
-    def save_context(self, guide: str, notes: str) -> None:
-        """Saves the guide and the notes the person wrote for this interview."""
+    def set_stage(self, stage: str) -> None:
+        """The tab the interview is on. Not a step: undo does not take it back."""
 
         with self._lock:
-            self._store.save_context(guide, notes)
+            self._store.set_stage(stage)
+
+    def set_export_name(self, name: str) -> None:
+        with self._lock:
+            self._store.set_export_name(name)
+
+    def remember_export(self, revision: int, file: str) -> None:
+        """The anonymized text of that revision was saved as `file`."""
+
+        with self._lock:
+            self._store.remember_export(revision, file)
+
+    def export(self) -> dict:
+        """What was saved of the interview for others, and under what name:
+        the name, the words of it that would give away what the interview
+        masks, and when and as which file the anonymized text was last
+        saved, with whether the interview is still as it was then."""
+
+        with self._lock:
+            details = self._store.details()
+            return {
+                "name": details.export_name,
+                "leaks": rendering.given_away(self._value, self._language, details.export_name),
+                "saved": details.exported_at and {
+                    "at": details.exported_at,
+                    "file": details.exported_file,
+                    "current": details.exported_revision == self._value.revision,
+                },
+            }
 
     def close(self) -> None:
         with self._lock:
@@ -129,7 +160,7 @@ class OpenInterview:
         page saves a turn each time the person stops typing for a moment,
         and each save is a step for undo."""
 
-        return self._act(revision, lambda interview: actions.retext(interview, turn_id, text))
+        return self._act(revision, lambda interview: actions.retext(interview, turn_id, text), PROOFREADING)
 
     def replace(self, revision: int, replacements: Sequence[tuple[Span, str]]) -> dict:
         """Puts new text in place of each span, as one step: accepting a
@@ -153,7 +184,7 @@ class OpenInterview:
                 interview = actions.edit(interview, change)
             return interview
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def split(self, revision: int, turn_id: TurnId, before: str, after: str) -> dict:
         """Cuts a turn in two where the caret is: `before` and `after` are
@@ -165,7 +196,7 @@ class OpenInterview:
             interview = actions.retext(interview, turn_id, f"{before} {after}")
             return actions.edit(interview, SplitTurn(turn_id, at))
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def merge(self, revision: int, turn_id: TurnId) -> dict:
         """Joins a turn to the one before it, which must be by the same
@@ -178,13 +209,13 @@ class OpenInterview:
             previous = interview.transcript.turns[index - 1]
             return actions.edit(interview, MergeTurns(previous.id))
 
-        return self._act(revision, edit)
+        return self._act(revision, edit, PROOFREADING)
 
     def set_speaker(self, revision: int, turn_id: TurnId, speaker: int) -> dict:
         """Gives a whole turn to another speaker."""
 
         return self._act(
-            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker))
+            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker)), PROOFREADING
         )
 
     def set_topic(self, revision: int, turn_id: TurnId, title: str) -> dict:
@@ -315,20 +346,21 @@ class OpenInterview:
             tab=PROOFREADING,
         )
 
-    def anonymized(self) -> Interview:
-        """The interview, once no place the search found is left undecided:
-        what the anonymized text is made from. Raises OpenFindings
-        otherwise."""
+    def anonymized_text(self, title: str) -> tuple[str, int]:
+        """The interview as anonymized text under `title`, and the revision
+        it is of. Only once no place the search found is left undecided:
+        raises OpenFindings otherwise."""
 
         self.anonymization()
         with self._lock:
             interview = self._value
-            if self._found[0] is not interview.transcript:
+            found = self._groups()
+            if found is None:
                 raise StaleRevision()
-            left = sum(len(group.free) for group in self._groups())
+            left = sum(len(group.free) for group in found)
             if left:
                 raise OpenFindings(left)
-            return interview
+            return rendering.text(interview, groups.masks(found), self._language, title), interview.revision
 
     # -- how ------------------------------------------------------------------
 
@@ -352,10 +384,12 @@ class OpenInterview:
         self,
         revision: int,
         edit: Callable[[Interview], Interview | tuple[Interview, EntityId]],
-        tab: str | None = None,
+        tab: str,
     ) -> dict:
-        """One step. `edit` gives the interview after it, and may name the
-        entity the step was about: the reply names its group as `about`."""
+        """One step, made in `tab`: every step is made in one, and is taken
+        back only where the person sees it. `edit` gives the interview
+        after it, and may name the entity the step was about: the reply
+        names its group as `about`."""
 
         with self._lock:
             before = self._value
@@ -377,7 +411,7 @@ class OpenInterview:
         before = self._value
         if source:
             earlier, where = source[-1]
-            if tab and where and where != tab:
+            if tab and where != tab:
                 return {**self._report(before), "switch": where}
             # A new revision, so that the page can tell this interview from
             # the one that had the same number before.
@@ -428,8 +462,10 @@ class OpenInterview:
                 for speaker in {turn.speaker for turn in transcript.turns}
             ),
             "anonymization": None if found is None else _view(interview, found, self._language),
-            "can_undo": bool(self._undo),
-            "can_redo": bool(self._redo),
+            # The tab of the step that undo, and redo, would take next; none
+            # when there is no such step.
+            "undo": self._undo[-1][1] if self._undo else None,
+            "redo": self._redo[-1][1] if self._redo else None,
         }
 
 

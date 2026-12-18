@@ -223,8 +223,9 @@ class StudyTests(unittest.TestCase):
 
     def test_a_recording_is_its_files_in_order(self):
         recording = Recording.of(["b.m4a", Path("a.m4a")])
-        self.assertEqual(recording.paths, (Path("b.m4a"), Path("a.m4a")))
-        self.assertEqual(recording.first, Path("b.m4a"))
+        # Resolved: a file is the same file however it was reached.
+        self.assertEqual(recording.paths, (Path("b.m4a").resolve(), Path("a.m4a").resolve()))
+        self.assertEqual(recording.first, Path("b.m4a").resolve())
 
 
 if __name__ == "__main__":

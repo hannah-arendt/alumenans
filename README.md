@@ -13,10 +13,9 @@ left in a transcript can put the respondent in danger.
 
 - **Private.** Recordings and transcripts never leave the laptop. The only
   network use is the one-time download of the models: at the first launch,
-  and when a study in a language is opened for the first time. The
-  project database and the pseudonymization key (the mapping from each
-  pseudonym back to the real name or detail it replaced) are encrypted on
-  disk.
+  and when a study in a language is opened for the first time. Every
+  file the app keeps of a study is encrypted on disk, under the study's
+  password.
 - **Small.** Five small open models do the work, and all of them run on an
   ordinary laptop CPU. There is no subscription, no GPU and no company in
   the loop.
@@ -57,12 +56,15 @@ so this step comes first.
 **Anonymization.** The app highlights the names, organizations, places,
 contacts and dates it found. The researcher decides what happens to each:
 replace it with a pseudonym, keep it, or hide it. Pseudonyms are inflected
-to fit the sentence. The pseudonymization key is saved separately,
-encrypted, or not saved at all.
+to fit the sentence.
 
 ![The anonymization tab: a transcript with pseudonyms in place of names, the list of findings and the pseudonymization key](docs/screenshots/anonymization.jpg)
 
-Finished transcripts are exported as `.txt`.
+**Export.** Once everything the app found is decided, the anonymized
+interview is saved as plain text, under a name typed for export: the name
+an interview is worked on under is often the respondent's. The original
+can then be deleted from the study. Saving the pseudonymization key (the
+mapping from each pseudonym back to what it replaced) is not built yet.
 
 ## Status
 
@@ -154,7 +156,7 @@ the first launch; a language's own when a study in it is first opened, or
 with `python -m alumenans.models ru`.
 
 **State.** The app keeps a few small files in `INSTALL_ROOT`:
-`.startup.log`, `.last-folder` and `.researcher`. In a checkout that folder
+`.startup.log`, `.last-folder` and `.ui-language`. In a checkout that folder
 is `src/`. Set `ALUMENANS_HOME` to use another one. When a launch fails, the
 stack goes to `startup_stack.txt` in the same folder, because the app runs
 under `pythonw` with no console.
@@ -268,7 +270,7 @@ in installed builds, add a check there.
 │        │                              │                                          │
 │        │                              └─▶ anonymization: GLiNER, Natasha,        │
 │        │                                  pymorphy3, dictionary, heuristics      │
-│        ├─▶ storage/ (SQLite project and study files, exchange, secret zip)       │
+│        ├─▶ storage/ (encrypted SQLite interview and study files)                 │
 │        └─▶ transcription/service.py ──spawns──┐                                  │
 └───────────────────────────────────────────────┼──────────────────────────────────┘
                                                 ▼
@@ -286,14 +288,14 @@ download, setup window); `server.py` holds the HTTP `Handler`; `api.py` holds
 `main()` starts a `ThreadingHTTPServer` on 127.0.0.1 and a pywebview window
 that shows the page in `resources/page/`: `index.html` (the markup),
 `style.css` and the script, cut into modules that `main.js` loads. The
-page holds the whole UI: the transcription, proofreading and
-anonymization tabs. It reaches Python in two ways:
+page holds the whole UI: the study tab, and the proofreading,
+anonymization and export tabs of an interview. It reaches Python in two ways:
 
 - **HTTP endpoints on `Handler`**, for stateless text analysis and for
   serving audio with byte ranges.
 - **`AppApi`**, exposed as `window.pywebview.api`, for stateful operations:
-  picking media, transcription jobs, project and study files, and saving
-  `.txt` and encrypted pseudonymization-key archives.
+  picking media, transcription jobs, interview and study files, and saving
+  the anonymized text.
 
 What the page can ask for is the set of functions in `operations/` marked
 `@operation` or `@transition`; `AppApi` has one method for each and nothing
@@ -351,21 +353,19 @@ Natasha morphology and pymorphy3.
 
 ### Persistence: `storage/`
 
-All of it uses SQLite and the standard library only.
+All of it is SQLite encrypted with SQLCipher, under the study's password.
+A file of an earlier schema is converted when it is opened.
 
 - **`interview_store.py`**: one file per interview. It lives in the
   study folder, not next to the audio, so it survives deleting the
   recording. It holds the transcript as transcription returned it, the
-  transcript as it stands now, the interview's guide and notes, the
-  anonymized text and the encrypted key archive.
-- **`study_store.py`**: data shared across a series of interviews: the
-  guide, the study documents and the words the researcher asked the app
-  to remember.
-- **`exchange.py`**: the file-based boundary with the shared environment. A
-  study file comes in and anonymized exports go out. It never makes network
-  calls.
-- **`secret_zip.py`**: a WinZip-compatible AES-256 zip for the
-  pseudonymization key, written with the standard library only.
+  interview as it stands now (the transcript and the researcher's
+  decisions), the interview's name, the tab it was left on, and what was
+  saved of it for others.
+- **`study_store.py`**: what the interviews of a study share: its title,
+  the language of its recordings, the words the researcher asked the app
+  to remember, and a line about each interview that was exported and
+  deleted.
 
 ## Repository layout
 
@@ -383,7 +383,7 @@ src/alumenans/            the package
   dependencies.py         modules a build must contain
   self_test.py            --self-test checks
   transcription/          worker process, its manager, model-free core logic
-  storage/                SQLite project/study stores, exchange, encrypted zip
+  storage/                encrypted SQLite interview and study files
   resources/              page/ (the UI: markup, style sheet, script modules), icons
 tests/                    unittest suite
 tools/                    evaluate.py (metrics), startup_check.py (diagnostics)
@@ -401,7 +401,7 @@ packaging/
 - **Language.** File names, identifiers, comments, docstrings and
   developer output are in English. Russian is kept in two places:
   - text an end user reads, in the UI catalogs (see "Interface language"
-    below), the installer texts and the exported file names;
+    below) and the installer texts;
   - language data the app processes: GLiNER prompts, word lists, regexes,
     the names dictionary, and Russian sample text in tests.
 - **Interface language.** Every string a person reads goes through a
@@ -416,8 +416,7 @@ packaging/
   Add each new key to every language; `tests/test_i18n.py` checks that the
   keys and placeholders match. What goes into the user's documents follows
   the recording language, not the UI: pseudonyms («Персона 1»), speaker
-  labels («Спикер 2»), exported file names and the pseudonymization key
-  file stay Russian.
+  labels («Спикер 2») stay Russian. File names the app writes are English.
   The choice is stored in `.ui-language`, and child processes get it in
   `ALUMENANS_UI_LANGUAGE`.
 - **Imports are absolute:** `from alumenans.storage.interview_store import …`.

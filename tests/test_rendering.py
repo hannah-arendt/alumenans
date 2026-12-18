@@ -12,8 +12,10 @@ from alumenans.document.interview import (
     add_entity,
     add_mentions,
     name_speaker,
+    rename,
     retext,
     set_decision,
+    set_topic,
 )
 from alumenans.document.transcript import from_machine_turns
 
@@ -99,6 +101,36 @@ class RenderingTests(unittest.TestCase):
         # The number that another entity has is skipped.
         self.assertEqual(label(own), "Персона 2")
         self.assertEqual(label(set_decision(own, 5, Visible())), "Ирина Михайлова")
+
+    def test_the_anonymized_text_is_a_paragraph_for_each_turn_under_a_title(self):
+        interview = set_topic(name_speaker(self.decided(), 2, "Ирина Михайлова"), 3, "Город")
+        interview = set_topic(add_mentions(interview, [], 1, speakers=[2]), 2, "")
+        self.assertEqual(
+            rendering.text(interview, masks(interview), RU, "Interview 3"),
+            "Interview 3\n\n"
+            "Спикер 1: Вчера я звонила Персоне 1, а «Организация 2» молчит.\n\n"
+            "[00:00:10]\n\n"
+            "Персона 1: Персона 1 работает с Организацией 2, [возраст].\n\n"
+            "[00:00:20] Город\n\n"
+            "Спикер 1: Про Персону 1 говорили в Казани.\n",
+        )
+
+    def test_a_name_for_others_gives_away_what_the_interview_hides(self):
+        interview = name_speaker(self.decided(), 1, "Олег")
+        interview = rename(interview, 2, "Фонд «Ромашка»")
+
+        def given_away(name):
+            return rendering.given_away(interview, RU, name)
+
+        self.assertEqual(given_away("Interview 3"), [])
+        # A masked word in another form, a speaker's name, the name given to an entity.
+        self.assertEqual(given_away("Ирина, разговор 2"), ["Ирина"])
+        # Whatever stands between the words of a name.
+        self.assertEqual(given_away("Ирина-интервью"), ["Ирина"])
+        self.assertEqual(given_away("разговор_с_Олегом.2"), ["Олегом"])
+        self.assertEqual(given_away("с Олегом про фонд"), ["Олегом", "фонд"])
+        # What is left visible gives nothing away, and a number is not somebody's age.
+        self.assertEqual(given_away("Казань 40"), [])
 
 
 if __name__ == "__main__":

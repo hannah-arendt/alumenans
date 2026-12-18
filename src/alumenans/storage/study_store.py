@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""The study: what twenty interviews have in common.
+"""The study file: what the interviews of one study folder share.
 
-The guide and the study programme belong not to an individual recording
-but to the whole series. Without this concept, every interview drags along its
-own copy of the shared documents, and the program doesn't know that twenty
-recordings are one piece of work.
+It sits in the study folder and holds the study's title, the language of
+its recordings, the words the person asked proofreading to remember, and a
+line about each interview that was saved for others and then deleted. It
+knows nothing else about the interviews: each has a file of its own in
+the same folder.
 
-The design is deliberately simple: the study file sits in the study folder
-and knows nothing about the individual interviews. Each of them has its
-own file in the same folder, so it can be moved or handed to a colleague
-without dragging everything else along.
+A file of an earlier schema is converted when it is opened (`MIGRATIONS`);
+one made by a newer version of the program is refused.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any
 
 from alumenans.i18n import t
 from alumenans.storage import cipher
@@ -30,9 +28,7 @@ from sqlcipher3 import dbapi2 as sqlite3
 
 
 STUDY_FILE_NAME = ".study.alumenans"
-SCHEMA_VERSION = 3
-# The kind of a study document that is a vocabulary.
-VOCABULARY_KIND = "vocabulary"
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -46,9 +42,6 @@ CREATE TABLE IF NOT EXISTS study (
     -- the study is created and never changed.
     language   TEXT NOT NULL,
     title      TEXT NOT NULL DEFAULT '',
-    guide      TEXT NOT NULL DEFAULT '',
-    programme  TEXT NOT NULL DEFAULT '',
-    notes      TEXT NOT NULL DEFAULT '',
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -56,7 +49,8 @@ CREATE TABLE IF NOT EXISTS study (
 -- The study vocabulary: words missing from an ordinary dictionary that
 -- people in this field say all the time, such as "crowdfunding". It serves
 -- proofreading, not names: it has nothing to do with anonymization. The
--- source says where a word came from: 'proofreading' or 'study'.
+-- source says where a word came from: 'proofreading' is the person's
+-- "remember this word".
 CREATE TABLE IF NOT EXISTS study_words (
     study_id   TEXT NOT NULL,
     word       TEXT NOT NULL,
@@ -65,37 +59,15 @@ CREATE TABLE IF NOT EXISTS study_words (
     PRIMARY KEY (study_id, word)
 );
 
--- The lead puts the study file together and hands it out to the team. The
--- version is kept so that it shows in the window and travels with the
--- export: otherwise nobody would know an interview followed an outdated
--- guide.
-CREATE TABLE IF NOT EXISTS study_version (
-    study_id   TEXT PRIMARY KEY,
-    version    TEXT NOT NULL DEFAULT '',
-    issued_at  TEXT NOT NULL DEFAULT '',
-    issued_by  TEXT NOT NULL DEFAULT '',
-    inbox      TEXT NOT NULL DEFAULT '',
-    imported_at REAL NOT NULL DEFAULT 0
+-- An interview whose anonymized text was saved and whose file was then
+-- deleted: all that is left of it here. Only the name its saved files
+-- carry: the name it was worked on under may be the respondent's.
+CREATE TABLE IF NOT EXISTS forgotten (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    exported_at  REAL NOT NULL,
+    forgotten_at REAL NOT NULL
 );
-
--- Study documents: the desk research, notes on the field, meeting
--- notes, notes on a single conversation. The guide and the programme are
--- separate columns of the study itself, since the program needs them all
--- the time; everything else goes here, as it has no predefined place and
--- shouldn't have one.
-CREATE TABLE IF NOT EXISTS documents (
-    id           TEXT PRIMARY KEY,
-    study_id     TEXT NOT NULL,
-    interview_id TEXT NOT NULL DEFAULT '',
-    kind         TEXT NOT NULL DEFAULT 'document',
-    title        TEXT NOT NULL DEFAULT '',
-    filename     TEXT NOT NULL DEFAULT '',
-    text         TEXT NOT NULL DEFAULT '',
-    added_at     REAL NOT NULL
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS documents_by_file
-    ON documents (study_id, interview_id, filename);
 """
 
 class StudyError(RuntimeError):
@@ -138,10 +110,8 @@ class StudyStore:
                     "INSERT INTO meta (key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
                 )
                 connection.commit()
-            elif _schema_version(connection) != str(SCHEMA_VERSION):
-                # A file made by another version of the program is refused:
-                # there is no conversion between versions.
-                raise StudyError(t("study.other_version"))
+            else:
+                _migrate(connection)
         except BaseException:
             connection.close()
             raise
@@ -187,31 +157,11 @@ class StudyStore:
             )
         return identifier
 
-    def save_study(
-        self,
-        study_id: str,
-        *,
-        title: str | None = None,
-        guide: str | None = None,
-        programme: str | None = None,
-        notes: str | None = None,
-    ) -> None:
-        assignments = ["updated_at = ?"]
-        values: list[Any] = [time.time()]
-        for column, value in (
-            ("title", title),
-            ("guide", guide),
-            ("programme", programme),
-            ("notes", notes),
-        ):
-            if value is not None:
-                assignments.append(f"{column} = ?")
-                values.append(str(value))
-        values.append(study_id)
+    def set_title(self, study_id: str, title: str) -> None:
         connection = self.connect()
         with connection:
             connection.execute(
-                f"UPDATE study SET {', '.join(assignments)} WHERE id = ?", values
+                "UPDATE study SET title = ?, updated_at = ? WHERE id = ?", (title, time.time(), study_id)
             )
 
     # -- study vocabulary --------------------------------------------------
@@ -249,122 +199,23 @@ class StudyStore:
                 (study_id, str(word or "")),
             )
 
-    def add_vocabulary(self, study_id: str, path: str | Path) -> str:
-        """Copies a vocabulary file into the study: a plain list of words
-        and names, one entry per line (see `alumenans.lexicon`). It is kept
-        as one of the study's documents, under the file's name; the same
-        name again replaces it."""
+    # -- interviews that were saved for others and deleted ---------------------
 
-        source = Path(path)
-        try:
-            text = source.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeError) as error:
-            raise StudyError(t("study.vocabulary_unreadable", name=source.name)) from error
-        return self.save_document(
-            study_id, filename=source.name, text=text, kind=VOCABULARY_KIND
-        )
+    def add_forgotten(self, name: str, exported_at: float) -> None:
+        connection = self.connect()
+        with connection:
+            connection.execute(
+                "INSERT INTO forgotten (name, exported_at, forgotten_at) VALUES (?, ?, ?)",
+                (name, exported_at, time.time()),
+            )
 
-    def vocabularies(self, study_id: str) -> list[str]:
-        """The text of each of the study's vocabularies: its own words, to
-        which the person adds one at a time, and the files added to it."""
-
-        return ["\n".join(self.words(study_id))] + [
-            document["text"]
-            for document in self.documents(study_id)
-            if document["kind"] == VOCABULARY_KIND
+    def forgotten(self) -> list[dict]:
+        return [
+            dict(row)
+            for row in self.connect().execute(
+                "SELECT id, name, exported_at, forgotten_at FROM forgotten ORDER BY id"
+            )
         ]
-
-    # -- study version -----------------------------------------------------
-
-    def save_version(self, study_id: str, **fields) -> None:
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "INSERT INTO study_version"
-                " (study_id, version, issued_at, issued_by, inbox, imported_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(study_id) DO UPDATE SET version = excluded.version,"
-                " issued_at = excluded.issued_at, issued_by = excluded.issued_by,"
-                " inbox = excluded.inbox, imported_at = excluded.imported_at",
-                (
-                    study_id,
-                    str(fields.get("version") or ""),
-                    str(fields.get("issued_at") or ""),
-                    str(fields.get("issued_by") or ""),
-                    str(fields.get("inbox") or ""),
-                    time.time(),
-                ),
-            )
-
-    def version(self, study_id: str) -> dict:
-        line = self.connect().execute(
-            "SELECT version, issued_at, issued_by, inbox, imported_at"
-            " FROM study_version WHERE study_id = ?",
-            (study_id,),
-        ).fetchone()
-        return dict(line) if line else {
-            "version": "", "issued_at": "", "issued_by": "", "inbox": "",
-            "imported_at": 0,
-        }
-
-    # -- documents ---------------------------------------------------------
-
-    def save_document(
-        self,
-        study_id: str,
-        *,
-        filename: str,
-        text: str,
-        kind: str = "document",
-        title: str = "",
-        interview_id: str = "",
-    ) -> str:
-        """Puts a document into the study. Same file, same record."""
-
-        name = str(filename or "").strip()
-        if not name:
-            raise StudyError(t("study.document_needs_name"))
-        identifier = uuid.uuid4().hex
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "INSERT INTO documents"
-                " (id, study_id, interview_id, kind, title, filename, text, added_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(study_id, interview_id, filename) DO UPDATE SET"
-                " kind = excluded.kind, title = excluded.title,"
-                " text = excluded.text, added_at = excluded.added_at",
-                (
-                    identifier,
-                    study_id,
-                    str(interview_id or ""),
-                    str(kind or "document"),
-                    str(title or Path(name).stem),
-                    name,
-                    str(text or ""),
-                    time.time(),
-                ),
-            )
-            row = connection.execute(
-                "SELECT id FROM documents"
-                " WHERE study_id = ? AND interview_id = ? AND filename = ?",
-                (study_id, str(interview_id or ""), name),
-            ).fetchone()
-        return str(row["id"]) if row else identifier
-
-    def documents(self, study_id: str, interview_id: str | None = None) -> list[dict]:
-        """The series' documents; with an interview given, only its notes."""
-
-        query = (
-            "SELECT id, interview_id, kind, title, filename, text, added_at"
-            " FROM documents WHERE study_id = ?"
-        )
-        values: list[Any] = [study_id]
-        if interview_id is not None:
-            query += " AND interview_id = ?"
-            values.append(str(interview_id))
-        query += " ORDER BY kind, title"
-        return [dict(row) for row in self.connect().execute(query, values)]
 
     def load_study(self) -> dict | None:
         connection = self.connect()
@@ -378,11 +229,74 @@ class StudyStore:
             "id": identifier,
             "language": str(row["language"]),
             "title": str(row["title"]),
-            "guide": str(row["guide"]),
-            "programme": str(row["programme"]),
-            "notes": str(row["notes"]),
             "updated_at": float(row["updated_at"]),
         }
+
+
+def _from_3(connection: sqlite3.Connection) -> None:
+    """Schema 3 kept the study's guide, programme and notes, the version of
+    the file a study lead handed out, and documents attached to the study.
+    Schema 4 keeps none of them, and gains the lines about interviews that
+    were saved for others and deleted.
+
+    The tables are spelled out here as schema 4 has them, and not taken
+    from `SCHEMA`: a step is written once, and a later schema must not
+    change what it makes."""
+
+    connection.execute("DROP TABLE study_version")
+    connection.execute("DROP TABLE documents")
+    connection.execute("ALTER TABLE study RENAME TO study_3")
+    connection.execute(
+        """
+        CREATE TABLE study (
+            id         TEXT PRIMARY KEY,
+            language   TEXT NOT NULL,
+            title      TEXT NOT NULL DEFAULT '',
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        )
+        """
+    )
+    connection.execute(
+        "INSERT INTO study SELECT id, language, title, created_at, updated_at FROM study_3"
+    )
+    connection.execute("DROP TABLE study_3")
+    connection.execute(
+        """
+        CREATE TABLE forgotten (
+            id           INTEGER PRIMARY KEY,
+            name         TEXT NOT NULL,
+            exported_at  REAL NOT NULL,
+            forgotten_at REAL NOT NULL
+        )
+        """
+    )
+
+
+# What brings a file of a schema to the next one. Each runs in the
+# transaction that also writes the new version.
+MIGRATIONS = {3: _from_3}
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    """Brings a file of an earlier schema to this one, step by step. A file
+    of a schema this program does not know, a newer one say, is refused."""
+
+    version = _schema_version(connection)
+    while version != str(SCHEMA_VERSION):
+        step = MIGRATIONS.get(int(version)) if (version or "").isdigit() else None
+        if step is None:
+            raise StudyError(t("study.other_version"))
+        # Spelled out: the driver opens no transaction for a change of tables.
+        connection.execute("BEGIN")
+        try:
+            step(connection)
+            version = str(int(version) + 1)
+            connection.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (version,))
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
 
 
 def _schema_version(connection: sqlite3.Connection) -> str | None:

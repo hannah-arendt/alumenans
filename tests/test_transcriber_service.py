@@ -75,7 +75,7 @@ if args.source.stem == "slow":
         if args.cancel_file.is_file():
             print(json.dumps({
                 "type": "error",
-                "message": "Транскрибация остановлена.",
+                "message": "Расшифровка остановлена.",
             }, ensure_ascii=False), flush=True)
             sys.exit(2)
         time.sleep(0.01)

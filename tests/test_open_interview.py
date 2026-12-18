@@ -79,7 +79,7 @@ class OpenInterviewTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(view["can_undo"] or view["can_redo"])
+        self.assertFalse(view["undo"] or view["redo"])
 
     def test_typing_reports_the_one_turn_and_is_saved(self):
         change = self.open().retext(0, 2, "Хорошо. А у вас?")
@@ -87,7 +87,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(change["order"], [1, 2, 3])
         self.assertEqual([turn["id"] for turn in change["changed"]], [2])
         self.assertEqual(change["changed"][0]["words"][3]["text"], "вас?")
-        self.assertTrue(change["can_undo"])
+        self.assertTrue(change["undo"])
         self.assert_saved()
 
     def test_deleting_a_turns_text_takes_it_out_of_the_order(self):
@@ -120,7 +120,7 @@ class OpenInterviewTests(unittest.TestCase):
             with self.assertRaises(EditError):
                 action()
         self.assertEqual(interview.value.revision, 0)
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
 
     def test_an_edit_that_changes_nothing_is_not_a_step(self):
@@ -132,7 +132,7 @@ class OpenInterviewTests(unittest.TestCase):
             interview.redo(),
         ):
             self.assertEqual((change["revision"], change["changed"]), (0, []))
-            self.assertFalse(change["can_undo"])
+            self.assertFalse(change["undo"])
 
     # -- turns -----------------------------------------------------------------
 
@@ -214,16 +214,16 @@ class OpenInterviewTests(unittest.TestCase):
         change = interview.undo()
         self.assertEqual(self.texts()[1], (2, "Хорошо."))
         self.assertEqual([turn["id"] for turn in change["changed"]], [2])
-        self.assertTrue(change["can_undo"] and change["can_redo"])
+        self.assertTrue(change["undo"] and change["redo"])
         self.assert_saved()
         interview.undo()
         self.assertEqual(self.texts()[1], (2, "Хорошо. А у тебя?"))
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
         interview.redo()
         interview.redo()
         self.assertEqual(self.texts()[1], (2, "Плохо."))
-        self.assertFalse(interview.view()["can_redo"])
+        self.assertFalse(interview.view()["redo"])
         self.assert_saved()
 
     def test_each_save_of_typing_is_a_step(self):
@@ -235,7 +235,7 @@ class OpenInterviewTests(unittest.TestCase):
         for expected in ("Хорошо. А у вас", "Хорошо. А у", "Хорошо. А у тебя?"):
             interview.undo()
             self.assertEqual(self.texts()[1], (2, expected))
-        self.assertFalse(interview.view()["can_undo"])
+        self.assertFalse(interview.view()["undo"])
         self.assert_saved()
 
     def test_the_revision_never_repeats(self):
@@ -251,7 +251,7 @@ class OpenInterviewTests(unittest.TestCase):
         interview.retext(0, 2, "Хорошо.")
         interview.undo()
         change = interview.retext(2, 1, "Привет!")
-        self.assertFalse(change["can_redo"])
+        self.assertFalse(change["redo"])
         self.assertEqual(interview.redo()["changed"], [])
 
     def test_a_topic_mark_is_a_step_like_any_other(self):
@@ -272,7 +272,7 @@ class OpenInterviewTests(unittest.TestCase):
     def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
         interview = self.open()
         dismissed = interview.dismiss(0, [(2, 3)], PROOFREADING)
-        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["can_undo"]), (1, [], True))
+        self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["undo"]), (1, [], "proofreading"))
         self.assertEqual(len(interview.value.dismissals), 1)
         self.assert_saved()
         interview.retext(1, 1, "Привет, как твои дела?")
@@ -451,21 +451,43 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual((undone.get("switch"), undone["revision"]), (None, 3))
         self.assertEqual(interview.undo("anonymization")["switch"], "proofreading")
         self.assertEqual(interview.redo("proofreading")["switch"], "anonymization")
-        # A change of the text is seen in both tabs.
-        interview.retext(3, 2, "Зарема приедет.")
-        self.assertNotIn("switch", interview.undo("anonymization"))
+        # A change of the text is made in proofreading, and taken back there.
+        revision = interview.retext(3, 2, "Зарема приедет.")["revision"]
+        shown = interview.undo("anonymization")
+        self.assertEqual((shown["switch"], shown["revision"]), ("proofreading", revision))
+        self.assertNotIn("switch", interview.undo("proofreading"))
         self.assert_saved()
 
-    def test_the_anonymized_interview_is_had_only_when_no_place_is_free(self):
+    def test_the_anonymized_text_is_had_only_when_no_place_is_free(self):
         interview = self.anonymizing()
         interview.name_speaker(0, 2, "Анна")
         with self.assertRaises(OpenFindings) as refused:
-            interview.anonymized()
+            interview.anonymized_text("Interview 3")
         self.assertEqual(refused.exception.count, 4)
         interview.mask(1, "w3-3", None)
         interview.dismiss(2, [(5, 5)], "personal_data")
         interview.leave_visible(3, "s2")
-        self.assertIs(interview.anonymized(), interview.value)
+        self.assertEqual(
+            interview.anonymized_text("Interview 3"),
+            ("Interview 3\n\nСпикер 1: Вчера звонила Персона 1 из Казани.\n\nАнна: Персона 1 приедет завтра.\n", 4),
+        )
+
+    def test_what_was_saved_for_others_and_under_what_name(self):
+        interview = self.anonymizing()
+        self.assertEqual(interview.export(), {"name": "", "leaks": [], "saved": None})
+        interview.anonymization()
+        interview.mask(0, "w3-3", None)
+        interview.set_export_name("Зарема 2")
+        self.assertEqual(interview.export()["leaks"], ["Зарема"])
+        interview.remember_export(1, "Interview 3-anonymized.txt")
+        saved = interview.export()["saved"]
+        self.assertEqual((saved["file"], saved["current"]), ("Interview 3-anonymized.txt", True))
+        interview.retext(1, 2, "Зарема приедет.")
+        self.assertFalse(interview.export()["saved"]["current"])
+        # The tab it is on is no step: undo takes back the typing, not the tab.
+        interview.set_stage("export")
+        interview.undo()
+        self.assertEqual((interview.details().stage, interview.export()["saved"]["current"]), ("export", False))
 
     # -- everything together -------------------------------------------------------
 

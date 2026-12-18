@@ -7,14 +7,16 @@ from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.i18n import t
 from alumenans.lexicon import study_lexicon
-from alumenans.open_interview import OpenInterview
+from alumenans.open_interview import STAGES, OpenFindings, OpenInterview
+from alumenans.operations.study import interview_of, listed, named
 from alumenans.proofreading import check, shown
-from alumenans.session import Open, Recording, Study, operation
+from alumenans.session import Open, Recording, Refused, Study, operation
 from alumenans.storage.interview_store import (
     Details,
     InterviewFileError,
     InterviewStore,
-    interview_path_for,
+    new_interview_path,
+    safe_file_name,
 )
 
 # -- opening -------------------------------------------------------------------
@@ -41,21 +43,32 @@ def opened(study: Study, path: Path, recording: Recording | None) -> OpenIntervi
     return OpenInterview(store, interview, study.language)
 
 
-def created(study: Study, recording: Recording, result: dict, guide: str, notes: str) -> OpenInterview:
-    """The interview that a finished transcription of the recording makes,
-    in its file in the study's folder. Work that the file held is replaced."""
+def created(study: Study, recording: Recording, result: dict, name: str) -> OpenInterview:
+    """The interview that a finished transcription of the recording makes.
+    If an interview of the study has this recording, its work is replaced,
+    and it keeps its name, unless one is given, the name its saved files
+    carry, and the fact that its anonymized text was saved, of an interview
+    that is not this one any more. Otherwise it gets a file of its own in the
+    study's folder, and without a name is called after the recording."""
 
-    store = InterviewStore(interview_path_for(recording.first, study.folder), study.secret)
+    had = interview_of(study, recording.first)
+    path = had["project"] if had else new_interview_path(recording.first, study.folder)
+    store = InterviewStore(path, study.secret)
     try:
+        was = (store.details() if had else None) or Details()
         machine = from_machine_turns(result.get("turns") or [])
         store.create(
             machine,
             Details(
                 recording=str(result.get("source_name") or ""),
                 duration=float(result.get("duration") or 0.0),
-                guide=guide,
-                notes=notes,
                 language=study.language.code,
+                name=name or (had["name"] if had else recording.first.stem),
+                export_name=was.export_name,
+                # No revision of the new interview is the one that was saved.
+                exported_revision=None if was.exported_at is None else -1,
+                exported_at=was.exported_at,
+                exported_file=was.exported_file,
             ),
         )
         store.remember_recording(recording.paths)
@@ -67,24 +80,21 @@ def created(study: Study, recording: Recording, result: dict, guide: str, notes:
 
 @operation(Open)
 def interview_view(state: Open):
-    """The whole open interview, and what is known about it besides. The
-    window asks when it sees an interview open that it does not hold."""
+    """The whole open interview, and the tab it was left on. The window
+    asks when it sees an interview open that it does not hold."""
 
     details = state.interview.details()
-    return {
-        "recording": details.recording,
-        "duration": details.duration,
-        "guide": details.guide,
-        "notes": details.notes,
-        "transcript": state.interview.view(),
-    }
+    return {"stage": details.stage, "duration": details.duration, "transcript": state.interview.view()}
 
 
 @operation(Open)
-def interview_save_context(state: Open, guide: str = "", notes: str = ""):
-    """Saves the guide and the notes the person wrote for this interview."""
+def interview_set_stage(state: Open, stage: str):
+    """The tab the person is on now: the interview opens there next time,
+    and the list of interviews says so."""
 
-    state.interview.save_context(guide, notes)
+    if stage not in STAGES:
+        raise ValueError(stage)
+    state.interview.set_stage(stage)
     return {}
 
 
@@ -164,8 +174,8 @@ def interview_check(state: Open):
     study = state.study
     value = state.interview.value
     with study.file() as store:
-        vocabularies = store.vocabularies(study.id)
-    found = check(value.transcript, study_lexicon(study.language, vocabularies), value.dismissals)
+        remembered = "\n".join(store.words(study.id))
+    found = check(value.transcript, study_lexicon(study.language, [remembered]), value.dismissals)
     return {"revision": value.revision, "flags": [shown(flag, value.transcript) for flag in found]}
 
 
@@ -258,3 +268,65 @@ def interview_restore(state: Open, revision: int, spans: list[Span]):
 @operation(Open)
 def interview_name_speaker(state: Open, revision: int, speaker: int, name: str = ""):
     return state.interview.name_speaker(revision, speaker, name)
+
+
+# -- export: what is saved of the interview for others -------------------------
+#
+# Each replies with `export`: the name the saved files carry, the words of
+# that name that the interview masks (`leaks`), and what was saved, if
+# anything (`saved`: when, under what file name, and whether the interview
+# is still as it was then).
+
+
+@operation(Open)
+def interview_export(state: Open):
+    """What the export tab shows. An interview that has no name for export
+    yet gets one the program makes up, and never the name it is worked on
+    under: that one may well be the respondent's."""
+
+    interview = state.interview
+    if not interview.details().export_name:
+        listed(state.study)
+        taken = {entry["export_name"] or entry["name"] for entry in state.study.listing["interviews"]}
+        number = 1
+        while t("export.default_name", n=number) in taken:
+            number += 1
+        interview.set_export_name(t("export.default_name", n=number))
+    return {"export": interview.export()}
+
+
+@operation(Open)
+def interview_set_export_name(state: Open, name: str):
+    state.interview.set_export_name(named(name))
+    return {"export": state.interview.export()}
+
+
+@operation(Open)
+def interview_save_text(state: Open, *, shell):
+    """Saves the anonymized interview as plain text, where the person says.
+    Refused while a place the search found is undecided."""
+
+    interview = state.interview
+    name = interview.details().export_name
+    if not name:
+        raise Refused(t("export.name_needed"))
+    try:
+        text, revision = interview.anonymized_text(name)
+    except OpenFindings as left:
+        raise Refused(t("project.unresolved", count=left.count)) from None
+    target = shell.ask(
+        "save",
+        directory=str(state.study.folder),
+        save_filename=f"{safe_file_name(name) or 'interview'}-anonymized.txt",
+        file_types=(t("api.filetype_text"),),
+    )
+    if target is None:
+        return {"cancelled": True, "export": interview.export()}
+    if not target.suffix:
+        target = target.with_suffix(".txt")
+    try:
+        target.write_text(text, encoding="utf-8")
+    except OSError as error:
+        raise Refused(t("export.save_failed", error=error)) from None
+    interview.remember_export(revision, target.name)
+    return {"cancelled": False, "export": interview.export()}

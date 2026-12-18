@@ -1,33 +1,8 @@
-"""Operations about the program itself: its interface language, the
-researcher's name, the window."""
+"""Operations about the program itself: its interface language and the
+window."""
 
 from alumenans import i18n
-from alumenans.paths import state_file
-from alumenans.session import Refused, State, operation
-
-RESEARCHER_FILE = state_file(".researcher")
-
-
-def researcher_name() -> str:
-    path = RESEARCHER_FILE
-    try:
-        return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
-    except OSError:
-        return ""
-
-
-@operation()
-def settings(state: State, researcher: str | None = None):
-    """The researcher's name: exported interviews are signed with it."""
-
-    path = RESEARCHER_FILE
-    try:
-        if researcher is not None:
-            path.write_text(researcher.strip()[:80], encoding="utf-8")
-        current = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
-    except OSError as error:
-        raise Refused(str(error)[:200]) from None
-    return {"researcher": current}
+from alumenans.session import State, operation
 
 
 @operation()

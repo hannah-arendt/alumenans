@@ -20,6 +20,10 @@ _LETTER = r"[^\W\d_]"
 # A word: letters, with hyphens and apostrophes allowed inside it.
 WORD = re.compile(rf"{_LETTER}+(?:['’-]{_LETTER}+)*")
 
+# Letters in a row, and nothing else: the pieces of a name somebody typed,
+# where a hyphen, an underscore or a digit may stand for a space.
+LETTERS = re.compile(rf"{_LETTER}+")
+
 
 def letters(text: str) -> str:
     """The letters and digits of a word, lowercased: what is heard.

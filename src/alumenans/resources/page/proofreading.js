@@ -1,8 +1,9 @@
 /* The proofreading tab: flags, topics, the check. */
 
 import {$, esc, formatClock} from "./dom.js";
+import {drawHints} from "./tabs.js";
 import {app} from "./client.js";
-import {STUDY_WORDS, renderStudyWords, saveContext} from "./session.js";
+import {STUDY_WORDS, renderStudyWords} from "./session.js";
 import {PROOF, placeFlags, sendEdit} from "./transcript.js";
 import {
   TYPING,
@@ -15,39 +16,30 @@ import {
 import {centerInProof, keepingScroll} from "./player.js";
 import {drawFlags, forgetFlags, wordAt, wordSpans} from "./marks.js";
 import {ANON} from "./anonymization.js";
+import {EXPORT} from "./export.js";
 
 export function resetProofreading(){
-  PROOF.sourceName = "";
   PROOF.duration = 0;
-  PROOF.notes = "";
-  PROOF.guide = "";
+  PROOF.stage = "";
   PROOF.turns = [];
   PROOF.labels = new Map();
   PROOF.names = new Map();
   ANON.view = null;
   ANON.selected = null;
   ANON.error = "";
+  ANON.scanning = false;
+  EXPORT.info = null;
+  EXPORT.error = "";
   PROOF.issues = [];
   clearTimeout(PROOF.checkTimer);
   PROOF.revision = 0;
-  PROOF.canUndo = false;
-  PROOF.canRedo = false;
+  PROOF.undo = "";
+  PROOF.redo = "";
   PROOF.loading = false;
   PROOF.error = "";
   $("proofTurns").innerHTML = "";
   $("proofTopics").innerHTML = "";
   hideFlagMenu();
-}
-
-/* The guide and notes are set on the transcription tab; what the person
-   changed there is saved with the interview. */
-export function saveNotesAndGuide(){
-  const notes = $("interviewNotes").value.trim();
-  const guide = $("interviewGuide").value.trim();
-  if (notes === PROOF.notes && guide === PROOF.guide) return;
-  PROOF.notes = notes;
-  PROOF.guide = guide;
-  saveContext();
 }
 
 export function renderProofStatus(){
@@ -86,12 +78,6 @@ export function renderProofTopics(){
 }
 
 export function renderProof(){
-  $("btnProofToAnonymizer").disabled = PROOF.loading || !PROOF.turns.length;
-  $("proofMeta").textContent = [
-    PROOF.sourceName,
-    PROOF.duration ? formatClock(PROOF.duration) : "",
-    trn("count.turns", PROOF.turns.length)
-  ].filter(Boolean).join(" · ");
   renderProofStatus();
   renderProofTurns();
   bindTopicTitles();
@@ -210,6 +196,7 @@ const REASONS = {
    system's own menu does. */
 export function hideFlagMenu(){
   $("proofMenu").hidden = true;
+  drawHints();
 }
 
 function flagAt(event){
@@ -249,6 +236,7 @@ export function openFlagMenu(event){
     `<button type="button" data-flag-action="keep">${tr("proof.keep")}</button>` +
     (canRemember ? `<button type="button" data-flag-action="remember">${tr("proof.remember")}</button>` : "");
   menu.hidden = false;
+  drawHints();
   menu.style.left = Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 8) + "px";
   menu.style.top = Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 8) + "px";
   const actions = {take:takeSuggestion, keep:keepFlag, remember:rememberFlaggedWord};
