@@ -4,11 +4,10 @@ import assert from "node:assert/strict";
 
 const {AppError, app} = await import("../../src/alumenans/resources/page/client.js");
 
-// What the page says to the log, kept here: [operation's line, level].
+// What the page says to the log, kept here.
 const reported = [];
 globalThis.fetch = async (_path, options) => {
-  const {message, level} = JSON.parse(options.body);
-  reported.push([message, level]);
+  reported.push(JSON.parse(options.body).message);
 };
 console.error = () => {};
 
@@ -38,8 +37,15 @@ test("what the application does not do is thrown, with its kind", async () => {
     assert.equal(error.message, "Choose a recording first.");
     return true;
   });
-  // The page has no console a person could look at: it goes to the program's log.
-  assert.deepEqual(reported, [["transcribe: Choose a recording first.", "warning"]]);
+  // The application logs its own failures; the page does not say them again.
+  assert.deepEqual(reported, []);
+});
+
+test("a call that could not be delivered is reported to the program's log", async () => {
+  application({transcribe: async () => { throw new Error("no bridge"); }});
+  await assert.rejects(app.transcribe(2), /no bridge/);
+  assert.equal(reported.length, 1);
+  assert.match(reported[0], /^transcribe: Error: no bridge/);
 });
 
 test("a stale reply is thrown with the interview it carries, and is nothing to report", async () => {

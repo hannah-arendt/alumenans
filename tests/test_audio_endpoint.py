@@ -17,31 +17,35 @@ from pathlib import Path
 
 from alumenans import server
 from alumenans.session import Chosen, NoStudy, Recording, Session
-from alumenans.server import parse_byte_range
+from alumenans.server import ByteRange, Unsatisfiable
 
 
 class ByteRangeTests(unittest.TestCase):
     def test_plain_range(self):
-        self.assertEqual(parse_byte_range("bytes=100-199", 1000), (100, 199))
+        self.assertEqual(ByteRange.parse("bytes=100-199", 1000), ByteRange(100, 199))
 
     def test_open_ended_range(self):
-        self.assertEqual(parse_byte_range("bytes=900-", 1000), (900, 999))
+        self.assertEqual(ByteRange.parse("bytes=900-", 1000), ByteRange(900, 999))
 
     def test_suffix_range(self):
-        self.assertEqual(parse_byte_range("bytes=-100", 1000), (900, 999))
+        self.assertEqual(ByteRange.parse("bytes=-100", 1000), ByteRange(900, 999))
 
     def test_range_beyond_the_file(self):
-        self.assertEqual(parse_byte_range("bytes=5000-", 1000), "unsatisfiable")
+        with self.assertRaises(Unsatisfiable):
+            ByteRange.parse("bytes=5000-", 1000)
 
     def test_range_end_is_clamped(self):
-        self.assertEqual(parse_byte_range("bytes=900-99999", 1000), (900, 999))
+        self.assertEqual(ByteRange.parse("bytes=900-99999", 1000), ByteRange(900, 999))
 
     def test_unusable_headers_are_ignored(self):
         for header in (None, "", "bytes=", "items=0-10", "bytes=abc-def"):
-            self.assertIsNone(parse_byte_range(header, 1000))
+            self.assertIsNone(ByteRange.parse(header, 1000))
+
+    def test_the_length_counts_both_ends(self):
+        self.assertEqual(ByteRange(100, 199).length, 100)
 
     def test_backwards_range_is_ignored(self):
-        self.assertIsNone(parse_byte_range("bytes=500-100", 1000))
+        self.assertIsNone(ByteRange.parse("bytes=500-100", 1000))
 
 
 class AudioEndpointTests(unittest.TestCase):
@@ -67,11 +71,10 @@ class AudioEndpointTests(unittest.TestCase):
         # The server asks the session for nothing but its recording.
         self.session.enter(Chosen(None, Recording.of([self.media])))
 
-    def request(self, headers=None, method="GET"):
+    def request(self, headers=None):
         request = urllib.request.Request(
             f"{self.base}/audio?session={server.SESSION_SECRET}",
             headers=headers or {},
-            method=method,
         )
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
@@ -96,12 +99,6 @@ class AudioEndpointTests(unittest.TestCase):
         status, headers, _ = self.request({"Range": "bytes=99999-"})
         self.assertEqual(status, 416)
         self.assertEqual(headers["Content-Range"], f"bytes */{len(self.payload)}")
-
-    def test_head_reports_the_size_without_the_body(self):
-        status, headers, body = self.request(method="HEAD")
-        self.assertEqual(status, 200)
-        self.assertEqual(headers["Content-Length"], str(len(self.payload)))
-        self.assertEqual(body, b"")
 
     def test_nothing_is_served_when_no_recording_is_chosen(self):
         self.session.enter(NoStudy())

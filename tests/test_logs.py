@@ -44,11 +44,6 @@ class WindowErrorTests(unittest.TestCase):
         self.assertEqual(status, 204)
         self.assertIn("TypeError: x is undefined", logged.output[0])
 
-    def test_a_failed_reply_is_logged_as_a_warning(self):
-        with self.assertLogs("alumenans.server", "WARNING") as logged:
-            self.post("/page-error", {"level": "warning", "message": "interview_load: no interview"})
-        self.assertTrue(logged.output[0].startswith("WARNING"))
-
 
 class ApplicationErrorTests(unittest.TestCase):
     def test_a_request_that_raises_is_logged_with_its_traceback(self):
