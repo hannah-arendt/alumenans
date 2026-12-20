@@ -18,7 +18,7 @@
       .back  { fill: #e8f0fe; stroke: #3b6fd4; stroke-width: 1.5; }
       .front { fill: #fff3d6; stroke: #c98a10; stroke-width: 1.5; }
       .box   { fill: #ffffff; stroke: #9aa1ad; stroke-width: 1.5; }
-      .child { fill: #ffffff; stroke: #9aa1ad; stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .child { fill: #e6f4ea; stroke: #2e8b57; stroke-width: 1.5; }
       .name  { font-size: 15px; font-weight: 700; fill: #1f2937; }
       .what  { font-size: 13px; fill: #4b5563; }
       .label { font-size: 14px; font-weight: 600; fill: #1f2937; }

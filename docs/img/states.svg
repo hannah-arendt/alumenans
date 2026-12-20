@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">The states of the session</title>
+  <desc id="desc">The session starts in NoStudy. Choosing a folder leads to Locked. The right password leads to Preparing, where models are downloaded. When the models are ready the session is Unlocked; if the download fails it is Locked again. From Unlocked, opening an existing interview leads to Open, and choosing a recording that has no transcript leads to Chosen. From Chosen, starting a transcription leads to Transcribing. When the transcript is ready the session is Open; if the transcription is stopped or fails it is Chosen again. Unlocked, Chosen and Open are the states at rest. In Preparing and Transcribing, a child process is running (the downloader or the transcriber), and the state changes on its own when the work ends.</desc>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#6b7280"/>
+    </marker>
+    <style>
+      .band  { fill: #f6f7f9; }
+      .stage { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #8a909c; }
+      .state { fill: #e8f0fe; stroke: #3b6fd4; stroke-width: 1.5; }
+      .wait  { fill: #e6f4ea; stroke: #2e8b57; stroke-width: 1.5; }
+      .name  { font-size: 15px; font-weight: 700; fill: #1f2937; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .what  { font-size: 13px; fill: #4b5563; }
+      .note  { font-size: 12px; fill: #6b7280; }
+      .flow  { fill: none; stroke: #6b7280; stroke-width: 1.5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <!-- Card: keeps the diagram readable on light and dark pages alike. -->
+  <rect x="0.5" y="0.5" width="879" height="499" rx="14" fill="#ffffff" stroke="#d9dce3"/>
+
+  <!-- The states at rest -->
+  <rect class="band" x="24" y="176" width="832" height="132" rx="10"/>
+  <text class="stage" x="840" y="200" text-anchor="end">AT REST</text>
+
+  <!-- Row 1: from no study to an unlocked one -->
+  <rect class="state" x="40" y="60" width="150" height="60" rx="8"/>
+  <text class="name" x="56" y="85">NoStudy</text>
+  <text class="what" x="56" y="106">no folder chosen</text>
+
+  <rect class="state" x="300" y="60" width="150" height="60" rx="8"/>
+  <text class="name" x="316" y="85">Locked</text>
+  <text class="what" x="316" y="106">folder chosen</text>
+
+  <rect class="wait" x="560" y="60" width="150" height="60" rx="8"/>
+  <text class="name" x="576" y="85">Preparing</text>
+  <text class="what" x="576" y="106">downloader running</text>
+
+  <path class="flow" d="M190 90 H298"/>
+  <text class="note" x="245" y="80" text-anchor="middle">choose a folder</text>
+  <path class="flow" d="M450 90 H558"/>
+  <text class="note" x="505" y="80" text-anchor="middle">right password</text>
+  <path class="flow" d="M620 60 C620 22, 390 22, 390 58"/>
+  <text class="note" x="505" y="26" text-anchor="middle">download failed</text>
+  <path class="flow" d="M635 120 V226"/>
+  <text class="note" x="647" y="152">models are ready</text>
+
+  <!-- Row 2: at rest -->
+  <rect class="state" x="560" y="228" width="150" height="60" rx="8"/>
+  <text class="name" x="576" y="253">Unlocked</text>
+  <text class="what" x="576" y="274">study unlocked</text>
+
+  <rect class="state" x="300" y="228" width="150" height="60" rx="8"/>
+  <text class="name" x="316" y="253">Chosen</text>
+  <text class="what" x="316" y="274">recording chosen</text>
+
+  <rect class="state" x="40" y="228" width="150" height="60" rx="8"/>
+  <text class="name" x="56" y="253">Open</text>
+  <text class="what" x="56" y="274">interview open</text>
+
+  <path class="flow" d="M560 258 H452"/>
+  <text class="note" x="505" y="248" text-anchor="middle">choose a recording</text>
+  <path class="flow" d="M600 228 C600 178, 115 178, 115 226"/>
+  <text class="note" x="357" y="204" text-anchor="middle">open an interview</text>
+
+  <!-- Row 3: transcription -->
+  <rect class="wait" x="300" y="396" width="150" height="60" rx="8"/>
+  <text class="name" x="316" y="421">Transcribing</text>
+  <text class="what" x="316" y="442">transcriber running</text>
+
+  <path class="flow" d="M350 288 V394"/>
+  <text class="note" x="342" y="346" text-anchor="end">transcribe</text>
+  <path class="flow" d="M400 396 V290"/>
+  <text class="note" x="408" y="346">stopped or failed</text>
+  <path class="flow" d="M300 426 H115 V290"/>
+  <text class="note" x="207" y="416" text-anchor="middle">transcript is ready</text>
+
+  <!-- Legend -->
+  <rect class="wait" x="560" y="404" width="18" height="18" rx="4"/>
+  <text class="note" x="588" y="412">A child process is running. The state</text>
+  <text class="note" x="588" y="428">changes on its own when the work ends.</text>
+</svg>

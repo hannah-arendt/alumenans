@@ -13,7 +13,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private worker-help set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk modules corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private worker-help set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -48,6 +48,9 @@ self-test: $(PY) ## Check the install works, without a window or models (what CI
 
 walk: $(PY) ## Walk through the real page in a hidden window, in a temporary study (after a change to how the page and Python talk)
 	PYTHONPATH=src $(PY) tools/walk.py
+
+modules: $(PY) ## Draw the graph of the modules and their imports, and open it in the browser
+	$(PY) tools/module_graph.py
 
 corpus: $(PY) ## Test corpus of real recordings (A="list" | "transcribe" | "run" | "accept" | "metrics" | ...)
 	PYTHONPATH=src $(PY) tools/corpus.py $(or $(A),list)
