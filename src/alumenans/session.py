@@ -250,8 +250,9 @@ class Operation:
     # What the window gives: each argument's name, its type, and what it is
     # when left out (`inspect.Parameter.empty` if it may not be).
     arguments: tuple[tuple[str, object, object], ...]
-    # What it asks for besides: "window" (the window and what else is not
-    # the session) and "session" (to move it later, from a thread).
+    # What it asks for besides: "window" (for a system dialog),
+    # "transcriber" (the transcription manager) and "session" (to move it
+    # later, from a thread).
     wants: tuple[str, ...]
 
     def converted(self, given: tuple) -> list:
@@ -333,7 +334,8 @@ def operation(*needs: type) -> Callable:
     states (in any, if none is named). Its first argument is the state; the
     rest come from the window, and are converted to the types they are
     annotated with (`_as`). A keyword-only argument `window` is given the
-    `Window`, and one named `session` the session. It returns the
+    `Window`, one named `transcriber` the transcription manager, and one
+    named `session` the session. It returns the
     reply, a dict, or raises."""
 
     return _register(needs, moves=False)
@@ -366,9 +368,10 @@ def failed(error: BaseException) -> dict:
 
 
 class Session:
-    def __init__(self, window=None, view: Callable[[Session], dict] | None = None) -> None:
+    def __init__(self, window=None, transcriber=None, view: Callable[[Session], dict] | None = None) -> None:
         self._state: State = NoStudy()
         self._window = window
+        self._transcriber = transcriber
         # What the window is told of the session (`operations.view`).
         self._view = view
         # Counts the states the session has been in: the window says the
@@ -426,7 +429,7 @@ class Session:
         state = self._state
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
-        given = {"window": self._window, "session": self}
+        given = {"window": self._window, "transcriber": self._transcriber, "session": self}
         try:
             result = found.run(state, *found.converted(arguments), **{name: given[name] for name in found.wants})
             while isinstance(result, Moved):

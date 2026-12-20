@@ -177,7 +177,7 @@ def _enter(study: Study, paths, project: Path | None) -> Moved:
 
 
 @transition(Chosen)
-def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, window, session):
+def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, transcriber, session):
     """Starts the transcription of the chosen recording. When it is over,
     the interview is made from it, under this name, and is the open one.
     Not of a recording an interview has: that would replace the work on it,
@@ -187,12 +187,12 @@ def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, window, sess
     if interview_of(study, recording.first) is not None:
         raise Refused(t("api.recording_has_work"))
     return _transcribe(
-        study, recording, speakers, name and named(name), lambda problem: Chosen(study, recording, problem), window, session
+        study, recording, speakers, name and named(name), lambda problem: Chosen(study, recording, problem), transcriber, session
     )
 
 
 @transition(*AT_REST)
-def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2, *, window, session):
+def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2, *, transcriber, session):
     """Transcribes the recording of an interview of the list anew, say with
     another number of speakers. The work on the interview is thrown away
     when the transcription is over; the window says so first. If it is
@@ -204,10 +204,10 @@ def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2
         raise Refused(t("api.choose_media_first"))
     recording = Recording.of([validate_media_path(path) for path in entry["paths"]])
     study = state.study
-    return _transcribe(study, recording, speakers, "", lambda problem: Unlocked(study, problem), window, session)
+    return _transcribe(study, recording, speakers, "", lambda problem: Unlocked(study, problem), transcriber, session)
 
 
-def _transcribe(study: Study, recording: Recording, speakers: int, name: str, back, window, session: Session) -> Moved:
+def _transcribe(study: Study, recording: Recording, speakers: int, name: str, back, transcriber, session: Session) -> Moved:
     """`back` makes the state the session is in if no interview comes of
     it, from the reason why."""
 
@@ -236,18 +236,18 @@ def _transcribe(study: Study, recording: Recording, speakers: int, name: str, ba
 
         session.move(transcribing, after)
         # The transcript is in the interview file now, and nowhere else.
-        window.transcriber.reset()
+        transcriber.reset()
 
     def start() -> Moved | None:
-        reply = window.transcriber.start(list(recording.paths), study.language.code, speakers, finished)
+        reply = transcriber.start(list(recording.paths), study.language.code, speakers, finished)
         return None if reply.get("ok") else Moved(back(""), reply)
 
     return Moved(transcribing, then=start)
 
 
 @operation(Transcribing)
-def cancel_transcription(state: Transcribing, *, window):
+def cancel_transcription(state: Transcribing, *, transcriber):
     """Asks the transcription to stop. The session leaves `Transcribing`
     when it has."""
 
-    return window.transcriber.cancel()
+    return transcriber.cancel()

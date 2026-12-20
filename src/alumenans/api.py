@@ -9,8 +9,8 @@ from alumenans.session import OPERATIONS, Session
 
 
 class AppApi:
-    def __init__(self, window):
-        self._session = Session(window, view)
+    def __init__(self, window=None, transcriber=None):
+        self._session = Session(window, transcriber, view)
 
 
 def _method(name):

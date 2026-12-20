@@ -681,7 +681,7 @@ def main() -> int:
     transcriber = TranscriptionManager(worker)
     # This Window is never shown: the walk opens a hidden one of its own,
     # and nothing here opens a dialog.
-    api = AppApi(Window(transcriber))
+    api = AppApi(Window(), transcriber)
     server = Server(api._session)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failures: list[str] = []

@@ -94,8 +94,8 @@ class AppApiTests(unittest.TestCase):
         self.media = self.home / "интервью.m4a"
         self.media.touch()
         self.transcriber = FakeTranscriber()
-        self.window = Window(self.transcriber)
-        self.api = AppApi(self.window)
+        self.window = Window()
+        self.api = AppApi(self.window, self.transcriber)
         self.session = self.api._session
         # Listing a study remembers its folder; never in the real install folder.
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
@@ -754,7 +754,7 @@ class StudyLockTests(unittest.TestCase):
         self.media = self.folder / "интервью.m4a"
         self.media.touch()
         self.transcriber = FakeTranscriber()
-        self.api = AppApi(Window(self.transcriber))
+        self.api = AppApi(Window(), self.transcriber)
         self.session = self.api._session
         # Opening a study remembers it; never in the real install folder.
         self.last_folder = Path(self.temporary.name, ".last-folder")
@@ -825,7 +825,7 @@ class StudyLockTests(unittest.TestCase):
         [entry] = self.session.state.study.listing["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
-        reopened = AppApi(Window(FakeTranscriber()))
+        reopened = AppApi(Window(), FakeTranscriber())
         try:
             self.assertTrue(reopened.study_open(str(self.folder))["session"]["exists"])
             wrong = reopened.study_unlock("не тот пароль")

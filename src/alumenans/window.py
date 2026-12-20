@@ -1,6 +1,9 @@
-"""The program's window, and what an operation may use besides the session:
-the system dialogs the window opens, and the transcription manager, which
-lives exactly as long as the window."""
+"""The program's window.
+
+`Window` wraps the one pywebview window the program has. `show` opens it on
+the page and blocks until the person closes it; `ask` opens a system dialog
+for picking a file or a folder and returns the path the person chose.
+"""
 
 import os
 from pathlib import Path
@@ -8,7 +11,6 @@ from pathlib import Path
 from alumenans.i18n import t
 from alumenans.paths import RESOURCES
 from alumenans.session import Refused
-from alumenans.transcription.service import TranscriptionManager
 
 ICON = RESOURCES / "ALumenans_logo.ico"
 
@@ -35,8 +37,7 @@ def chosen_path(selected) -> Path | None:
 
 
 class Window:
-    def __init__(self, transcriber=None) -> None:
-        self.transcriber = transcriber or TranscriptionManager()
+    def __init__(self) -> None:
         # pywebview's window, once it is shown.
         self.webview = None
 
@@ -59,11 +60,6 @@ class Window:
             text_select=True,
         )
         webview.start(icon=str(ICON) if ICON.exists() else None)
-
-    def close(self) -> None:
-        """Stops a transcription that is still running."""
-
-        self.transcriber.shutdown()
 
     def ask(self, kind: str, **options) -> Path | None:
         """Opens a system dialog, "folder", "open" or "save", and returns
