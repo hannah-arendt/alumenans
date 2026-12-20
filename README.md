@@ -35,7 +35,7 @@ left in a transcript can put the respondent in danger.
 ## How it works
 
 <p align="center">
-  <img src="docs/pipeline.svg" width="760" alt="An interview recording goes through Silero VAD, then GigaAM v3 and 3D-Speaker ERes2Net, to a transcript with speaker turns. The researcher proofreads it. Natasha and GLiNER suggest personal data, the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted pseudonymization key.">
+  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through Silero VAD, then GigaAM v3 and 3D-Speaker ERes2Net, to a transcript with speaker turns. The researcher proofreads it. Natasha and GLiNER suggest personal data, the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted pseudonymization key.">
 </p>
 
 A chain of small, specialized models finds the speech, transcribes it,
