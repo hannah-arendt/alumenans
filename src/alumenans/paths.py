@@ -9,7 +9,7 @@ The program distinguishes three folders.
   icons, the dictionary of names. Travels together with the package.
 * INSTALL_ROOT — the folder the package lives in: `{app}` for an installed
   program, `src/` in a working copy. Next to it the program keeps its
-  state — the first-run mark, the log, the last folder — and, if it can
+  state — the last folder, the interface language — and, if it can
   write there, the models. It was like this before the package too, so
   already installed copies lose nothing when they update.
 
@@ -35,7 +35,7 @@ INSTALL_ROOT = (
 
 
 def state_file(name: str) -> Path:
-    """A file the program keeps next to itself (first-run mark, last folder, …)."""
+    """A file the program keeps next to itself (the last folder, the interface language)."""
 
     return INSTALL_ROOT / name
 

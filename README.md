@@ -12,8 +12,8 @@ left in a transcript can put the respondent in danger.
 ## Why ALumenans
 
 - **Private.** Recordings and transcripts never leave the laptop. The only
-  network use is the one-time download of the models: at the first launch,
-  and when a study in a language is opened for the first time. Every
+  network use is the one-time download of the models, when a study in a
+  language is opened for the first time. Every
   file the app keeps of a study is encrypted on disk, under the study's
   password.
 - **Small.** Five small open models do the work, and all of them run on an
@@ -135,9 +135,8 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 
 | Command | What it does |
 |---|---|
-| `make run` | Launch the app. The first launch downloads the models. |
+| `make run` | Launch the app. Models are downloaded when a study is first opened. |
 | `make self-test` | Check that the install works, with no window and no models. CI runs this on the built apps. |
-| `make startup-check` | Diagnose a slow or failing launch. |
 | `python -m alumenans.transcription.worker --language ru transcribe rec.m4a --output result.json --speakers 2` | Transcribe without the UI. |
 | `python -m alumenans.models ru` | Get the models of a language without the window. |
 
@@ -150,12 +149,12 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 
 Each goes to a folder of its own under `models/` next to the package when
 that folder is writable, otherwise under a per-user folder
-(`paths.models_home()`). The models that no language is in are downloaded at
-the first launch; a language's own when a study in it is first opened, or
-with `python -m alumenans.models ru`.
+(`paths.models_home()`). They are downloaded when a study in a language is
+first opened: that language's own, and with them the ones no language is in.
+`python -m alumenans.models ru` does the same without the window.
 
 **State.** The app keeps a few small files in `INSTALL_ROOT`:
-`.startup.log`, `.last-folder` and `.ui-language`. In a checkout that folder
+`.last-folder` and `.ui-language`. In a checkout that folder
 is `src/`. Set `ALUMENANS_HOME` to use another one.
 
 ## Testing
@@ -273,10 +272,9 @@ in installed builds, add a check there.
                      progress as JSON lines on stdout, result to a file
 ```
 
-### Shell: `app.py`, `launch.py`, `server.py`, `api.py`
+### Shell: `app.py`, `server.py`, `api.py`
 
-`app.py` is the entry point; `launch.py` prepares the start (build check, model
-download, setup window); `server.py` holds the HTTP `Handler`; `api.py` holds
+`app.py` is the entry point; `server.py` holds the HTTP `Handler`; `api.py` holds
 `AppApi`.
 
 `main()` starts a `ThreadingHTTPServer` on 127.0.0.1 and a pywebview window
@@ -299,14 +297,8 @@ recording chosen, an interview open) is one value, the state of the
 and `Session.call` checks that, runs it, replaces the state if the
 operation says so, and turns whatever it raised into the reply.
 
-**Launch sequence:**
-
-1. A separate setup-window process shows progress while `prepare_launch()`
-   downloads the models that no language is in.
-2. The setup window closes when the UI calls `mark_interface_ready`.
-3. If a module from `dependencies.REQUIRED_MODULES` is missing, launch
-   stops with an "incomplete build" message. Nothing gets installed at
-   runtime.
+The window opens at once: nothing is checked or downloaded before it, and
+nothing is installed at runtime.
 
 ### Paths: `paths.py`
 
@@ -366,7 +358,6 @@ A file of an earlier schema is converted when it is opened.
 ```
 src/alumenans/            the package
   app.py                  entry point: starts the server and the pywebview window
-  launch.py               build check, model download, setup window
   server.py               HTTP Handler: the screen, audio, text analysis
   api.py                  AppApi: the object the page calls, one method per operation
   session.py              the session as one value: its states, and the one function that runs an operation
@@ -374,13 +365,12 @@ src/alumenans/            the package
   shell.py                the window's dialogs and the transcription manager, for operations
   detection/              personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
-  dependencies.py         modules a build must contain
-  self_test.py            --self-test checks
+  self_test.py            --self-test checks, and the modules a build must contain
   transcription/          worker process, its manager, model-free core logic
   storage/                encrypted SQLite interview and study files
   resources/              page/ (the UI: markup, style sheet, script modules), icons
 tests/                    unittest suite
-tools/                    startup_check.py (diagnostics)
+tools/                    corpus.py (the test corpus), walk.py (walks the real page), version.py
 packaging/
   dependencies.py         pyproject deps → requirements for the builds
   standalone_python.py    python-build-standalone download helper
@@ -414,11 +404,11 @@ packaging/
   `ALUMENANS_UI_LANGUAGE`.
 - **Imports are absolute:** `from alumenans.storage.interview_store import …`.
   Mock targets use the full dotted path, e.g.
-  `patch("alumenans.launch.subprocess.run")`.
+  `patch("alumenans.models.subprocess.Popen")`.
 - **Dependencies:**
   - Every new third-party import gets an exact pin in `pyproject.toml`.
   - If the app can't start without it, also add it to `REQUIRED_MODULES` in
-    `dependencies.py`.
+    `self_test.py`.
   - Prefer the standard library. Every dependency makes the installer
     bigger, and it needs macOS arm64 wheels.
   - Every model runs on ONNX Runtime; the builds ship no other machine
@@ -430,7 +420,7 @@ packaging/
 - **Source-reading tests** locate files through `alumenans.paths.PACKAGE_DIR`
   and `RESOURCES`, not `__file__`.
 - **No console output.** The app runs under `pythonw`, with `sys.stdout`
-  and `sys.stderr` pointed at devnull. Use the startup log for diagnostics, never `print`.
+  and `sys.stderr` pointed at devnull. Use `logging` for diagnostics, never `print`.
 
 ## License
 

@@ -91,7 +91,7 @@ def study_create(state: Locked, password: str = "", language: str = "", *, sessi
 def _prepare(study: Study, session: Session) -> Moved:
     """The way from a study whose password was right to the unlocked one:
     through the download of the models of its language, if they are
-    missing, on a thread. It is the only time after the launch that the
+    missing, on a thread. It is the only time that the
     program reaches the network, and no interview file is read before it
     is over. A study whose models did not come is locked again."""
 

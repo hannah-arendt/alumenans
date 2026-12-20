@@ -20,7 +20,7 @@ import tomllib
 import unittest
 
 from alumenans import __version__
-from alumenans.dependencies import required_modules
+from alumenans.self_test import required_modules
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 
 REPO = PACKAGE_DIR.parents[1]
@@ -84,10 +84,8 @@ class DependencyTests(unittest.TestCase):
                     "but not declared in pyproject.toml",
                 )
 
-    def test_what_the_launch_checks_is_what_the_build_installs(self):
-        # The check at startup and the install at build time are two ends of
-        # one list. A module that is checked but not installed means
-        # "the build is incomplete" for every single person.
+    def test_what_the_builds_check_is_what_they_install(self):
+        # A module that is checked but not installed would fail every build.
         declared = declared_dependencies()
         for module in required_modules("darwin"):
             export = DISTRIBUTION.get(module, module).lower()
@@ -99,7 +97,7 @@ class DependencyTests(unittest.TestCase):
             encoding="utf-8"
         )
         install_at = build.find("-m pip install")
-        check_value = build.find("missing_modules()")
+        check_value = build.find("required_modules()")
         compiler_at = build.find("& $compiler $script")
         self.assertIn('packaging\\dependencies.py', build)
         self.assertGreater(install_at, 0)

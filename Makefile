@@ -13,7 +13,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private worker-help startup-check set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private worker-help set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -94,9 +94,6 @@ corpus-pull-private:
 
 worker-help: $(PY) ## Show the transcription worker's command-line options
 	$(PY) -m alumenans.transcription.worker --help
-
-startup-check: $(PY) ## Diagnose a slow or failing launch
-	$(PY) tools/startup_check.py
 
 set-version: ## Set the app version everywhere (V=x.y.z); releases pick one themselves
 	@test -n "$(V)" || { echo "Usage: make set-version V=x.y.z"; exit 1; }

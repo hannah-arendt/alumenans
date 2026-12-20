@@ -2,7 +2,6 @@
 window, for the system's dialogs, and the transcription manager."""
 
 import os
-import threading
 from pathlib import Path
 
 from alumenans.i18n import t
@@ -31,12 +30,9 @@ def chosen_path(selected) -> Path | None:
 
 
 class Shell:
-    def __init__(self, transcriber, ready_callback=None) -> None:
+    def __init__(self, transcriber) -> None:
         self.transcriber = transcriber
         self.window = None
-        self._ready_callback = ready_callback
-        self._ready = False
-        self._ready_lock = threading.Lock()
 
     def ask(self, kind: str, **options) -> Path | None:
         """Opens a system dialog, "folder", "open" or "save", and returns
@@ -48,15 +44,3 @@ class Shell:
         import webview
 
         return chosen_path(self.window.create_file_dialog(getattr(webview.FileDialog, kind.upper()), **options))
-
-    def show(self) -> None:
-        """Shows the window, once: the page says when it is ready."""
-
-        with self._ready_lock:
-            if self._ready:
-                return
-            self._ready = True
-        if self.window is not None:
-            self.window.show()
-        if self._ready_callback is not None:
-            self._ready_callback()

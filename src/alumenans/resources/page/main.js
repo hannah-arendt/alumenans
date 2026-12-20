@@ -339,18 +339,12 @@ async function bridgeReady(){
   await hear();
   renderSession();
   void loadLastStudy();
-  try {
-    await app.mark_interface_ready();
-  } catch (_error) {
-    // If the window has already been shown by the fallback route, the interface still works.
-  }
 }
 
 /* pywebview announces its bridge once, and it may do so before this module
-   has run: modules run later than the script in the page used to. The
-   window stays hidden until the page says it is ready, so a missed
-   announcement is a program that never appears. */
-if (window.pywebview && typeof window.pywebview.api.mark_interface_ready === "function"){
+   has run: modules run later than the script in the page used to. A missed
+   announcement would be a page that never hears where the person is. */
+if (window.pywebview && typeof window.pywebview.api.progress === "function"){
   void bridgeReady();
 } else {
   window.addEventListener("pywebviewready", bridgeReady, {once: true});

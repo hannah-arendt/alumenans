@@ -12,13 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
-from alumenans.launch import (
-    is_incomplete_build,
-    missing_packages,
-    prepare_launch,
-)
-from alumenans.dependencies import required_modules
-from alumenans.paths import PACKAGE_DIR
 from alumenans import i18n, languages
 from alumenans.operations.study import listed, study_payload
 from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study, Transcribing, Unlocked
@@ -741,23 +734,6 @@ class AppApiTests(unittest.TestCase):
         self.session.enter(Unlocked(self.study))
         self.assertEqual(self.api.progress(told["session"]["version"])["session"]["state"], "unlocked")
 
-    def test_interface_is_shown_only_once_when_bridge_is_ready(self):
-        shown = []
-        ready = []
-
-        class Window:
-            @staticmethod
-            def show():
-                shown.append(True)
-
-        api = AppApi(self.transcriber, ready_callback=lambda: ready.append(True))
-        api._shell.window = Window()
-
-        self.assertEqual(api.mark_interface_ready(), {"ok": True})
-        self.assertEqual(api.mark_interface_ready(), {"ok": True})
-        self.assertEqual(shown, [True])
-        self.assertEqual(ready, [True])
-
     def test_rejects_invalid_speaker_count(self):
         response = self.api.transcribe(12)
 
@@ -765,60 +741,6 @@ class AppApiTests(unittest.TestCase):
         self.assertIsNone(self.transcriber.started)
         self.assertIsInstance(self.session.state, Chosen)
 
-
-class BundledDependencyTests(unittest.TestCase):
-    """Packages ship inside the build; the program only checks them.
-
-    Previously, on a missing package or a version mismatch the program
-    called pip — on first launch, needing internet, sometimes for half an
-    hour. Now something missing means one thing: the build is damaged.
-    Installing anything at launch is not allowed."""
-
-    @staticmethod
-    def present_except(*absent):
-        return lambda module: None if module in absent else object()
-
-    def test_a_missing_module_is_reported_by_name(self):
-        with patch(
-            "alumenans.dependencies.importlib.util.find_spec",
-            side_effect=self.present_except("tokenizers", "onnx_asr"),
-        ):
-            self.assertEqual(missing_packages(), ["tokenizers", "onnx_asr"])
-
-    def test_a_complete_build_needs_nothing(self):
-        with patch(
-            "alumenans.dependencies.importlib.util.find_spec",
-            side_effect=self.present_except(),
-        ):
-            self.assertEqual(missing_packages(), [])
-
-    def test_pyobjc_is_required_on_mac_only(self):
-        self.assertIn("WebKit", required_modules("darwin"))
-        self.assertNotIn("WebKit", required_modules("win32"))
-
-    @patch("alumenans.launch.models.prepare", side_effect=AssertionError("no download is needed"))
-    @patch("alumenans.launch.missing_packages", return_value=["onnxruntime"])
-    def test_an_incomplete_build_stops_the_launch_at_once(self, _missing, _prepare):
-        answer = prepare_launch()
-        self.assertTrue(is_incomplete_build(answer), answer)
-
-    @patch("alumenans.launch.stabilize_wallpaper")
-    @patch("alumenans.launch._write_startup_log")
-    @patch("alumenans.launch.missing_packages", return_value=[])
-    def test_the_launch_stops_with_what_went_wrong_with_the_shared_models(self, _missing, _log, _wallpaper):
-        # Moving an earlier version's files and downloading are both `prepare`'s.
-        with patch("alumenans.launch.models.prepare", return_value="The file is in use.") as prepare:
-            self.assertEqual(prepare_launch(), "The file is in use.")
-            prepare.return_value = None
-            self.assertIsNone(prepare_launch())
-
-    def test_no_pip_is_left_in_the_program(self):
-        source_text = "".join(
-            (PACKAGE_DIR / name).read_text(encoding="utf-8")
-            for name in ("app.py", "launch.py", "api.py")
-        )
-        self.assertNotIn('"-m", "pip"', source_text)
-        self.assertNotIn("ALUMENANS_PACKAGES", source_text)
 
 # A fast key derivation: the real one takes a noticeable fraction of a second.
 @patch("alumenans.storage.cipher.KDF_ITERATIONS", 10)

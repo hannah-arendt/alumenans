@@ -142,7 +142,7 @@ class ContractTests(unittest.TestCase):
     def test_the_page_reaches_the_application_only_through_its_client(self):
         for name, text in MODULES.items():
             if name != "client.js":
-                self.assertNotIn("pywebview.api", text.replace("window.pywebview.api.mark_interface_ready ===", ""), name)
+                self.assertNotIn("pywebview.api", text.replace("window.pywebview.api.progress ===", ""), name)
 
 
 if __name__ == "__main__":

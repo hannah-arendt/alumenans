@@ -10,8 +10,8 @@ from alumenans.shell import Shell
 
 
 class AppApi:
-    def __init__(self, transcriber, ready_callback=None):
-        self._shell = Shell(transcriber, ready_callback)
+    def __init__(self, transcriber):
+        self._shell = Shell(transcriber)
         self._session = Session(self._shell, view)
 
 

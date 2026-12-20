@@ -38,16 +38,38 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+# The third-party modules the program cannot work without. The program does
+# not install them: the builds put them in, at the versions of
+# pyproject.toml, and check this list before they make an installer. This
+# module imports nothing but the standard library when it loads, so that
+# the build scripts can read the list.
+REQUIRED_MODULES = (
+    "natasha",
+    "pymorphy3",
+    "webview",
+    "tokenizers",
+    "onnxruntime",
+    "numpy",
+    "onnx_asr",
+    "sherpa_onnx",
+    "imageio_ffmpeg",
+    "mutagen",
+    "sqlcipher3",
+)
+# On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
+MAC_ONLY_MODULES = ("objc", "WebKit")
+
 # What must not be readable in an encrypted file.
 SAMPLE = "the title of the self-test study"
 
 
-def _check_imports() -> str:
-    from alumenans.dependencies import missing_modules, required_modules
+def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
+    """What must be in the build for this system."""
 
-    missing = missing_modules()
-    if missing:
-        raise AssertionError("not bundled: " + ", ".join(missing))
+    return REQUIRED_MODULES + (MAC_ONLY_MODULES if platform == "darwin" else ())
+
+
+def _check_imports() -> str:
     for module in required_modules():
         importlib.import_module(module)
     return f"{len(required_modules())} modules"

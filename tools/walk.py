@@ -689,8 +689,7 @@ def main() -> int:
             js_api=api,
             hidden=True,
         )
-        # The shell has no window: nothing here opens a dialog, and the page
-        # saying it is ready must not show this one.
+        # The shell has no window: nothing here opens a dialog.
         webview.start(walk, (window, api, folder, failures))
     finally:
         api._session.close()
