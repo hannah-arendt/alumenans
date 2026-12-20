@@ -6,7 +6,6 @@ import json
 import logging
 import re
 import secrets
-import socket
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -244,12 +243,7 @@ class Server(ThreadingHTTPServer):
     """The local server of one session: the recording it gives out is the
     one the session holds, the one the person chose in this window."""
 
-    def __init__(self, port, session):
-        super().__init__(("127.0.0.1", port), Handler)
+    def __init__(self, session):
+        # Port 0: the system picks a free one, and `server_port` says which.
+        super().__init__(("127.0.0.1", 0), Handler)
         self.session = session
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]

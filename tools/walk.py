@@ -39,9 +39,10 @@ from alumenans import i18n
 from alumenans.api import AppApi
 from alumenans.document.transcript import from_machine_turns
 from alumenans.operations import study as study_operations
-from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server, free_port
+from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server
 from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
 from alumenans.transcription.service import TranscriptionManager
+from alumenans.window import Window
 
 PASSWORD = "a long password"
 
@@ -678,8 +679,10 @@ def main() -> int:
     worker = home / "worker.py"
     worker.write_text(WORKER, encoding="utf-8")
     transcriber = TranscriptionManager(worker)
-    api = AppApi(transcriber)
-    server = Server(free_port(), api._session)
+    # This Window is never shown: the walk opens a hidden one of its own,
+    # and nothing here opens a dialog.
+    api = AppApi(Window(transcriber))
+    server = Server(api._session)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failures: list[str] = []
     try:
@@ -689,7 +692,6 @@ def main() -> int:
             js_api=api,
             hidden=True,
         )
-        # The shell has no window: nothing here opens a dialog.
         webview.start(walk, (window, api, folder, failures))
     finally:
         api._session.close()

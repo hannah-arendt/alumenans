@@ -272,7 +272,7 @@ in installed builds, add a check there.
                      progress as JSON lines on stdout, result to a file
 ```
 
-### Shell: `app.py`, `server.py`, `api.py`
+### Shell: `app.py`, `window.py`, `server.py`, `api.py`
 
 `app.py` is the entry point; `server.py` holds the HTTP `Handler`; `api.py` holds
 `AppApi`.
@@ -362,7 +362,7 @@ src/alumenans/            the package
   api.py                  AppApi: the object the page calls, one method per operation
   session.py              the session as one value: its states, and the one function that runs an operation
   operations/             what the window can ask of Python, each naming the states it runs in
-  shell.py                the window's dialogs and the transcription manager, for operations
+  window.py               the pywebview window, its dialogs and the transcription manager, for operations
   detection/              personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   self_test.py            --self-test checks, and the modules a build must contain

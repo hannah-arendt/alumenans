@@ -24,7 +24,6 @@ MESSAGES = {
     'http.no_screen': 'The page (resources/page/index.html) was not found in the program',
     'http.not_found': 'no such address',
     'key.wrong_password': 'Wrong password.',
-    'launch.no_screen': 'The page (resources/page/index.html) is missing from the program.\nInstall the program again.',
     'launch.window_failed': 'Could not open the program window.',
     'project.open_failed': 'Could not open the project file: {error}',
     'project.other_language': 'This interview is in another language than the study.',

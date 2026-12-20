@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 
 @transition(NoStudy, Locked, Preparing, *AT_REST)
-def study_open(state: State, folder: str = "", *, shell):
+def study_open(state: State, folder: str = "", *, window):
     """Chooses the study folder. Without a path, opens the folder picker.
 
     Nothing is read or written yet: the study opens with its password,
@@ -52,7 +52,7 @@ def study_open(state: State, folder: str = "", *, shell):
     study_create. The session's view says which of the two the folder needs."""
 
     if not folder:
-        folder = shell.ask("folder")
+        folder = window.ask("folder")
         if folder is None:
             return {"cancelled": True}
     chosen = Path(folder).expanduser()

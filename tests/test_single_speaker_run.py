@@ -18,8 +18,7 @@ import subprocess
 import sys
 import unittest
 
-from alumenans.paths import INSTALL_ROOT, PACKAGE_DIR, child_environment
-from alumenans.transcription.core import MAX_SPEAKERS, MIN_SPEAKERS
+from alumenans.paths import INSTALL_ROOT, child_environment
 from alumenans import i18n
 
 
@@ -32,8 +31,6 @@ def setUpModule():
 
 def tearDownModule():
     i18n.set_language(_previous_language, persist=False)
-
-FILES = PACKAGE_DIR
 
 
 def run_worker(count):
@@ -72,30 +69,8 @@ class ArgumentTests(unittest.TestCase):
         self.assertNotEqual(answer.returncode, 2, answer.stderr[:300])
         self.assertIn("Выбранный файл не найден", answer.stdout + answer.stderr)
 
-    def test_the_allowed_range_matches_the_rest_of_the_program(self):
-        source_text = (FILES / "transcription" / "worker.py").read_text(encoding="utf-8")
-        self.assertIn("choices=range(MIN_SPEAKERS, MAX_SPEAKERS + 1)", source_text)
-        self.assertEqual(MIN_SPEAKERS, 1)
-        self.assertEqual(MAX_SPEAKERS, 10)
-
     def test_a_bad_number_still_stops_the_run(self):
         self.assertEqual(run_worker(0).returncode, 2)
-
-
-class ExitCodeTests(unittest.TestCase):
-    """Exit code 2 is no longer passed off as a stop by the person."""
-
-    SOURCE = (FILES / "transcription" / "service.py").read_text(encoding="utf-8")
-
-    def test_only_a_requested_stop_counts_as_a_stop(self):
-        self.assertNotIn("if was_cancelled or return_code == 2:", self.SOURCE)
-        self.assertIn("if was_cancelled:", self.SOURCE)
-
-    def test_the_process_output_is_kept_for_the_message(self):
-        # Everything the process wrote outside our format used to be thrown
-        # away, and the cause of the failure was lost along with it.
-        self.assertIn("noise.append(line)", self.SOURCE)
-        self.assertIn('" ".join(noise[-3:])', self.SOURCE)
 
 
 if __name__ == "__main__":

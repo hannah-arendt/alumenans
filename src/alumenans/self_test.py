@@ -121,11 +121,11 @@ def _check_http() -> str:
 
     from alumenans import server as http
 
-    server = http.Server(http.free_port(), Session())
+    server = http.Server(Session())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Never go through a proxy for loopback, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    base = f"http://127.0.0.1:{server.server_address[1]}"
+    base = f"http://127.0.0.1:{server.server_port}"
     try:
         with opener.open(base + "/", timeout=30) as response:
             screen = response.read()

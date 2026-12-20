@@ -18,6 +18,7 @@ from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study,
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import InterviewStore
 from alumenans.storage.study_store import study_path_for
+from alumenans.window import Window
 
 
 def transcription(*turns):
@@ -93,7 +94,8 @@ class AppApiTests(unittest.TestCase):
         self.media = self.home / "интервью.m4a"
         self.media.touch()
         self.transcriber = FakeTranscriber()
-        self.api = AppApi(self.transcriber)
+        self.window = Window(self.transcriber)
+        self.api = AppApi(self.window)
         self.session = self.api._session
         # Listing a study remembers its folder; never in the real install folder.
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
@@ -132,15 +134,15 @@ class AppApiTests(unittest.TestCase):
     def saving_to(self, target):
         """The window, with a save dialog in which the person chooses `target`."""
 
-        class Window:
+        class Webview:
             asked = None
 
-            def create_file_dialog(window, kind, **options):
-                window.asked = options
+            def create_file_dialog(webview, kind, **options):
+                webview.asked = options
                 return target and str(target)
 
-        self.api._shell.window = Window()
-        return self.api._shell.window
+        self.window.webview = Webview()
+        return self.window.webview
 
     def texts_of_the_file(self):
         """The turns in the one interview file of the study, as it stands."""
@@ -752,7 +754,7 @@ class StudyLockTests(unittest.TestCase):
         self.media = self.folder / "интервью.m4a"
         self.media.touch()
         self.transcriber = FakeTranscriber()
-        self.api = AppApi(self.transcriber)
+        self.api = AppApi(Window(self.transcriber))
         self.session = self.api._session
         # Opening a study remembers it; never in the real install folder.
         self.last_folder = Path(self.temporary.name, ".last-folder")
@@ -823,7 +825,7 @@ class StudyLockTests(unittest.TestCase):
         [entry] = self.session.state.study.listing["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
-        reopened = AppApi(FakeTranscriber())
+        reopened = AppApi(Window(FakeTranscriber()))
         try:
             self.assertTrue(reopened.study_open(str(self.folder))["session"]["exists"])
             wrong = reopened.study_unlock("не тот пароль")

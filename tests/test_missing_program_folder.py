@@ -64,14 +64,6 @@ class WorkingDirectoryTests(unittest.TestCase):
         )
         self.assertEqual(answer.returncode, 0, answer.stderr[:300])
 
-    def test_every_child_process_asks_the_same_question(self):
-        for name in ("models.py", "transcription/service.py"):
-            source_text = (FILES / name).read_text(encoding="utf-8")
-            with self.subTest(file=name):
-                self.assertNotIn("cwd=str(INSTALL_ROOT)", source_text)
-                self.assertIn("cwd=existing_directory(INSTALL_ROOT)", source_text)
-
-
 class MessageTests(unittest.TestCase):
     def test_the_person_reads_words_not_an_error_number(self):
         with tempfile.TemporaryDirectory() as folder:

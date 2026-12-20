@@ -24,7 +24,6 @@ MESSAGES = {
     'http.no_screen': 'В программе не найдена страница (resources/page/index.html)',
     'http.not_found': 'нет такого адреса',
     'key.wrong_password': 'Пароль не подходит.',
-    'launch.no_screen': 'В программе нет страницы (resources/page/index.html).\nУстановите программу заново.',
     'launch.window_failed': 'Не удалось открыть окно программы.',
     'project.open_failed': 'Не удалось открыть проектный файл: {error}',
     'project.other_language': 'Это интервью на другом языке, чем исследование.',

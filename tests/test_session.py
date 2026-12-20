@@ -195,12 +195,12 @@ class DispatcherTests(unittest.TestCase):
 
         self.assertEqual(self.session.call("start"), {"ok": False, "kind": "refused", "error": "Busy."})
 
-    def test_the_shell_is_given_to_the_operation_that_asks_for_it(self):
+    def test_the_window_is_given_to_the_operation_that_asks_for_it(self):
         @operation()
-        def ask(state, question, *, shell):
-            return {"answer": f"{shell}: {question}"}
+        def ask(state, question, *, window):
+            return {"answer": f"{window}: {question}"}
 
-        self.assertEqual(Session("the shell").call("ask", "why")["answer"], "the shell: why")
+        self.assertEqual(Session("the window").call("ask", "why")["answer"], "the window: why")
 
 
 class ApiTests(unittest.TestCase):

@@ -19,7 +19,7 @@ from alumenans.storage.cipher import StudySecret
 class WindowErrorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = server.Server(0, Session())
+        cls.server = server.Server(Session())
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
 

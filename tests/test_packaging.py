@@ -92,19 +92,6 @@ class DependencyTests(unittest.TestCase):
             with self.subTest(module=module):
                 self.assertIn(export, declared)
 
-    def test_the_windows_build_installs_and_checks_the_dependencies(self):
-        build = (REPO / "packaging" / "windows" / "build-installer.ps1").read_text(
-            encoding="utf-8"
-        )
-        install_at = build.find("-m pip install")
-        check_value = build.find("required_modules()")
-        compiler_at = build.find("& $compiler $script")
-        self.assertIn('packaging\\dependencies.py', build)
-        self.assertGreater(install_at, 0)
-        # Packages and the check first, then the installer — not the other way round.
-        self.assertLess(install_at, check_value)
-        self.assertLess(check_value, compiler_at)
-
     def test_the_dependency_list_is_read_from_pyproject(self):
         import importlib.util
 

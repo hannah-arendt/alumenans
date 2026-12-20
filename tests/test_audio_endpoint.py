@@ -52,7 +52,7 @@ class AudioEndpointTests(unittest.TestCase):
         cls.payload = bytes(range(256)) * 64
         cls.media.write_bytes(cls.payload)
         cls.session = Session()
-        cls.server = server.Server(0, cls.session)
+        cls.server = server.Server(cls.session)
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
