@@ -149,7 +149,7 @@ class InstallerContentsTests(unittest.TestCase):
                 self.assertRegex(languages, rf'Name: "{name}";[^\n]*InfoBeforeFile: "{re.escape(info)}"')
                 self.assertTrue((INSTALLER.parent / info).is_file(), info)
         # The installer's language seeds the program's, without overriding a later choice.
-        self.assertIn("{app}\\.ui-language", self.script)
+        self.assertIn("\\.ui-language", self.script)
         self.assertIn("if not FileExists(LanguageFile)", self.script)
 
     def test_an_upgrade_replaces_the_code_whole(self):

@@ -82,9 +82,9 @@ nothing: it moves the files that `transcribe` and `run` left in `out/`, so
 what is accepted is what was looked at. After a new transcript is accepted,
 run again: the flags are made on the accepted transcript.
 
-The models are taken from this checkout's models folder (`src/models/`).
-`python -m alumenans.models ru` puts the models of a language there.
-`ALUMENANS_MODELS` names another models folder, such as an installed copy's.
+The models are taken from the app's data folder, which a checkout shares
+with an installed copy. `python -m alumenans.models ru` gets the models of
+a language if they are not there yet.
 
 `detectors` prints Markdown tables and lists to read
 (`tools/corpus_detectors.py`), for the cases of each language apart, with

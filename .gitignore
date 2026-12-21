@@ -13,7 +13,8 @@ dist/
 .venv/
 .pytest_cache/
 
-# Program state when it runs from a source checkout (INSTALL_ROOT = src/)
+# What earlier versions wrote next to the code in a checkout. The app now
+# keeps it in its per-user data folder.
 src/.*
 src/models
 src/tools/

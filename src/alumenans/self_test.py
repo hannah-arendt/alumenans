@@ -55,6 +55,7 @@ REQUIRED_MODULES = (
     "imageio_ffmpeg",
     "mutagen",
     "sqlcipher3",
+    "platformdirs",
 )
 # On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
 MAC_ONLY_MODULES = ("objc", "WebKit")
@@ -162,14 +163,13 @@ def _check_http() -> str:
 
 
 def _check_worker_process() -> str:
-    from alumenans.paths import INSTALL_ROOT, child_environment, existing_directory, worker_python
+    from alumenans.paths import child_environment, worker_python
     from alumenans.transcription.service import WORKER_MODULE
 
     from alumenans import languages
 
     answer = subprocess.run(
         [str(worker_python()), "-m", WORKER_MODULE, "--language", languages.codes()[0], "check"],
-        cwd=existing_directory(INSTALL_ROOT),
         env=child_environment(),
         capture_output=True,
         text=True,
@@ -263,11 +263,12 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
 
 def run() -> int:
     from alumenans import __version__
-    from alumenans.paths import INSTALL_ROOT
+    from alumenans.paths import PACKAGE_DIR, data_dir
 
     print(f"ALumenans {__version__} self-test")
     print(f"python: {sys.executable} ({sys.version.split()[0]}, {sys.platform})")
-    print(f"install root: {INSTALL_ROOT}")
+    print(f"package: {PACKAGE_DIR}")
+    print(f"data folder: {data_dir()}")
     failures = 0
     for name, check in CHECKS:
         started = time.monotonic()

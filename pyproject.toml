@@ -28,6 +28,8 @@ dependencies = [
     "sherpa-onnx-bin==1.13.4",
     "imageio-ffmpeg==0.6.0",
     "mutagen==1.47.0",
+    # Finds the per-user folder where the app keeps what it writes.
+    "platformdirs==4.16.0",
     # SQLCipher: the study and interview files are encrypted SQLite.
     "sqlcipher3==0.6.5",
     # On the Mac the window is a WKWebView, which pywebview reaches through pyobjc.

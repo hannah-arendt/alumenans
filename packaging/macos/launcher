@@ -21,7 +21,7 @@ program="$app/alumenans/__main__.py"
 python="$resources/python/bin/python3"
 
 # Dialog language: the one chosen in the program, otherwise the system's.
-lang="$(cat "$app/.ui-language" 2>/dev/null)"
+lang="$(cat "$HOME/Library/Application Support/ALumenans/.ui-language" 2>/dev/null)"
 if [ -z "$lang" ]; then
   case "$(/usr/bin/defaults read -g AppleLanguages 2>/dev/null | sed -n '2p' | tr -d ' ",')" in
     ru*) lang=ru ;;

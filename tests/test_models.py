@@ -10,13 +10,14 @@ from unittest.mock import patch
 
 from alumenans import languages, models
 from alumenans.detection.detectors import GLINER
-from alumenans.models import Model, once_in
+from alumenans.models import Model
 
 
 class ModelTests(unittest.TestCase):
     def setUp(self):
-        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(patch.dict(os.environ, {"ALUMENANS_MODELS": str(self.home)}))
+        data = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, {"ALUMENANS_DATA": str(data)}))
+        self.home = data / "models"
 
     def put(self, *paths):
         for path in paths:
@@ -30,40 +31,6 @@ class ModelTests(unittest.TestCase):
         self.assertFalse(model.ready())
         self.put("speech/voices.onnx")
         self.assertTrue(model.ready())
-
-    def test_what_an_earlier_version_kept_elsewhere_is_brought_over(self):
-        speech = Model("speech", {"someone/speech": ("speech.onnx",)}, formerly=once_in("transcriber/asr"))
-        self.put("transcriber/asr/speech.onnx")
-        models.bring_over([speech])
-        self.assertTrue(speech.ready())
-        self.assertFalse((self.home / "transcriber" / "asr").exists())
-        # Once there, nothing is moved again.
-        self.put("transcriber/asr/speech.onnx")
-        models.bring_over([speech])
-        self.assertTrue((self.home / "transcriber" / "asr" / "speech.onnx").is_file())
-
-    def test_what_an_earlier_version_left_that_is_of_no_use_is_deleted_once(self):
-        cache = self.home / "shared-cache"
-        old = (
-            "shared-cache/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
-            "shared-cache/models--microsoft--mdeberta-v3-base/snapshots/abc/spm.model",
-        )
-        self.put(
-            *old,
-            "shared-cache/models--somebody--else/snapshots/abc/weights",
-            "gliner-multi-v2.1/models--urchade--gliner_multi-v2.1/snapshots/abc/model.safetensors",
-            "gliner-multi-v2.1/.locks/models--urchade--gliner_multi-v2.1/abc.lock",
-        )
-        with patch.dict(os.environ, {"HF_HUB_CACHE": str(cache)}):
-            models.bring_over([GLINER])
-            # Only the model's own repositories leave the shared cache.
-            self.assertEqual([path.name for path in cache.iterdir()], ["models--somebody--else"])
-            self.assertEqual(list(GLINER.folder.iterdir()), [])
-            # Once the model is there, what another program puts in the
-            # same place is not the program's to delete.
-            self.put(*old, "gliner-multi-v2.1/onnx/model.onnx", "gliner-multi-v2.1/tokenizer.json")
-            models.bring_over([GLINER])
-            self.assertEqual(len(list(cache.iterdir())), 3)
 
     def test_a_download_puts_each_repository_where_the_model_is_looked_for(self):
         def fetched(repository, allow_patterns, local_dir):
@@ -93,8 +60,8 @@ class ModelTests(unittest.TestCase):
 
     def test_nothing_is_started_when_the_models_are_there(self):
         with patch("alumenans.models.missing", return_value=[]), patch(
-            "alumenans.models.bring_over"
-        ), patch("alumenans.models.subprocess.Popen", side_effect=AssertionError("no download is needed")):
+            "alumenans.models.subprocess.Popen", side_effect=AssertionError("no download is needed")
+        ):
             self.assertIsNone(models.prepare(languages.get("ru")))
             self.assertIsNone(models.prepare())
 

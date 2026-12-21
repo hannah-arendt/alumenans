@@ -189,6 +189,42 @@ Two things take long and end on their own: the download of models (`Preparing`) 
 2. When the work ends, the thread calls `session.move(before, make)`. This changes the state to the one that `make` returns, but only if the session is still in the state `before`. If the user has meanwhile gone somewhere else, nothing happens.
 3. The frontend learns of the change by polling. While something is running, it calls the `progress` operation on a timer. The reply reports the progress, and includes the new description of the session if the state has changed since the frontend last saw it.
 
+## Packaging
+
+<!-- TODO: how the Windows installer and the macOS app are built, what CI runs, and how a release is made. -->
+
+### Where the app keeps its files
+
+The app reads its own code and resources from wherever it is installed, and never writes there. Everything that it writes goes to one of two places.
+
+**A study folder** is chosen by the user. It holds the study file and one file for each interview, all encrypted. The app writes nothing about a study anywhere else.
+
+**The data folder** holds what belongs to the app and not to any study:
+
+| File | Contents |
+|---|---|
+| `models/` | The downloaded models, several gigabytes. |
+| `.ui-language` | The interface language that the user chose. |
+| `.last-folder` | The study folder that was open last, offered again at the next start. |
+
+The data folder is the standard place for application data on each platform:
+
+| Platform | Data folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\ALumenans` |
+| macOS | `~/Library/Application Support/ALumenans` |
+| Linux | `~/.local/share/ALumenans` |
+
+An installed app and a repository checkout use the same folder, so the models are downloaded once. To use another folder, for example in a test, set the environment variable `ALUMENANS_DATA`.
+
+On Windows the uninstaller removes the data folder. On a Mac the user deletes it by hand.
+
+### The self-test
+
+`python -m alumenans --self-test` (or `make self-test`) checks that a build works, without opening a window and without any models. CI runs it on the installed Windows program and on the unpacked macOS app, because some faults appear only there: a package that was left out of the build, a native library built for the wrong platform, a file that lost its permission to execute.
+
+A new package that the app cannot start without must be added to `REQUIRED_MODULES` in the same file. Both build scripts read that list.
+
 ## Tools
 
 ### Module graph

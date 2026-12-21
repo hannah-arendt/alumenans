@@ -27,7 +27,6 @@ from typing import Callable, Sequence
 
 from alumenans import languages, models
 from alumenans.models import Speech
-from alumenans.paths import INSTALL_ROOT
 from alumenans.transcription.core import (
     MAX_SPEAKERS,
     MIN_SPEAKERS,
@@ -169,13 +168,8 @@ CancelCallback = Callable[[], bool]
 
 def get_ffmpeg_executable() -> Path:
     configured = os.environ.get("TRANSCRIBER_FFMPEG")
-    candidates = [
-        Path(configured) if configured else None,
-        INSTALL_ROOT / "tools" / "ffmpeg.exe",
-    ]
-    for candidate in candidates:
-        if candidate and candidate.is_file():
-            return candidate.resolve()
+    if configured and Path(configured).is_file():
+        return Path(configured).resolve()
 
     try:
         import imageio_ffmpeg

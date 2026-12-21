@@ -1,20 +1,18 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Where things live: one place instead of `Path(__file__)` in every module.
+"""Where the app's files are on disk, and how to start a child process.
 
-The program distinguishes three folders.
+The app reads files from one place and writes files to another:
 
-* PACKAGE_DIR — the `alumenans` package itself, code only.
-* RESOURCES — what the program reads but does not write: the screen,
-  icons, the dictionary of names. Travels together with the package.
-* INSTALL_ROOT — the folder the package lives in: `{app}` for an installed
-  program, `src/` in a working copy. Next to it the program keeps its
-  state — the last folder, the interface language — and, if it can
-  write there, the models. It was like this before the package too, so
-  already installed copies lose nothing when they update.
+* `RESOURCES` is inside the package. It holds the files that the app reads
+  but never writes: the frontend (`PAGE`) and the icons.
+* `data_dir()` is a folder of the user's own, outside the app. Everything
+  that the app writes goes there: the downloaded models (`models_home`) and
+  two small files that remember the interface language and the last study
+  folder (`state_file`). The app never writes next to its own code.
 
-The ALUMENANS_HOME environment variable overrides INSTALL_ROOT — for
-tests and for running from a folder that cannot be written to.
+Studies are not here: a study lives in the folder that the user chose for it.
+
+The second half of the module is what every child process needs: which
+Python to run it with, and its environment.
 """
 
 from __future__ import annotations
@@ -25,45 +23,54 @@ from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 RESOURCES = PACKAGE_DIR / "resources"
-# The window's page: its markup, its style sheet and its scripts.
+# The frontend: its markup, its style sheet and its scripts.
 PAGE = RESOURCES / "page"
-INSTALL_ROOT = (
-    Path(os.environ["ALUMENANS_HOME"]).expanduser().resolve()
-    if os.environ.get("ALUMENANS_HOME", "").strip()
-    else PACKAGE_DIR.parent
-)
+
+# The environment variable that names another folder for `data_dir`.
+DATA_ENV_VAR = "ALUMENANS_DATA"
+
+
+def data_dir() -> Path:
+    """Returns the folder where the app keeps everything that it writes.
+
+    It is the standard per-user folder for application data:
+
+    * Windows: `%LOCALAPPDATA%\\ALumenans`
+    * macOS: `~/Library/Application Support/ALumenans`
+    * Linux: `~/.local/share/ALumenans`
+
+    It is the same folder however the app was started: installed, or from
+    a checkout. Set `ALUMENANS_DATA` to use another folder, for example in
+    a test. The folder may not exist yet."""
+
+    named = os.environ.get(DATA_ENV_VAR, "").strip()
+    if named:
+        return Path(named).expanduser().resolve()
+    import platformdirs
+
+    return Path(platformdirs.user_data_dir("ALumenans", appauthor=False))
 
 
 def state_file(name: str) -> Path:
-    """A file the program keeps next to itself (the last folder, the interface language)."""
+    """Returns the path of a small file in `data_dir()`, such as
+    `.ui-language`. Create the folder before writing the file."""
 
-    return INSTALL_ROOT / name
+    return data_dir() / name
 
 
 def models_home() -> Path:
-    """Where the models live, each in a folder of its own
-    (`alumenans.models`): next to the program, if it is writable.
+    """Returns the folder that holds the downloaded models. Each model has
+    a folder of its own inside it (see `alumenans.models`)."""
 
-    On the Mac the program usually ends up in /Applications, which an
-    ordinary user cannot write to, while the models are large and are
-    downloaded. In that case they go to the Application Support folder in
-    the home directory. ALUMENANS_MODELS names another folder."""
-
-    if os.environ.get("ALUMENANS_MODELS", "").strip():
-        return Path(os.environ["ALUMENANS_MODELS"]).expanduser().resolve()
-    beside = INSTALL_ROOT / "models"
-    if beside.is_dir() or os.access(INSTALL_ROOT, os.W_OK):
-        return beside
-    if sys.platform == "darwin":
-        home = Path.home() / "Library" / "Application Support" / "ALumenans"
-    else:
-        home = Path.home() / ".alumenans"
-    return home / "models"
+    return data_dir() / "models"
 
 
 def worker_python() -> Path:
-    """The interpreter a child process is started with: this one, or its
-    console twin when the program runs without a console."""
+    """Returns the Python interpreter to start a child process with.
+
+    It is the interpreter that runs the app. On Windows the app runs under
+    `pythonw.exe`, which has no console; the child gets `python.exe` from
+    the same folder instead."""
 
     # Without resolve(): in a virtualenv, python is a symlink to the base
     # interpreter, and following it starts the child outside the venv,
@@ -76,38 +83,20 @@ def worker_python() -> Path:
     return executable
 
 
-def existing_directory(path: str | Path) -> str | None:
-    """Working directory for the child process, but only if it still exists.
-
-    On a Mac, an app launched from Downloads may be run by the system from
-    its own copy, which it makes and removes by itself. The program's
-    folder then disappears while it is running, and starting the child
-    process fails with "[Errno 2] No such file or directory", with no hint
-    of what happened.
-
-    The child process doesn't need a working directory: all paths are
-    passed to it in full, and it finds its own folder from its location."""
-
-    try:
-        return str(path) if Path(path).is_dir() else None
-    except OSError:
-        return None
-
-
 def child_environment(base: dict | None = None) -> dict:
-    """Environment for a child process in which `python -m alumenans…` finds the package.
+    """Returns the environment for a child process.
 
-    Child processes are started as modules of the package, not as files: a
-    file inside the package that is run directly cannot see its neighbours.
-    So that `-m` works from any working folder (or with none at all — the
-    folder may have been deleted), INSTALL_ROOT is put first in PYTHONPATH."""
+    A child is started as a module of the package (`python -m alumenans…`),
+    so it must be able to import the package. The folder that contains the
+    package is therefore put first in `PYTHONPATH`. The child is also told
+    the interface language, so that its messages match the window's.
+
+    A child is given no working directory, and does not need one: every
+    path is passed to it in full."""
 
     environment = dict(os.environ if base is None else base)
     previous = environment.get("PYTHONPATH", "")
-    environment["PYTHONPATH"] = (
-        str(INSTALL_ROOT) + (os.pathsep + previous if previous else "")
-    )
-    # The child speaks the same interface language (progress, errors).
+    environment["PYTHONPATH"] = str(PACKAGE_DIR.parent) + (os.pathsep + previous if previous else "")
     from alumenans import i18n
 
     environment[i18n.ENV_VAR] = i18n.get_language()

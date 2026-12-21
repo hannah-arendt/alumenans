@@ -363,6 +363,7 @@ def _remember_folder(folder) -> None:
     """The study folder is chosen once, not on every launch."""
 
     try:
+        LAST_FOLDER.parent.mkdir(parents=True, exist_ok=True)
         LAST_FOLDER.write_text(str(folder), encoding="utf-8")
     except OSError:
         pass

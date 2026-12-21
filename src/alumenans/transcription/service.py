@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from alumenans.paths import INSTALL_ROOT, child_environment, existing_directory, worker_python
+from alumenans.paths import child_environment, worker_python
 from alumenans.transcription.core import (
     TranscriptionError,
     validate_media_path,
@@ -314,7 +314,6 @@ class TranscriptionManager:
                 ]
                 process = subprocess.Popen(
                     command,
-                    cwd=existing_directory(INSTALL_ROOT),
                     stdin=subprocess.DEVNULL,
                     # Separate streams: the transcript travels on stdout as one
                     # long line, and a library's message on stderr must not be

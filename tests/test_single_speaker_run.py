@@ -18,7 +18,7 @@ import subprocess
 import sys
 import unittest
 
-from alumenans.paths import INSTALL_ROOT, child_environment
+from alumenans.paths import child_environment
 from alumenans import i18n
 
 
@@ -55,7 +55,6 @@ def run_worker(count):
         ],
         capture_output=True,
         text=True,
-        cwd=str(INSTALL_ROOT),
         env=child_environment(),
         timeout=120,
     )

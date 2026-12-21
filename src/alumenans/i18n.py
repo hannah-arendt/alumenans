@@ -108,6 +108,7 @@ def set_language(code, *, persist: bool = True) -> str:
     os.environ[ENV_VAR] = chosen
     if persist:
         try:
+            language_file().parent.mkdir(parents=True, exist_ok=True)
             language_file().write_text(chosen, encoding="utf-8")
         except OSError:
             pass

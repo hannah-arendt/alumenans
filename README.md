@@ -147,15 +147,15 @@ Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
 - GLiNER (`urchade/gliner_multi-v2.1`, as exported for ONNX Runtime in
   `onnx-community/gliner_multi-v2.1`) for named entities.
 
-Each goes to a folder of its own under `models/` next to the package when
-that folder is writable, otherwise under a per-user folder
-(`paths.models_home()`). They are downloaded when a study in a language is
+Each goes to a folder of its own under `models/` in the app's per-user data
+folder (`paths.models_home()`). They are downloaded when a study in a language is
 first opened: that language's own, and with them the ones no language is in.
 `python -m alumenans.models ru` does the same without the window.
 
-**State.** The app keeps a few small files in `INSTALL_ROOT`:
-`.last-folder` and `.ui-language`. In a checkout that folder
-is `src/`. Set `ALUMENANS_HOME` to use another one.
+**State.** The app keeps two small files, `.last-folder` and
+`.ui-language`, in the same per-user data folder (`paths.data_dir()`). A
+checkout and an installed copy share it. Set `ALUMENANS_DATA` to use
+another one.
 
 ## Testing
 
@@ -303,12 +303,11 @@ nothing is installed at runtime.
 ### Paths: `paths.py`
 
 - `RESOURCES`: the read-only files that ship with the package.
-- `INSTALL_ROOT`: the folder that contains the package. That is `{app}`
-  when installed, `src/` in a checkout, or `ALUMENANS_HOME` if set. Mutable
-  state lives here.
+- `data_dir()`: the per-user folder for everything the app writes outside
+  a study: the models and two state files.
 - `state_file()`: returns the path of a state file.
 - `child_environment()`: child processes start as modules (`-m alumenans`,
-  `-m alumenans.transcription.worker`), and this puts `INSTALL_ROOT` on
+  `-m alumenans.transcription.worker`), and this puts the folder that contains the package on
   their `PYTHONPATH`. Never run a file inside the package directly, because
   its imports would break.
 

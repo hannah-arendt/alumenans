@@ -50,6 +50,7 @@ version and build configuration.
 - ipymarkup
 - natasha, navec, razdel, slovnet, yargy
 - onnx-asr, onnxruntime
+- platformdirs
 - pymorphy2, pymorphy2-dicts-ru, pymorphy3, pymorphy3-dicts-ru
 - PyYAML, setuptools
 - on the Mac: the pyobjc packages (pyobjc-core and the Cocoa, Quartz,
