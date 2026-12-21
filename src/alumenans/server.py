@@ -52,11 +52,18 @@ SESSION_PARAMETER = "session"
 
 
 def page_file(path: str) -> Path | None:
-    """The file of the page folder that an address like /page/main.js names."""
+    """Returns the frontend file that an address like `/page/main.js` names,
+    or None if the address names no such file.
+
+    Only a plain file name is accepted. Anything that could lead out of the
+    frontend's folder is refused: a slash, a backslash, or a colon, which
+    on Windows starts a drive or a network share."""
 
     name = path.removeprefix("/page/")
+    if path != "/page/" + name or not re.fullmatch(r"[\w.-]+", name, re.ASCII):
+        return None
     file = PAGE / name
-    if path != "/page/" + name or "/" in name or file.suffix not in PAGE_TYPES or not file.is_file():
+    if file.suffix not in PAGE_TYPES or not file.is_file():
         return None
     return file
 

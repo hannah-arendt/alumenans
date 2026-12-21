@@ -18,6 +18,19 @@ class DataFolderTests(unittest.TestCase):
         self.assertEqual(paths.models_home().parent, paths.data_dir())
         self.assertEqual(paths.state_file(".ui-language").parent, paths.data_dir())
 
+    def test_each_system_has_its_standard_folder(self):
+        home = Path.home()
+        wanted = {
+            "darwin": ({"XDG_DATA_HOME": "/elsewhere"}, home / "Library" / "Application Support" / "ALumenans"),
+            "win32": ({"LOCALAPPDATA": str(home / "Local")}, home / "Local" / "ALumenans"),
+            "linux": ({"XDG_DATA_HOME": ""}, home / ".local" / "share" / "ALumenans"),
+        }
+        for system, (variables, folder) in wanted.items():
+            with self.subTest(system=system), patch.object(paths.sys, "platform", system), patch.dict(
+                os.environ, {paths.DATA_ENV_VAR: "", **variables}
+            ):
+                self.assertEqual(paths.data_dir(), folder)
+
     def test_the_variable_names_another_folder(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {paths.DATA_ENV_VAR: folder}):
             self.assertEqual(paths.data_dir(), Path(folder).resolve())

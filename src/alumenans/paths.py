@@ -37,18 +37,26 @@ def data_dir() -> Path:
 
     * Windows: `%LOCALAPPDATA%\\ALumenans`
     * macOS: `~/Library/Application Support/ALumenans`
-    * Linux: `~/.local/share/ALumenans`
+    * Linux: `$XDG_DATA_HOME/ALumenans`, which is `~/.local/share/ALumenans`
+      unless the user set that variable
 
     It is the same folder however the app was started: installed, or from
     a checkout. Set `ALUMENANS_DATA` to use another folder, for example in
-    a test. The folder may not exist yet."""
+    a test. The folder may not exist yet.
+
+    The Mac launcher and the Windows installer name the same folders, so a
+    change here must be made there too."""
 
     named = os.environ.get(DATA_ENV_VAR, "").strip()
     if named:
         return Path(named).expanduser().resolve()
-    import platformdirs
-
-    return Path(platformdirs.user_data_dir("ALumenans", appauthor=False))
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "ALumenans"
 
 
 def state_file(name: str) -> Path:

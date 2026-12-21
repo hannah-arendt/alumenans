@@ -28,8 +28,6 @@ dependencies = [
     "sherpa-onnx-bin==1.13.4",
     "imageio-ffmpeg==0.6.0",
     "mutagen==1.47.0",
-    # Finds the per-user folder where the app keeps what it writes.
-    "platformdirs==4.16.0",
     # SQLCipher: the study and interview files are encrypted SQLite.
     "sqlcipher3==0.6.5",
     # On the Mac the window is a WKWebView, which pywebview reaches through pyobjc.
@@ -53,12 +51,6 @@ linux-gui = [
     "PyQt6-WebEngine==6.140.1; sys_platform == 'linux'",
     "qtpy==2.4.3; sys_platform == 'linux'",
 ]
-
-[project.gui-scripts]
-alumenans = "alumenans.app:main"
-
-[project.scripts]
-alumenans-worker = "alumenans.transcription.worker:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

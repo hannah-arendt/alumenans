@@ -55,7 +55,6 @@ REQUIRED_MODULES = (
     "imageio_ffmpeg",
     "mutagen",
     "sqlcipher3",
-    "platformdirs",
 )
 # On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
 MAC_ONLY_MODULES = ("objc", "WebKit")
@@ -73,7 +72,10 @@ def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
 def _check_imports() -> str:
     for module in required_modules():
         importlib.import_module(module)
-    return f"{len(required_modules())} modules"
+    # The app itself, with everything it imports when it starts: the
+    # self-test does not go through it.
+    importlib.import_module("alumenans.app")
+    return f"{len(required_modules())} modules and the app"
 
 
 def _check_resources() -> str:
@@ -265,6 +267,10 @@ def run() -> int:
     from alumenans import __version__
     from alumenans.paths import PACKAGE_DIR, data_dir
 
+    # The report names folders under the user's profile, which a console
+    # or a file in the system's own encoding may not be able to show.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(f"ALumenans {__version__} self-test")
     print(f"python: {sys.executable} ({sys.version.split()[0]}, {sys.platform})")
     print(f"package: {PACKAGE_DIR}")

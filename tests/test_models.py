@@ -63,7 +63,6 @@ class ModelTests(unittest.TestCase):
             "alumenans.models.subprocess.Popen", side_effect=AssertionError("no download is needed")
         ):
             self.assertIsNone(models.prepare(languages.get("ru")))
-            self.assertIsNone(models.prepare())
 
 
 class LanguageModelsTests(unittest.TestCase):

@@ -127,18 +127,18 @@ def download(model: Model, report: Callable[[str], None] = lambda message: None)
         raise RuntimeError(t("models.incomplete", name=model.name))
 
 
-def prepare(language=None, progress: Callable[[str], None] = lambda message: None) -> str | None:
-    """Makes sure that the models of a language are there, or, with no
-    language, the shared ones. Models that are missing are downloaded in a
-    process of its own. Returns a message that says what went wrong, or None."""
+def prepare(language) -> str | None:
+    """Makes sure that the models of a language are there. Models that are
+    missing are downloaded in a process of its own. Returns a message that
+    says what went wrong, or None."""
 
-    models = of(language) if language else SHARED
+    models = of(language)
     try:
         if not missing(models):
             return None
         log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
         process = subprocess.Popen(
-            [str(worker_python()), "-m", "alumenans.models", *([language.code] if language else [])],
+            [str(worker_python()), "-m", "alumenans.models", language.code],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -154,8 +154,6 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if event.get("progress"):
-                progress(event["progress"])
             error = event.get("error") or error
         if process.wait() or missing(models):
             return str(error or t("models.failed"))[:400]
@@ -165,8 +163,8 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
 
 
 def main(arguments: list[str]) -> int:
-    """Downloads the missing models of the language whose code is given,
-    or, with no code, the shared ones. Reports its progress in JSON Lines.
+    """Downloads the missing models of the language whose code is given.
+    Reports its progress in JSON Lines.
 
     The app runs this as a child process (`python -m alumenans.models ru`).
     A developer can run the same command to get the models without the
@@ -178,7 +176,7 @@ def main(arguments: list[str]) -> int:
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     try:
-        wanted = of(languages.get(arguments[0])) if arguments else SHARED
+        wanted = of(languages.get(arguments[0]))
         for model in missing(wanted):
             download(model, lambda message: say(progress=message))
     except Exception as failure:

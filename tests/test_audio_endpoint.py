@@ -146,6 +146,20 @@ class AudioEndpointTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.raw(path, {})[0], 403)
 
+    def test_only_a_plain_file_name_of_the_frontend_is_served(self):
+        self.assertIsNotNone(server.page_file("/page/main.js"))
+        for address in (
+            "/page/../server.py",
+            "/page/..\\..\\x.css",
+            "/page/C:\\Users\\name\\notes.js",
+            "/page/\\\\host\\share\\x.js",
+            "/page/C:main.js",
+            "/page/sub/main.js",
+            "/page/",
+        ):
+            with self.subTest(address=address):
+                self.assertIsNone(server.page_file(address))
+
     def test_the_page_itself_loads_without_the_secret(self):
         status, body = self.raw("/?lang=ru", {})
         self.assertEqual(status, 200)
