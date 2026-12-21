@@ -216,7 +216,7 @@ def transcribe(case: Case) -> str:
     Slow, so it runs only when asked for. Returns the worker's result as
     it wrote it."""
 
-    from alumenans.paths import child_environment
+    from alumenans import jobs
 
     audio = case.audio
     if not audio or not audio.is_file():
@@ -234,7 +234,7 @@ def transcribe(case: Case) -> str:
     # The worker's stdout is its progress protocol; it is of no use here. A
     # pipe, not the null device: the worker reconfigures its stdout, and
     # that fails on /dev/null.
-    finished = subprocess.run(command, env=child_environment(), stdout=subprocess.PIPE, check=False)
+    finished = subprocess.run(command, env=jobs.environment(), stdout=subprocess.PIPE, check=False)
     if finished.returncode != 0 or not output.is_file():
         raise CorpusError(
             f"{case.name}: transcription failed (exit code {finished.returncode}). "

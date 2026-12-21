@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from alumenans.api import AppApi
 from alumenans import i18n, languages
+from alumenans.jobs import Ended
 from alumenans.operations.study import listed, study_payload
 from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study, Transcribing, Unlocked
 from alumenans.storage.cipher import StudySecret
@@ -54,26 +55,57 @@ def tearDownModule():
     i18n.set_language(_previous_language, persist=False)
 
 
+class FakeJob:
+    """Stands in for a job. It ends as `end` says: the moment it is
+    started, on a thread of its own, or, if `held`, when it is closed."""
+
+    def __init__(self, end: Ended, held: bool = False, before=lambda: None):
+        self.end = end
+        self.held = held
+        # Called on the job's thread before the job ends.
+        self.before = before
+        self.closed = False
+        self._ended = None
+
+    def start(self, ended):
+        self._ended = ended
+        if not self.held:
+            threading.Thread(target=self._finish, args=(self.end,), daemon=True).start()
+
+    def _finish(self, end):
+        self.before()
+        self._ended(end)
+
+    def progress(self):
+        return {"message": "Working", "fraction": 0.25, "started_at": 1.0}
+
+    def close(self):
+        if self.held and not self.closed and self._ended:
+            threading.Thread(target=self._ended, args=(Ended("stopped"),), daemon=True).start()
+        self.closed = True
+
+
 class FakeTranscriber:
-    """Ends a transcription the moment it is started, as the manager would
-    on its own thread: with `result`, or as `outcome` says."""
+    """Stands in for the function that makes the transcription job. The job
+    ends the moment it is started: with `result` as the transcript, or as
+    `outcome` says. With `held`, it runs until it is closed."""
 
     def __init__(self):
         self.started = None
         self.result = None
         self.outcome = "done"
+        self.held = False
+        self.job = None
 
-    def status(self):
-        return {"status": "idle", "result": self.result}
-
-    def reset(self):
-        return {"ok": True}
-
-    def start(self, paths, language, speaker_count, finished):
-        self.started = (paths, speaker_count)
-        error = "The worker stopped." if self.outcome == "error" else None
-        threading.Thread(target=finished, args=(self.outcome, self.result, error), daemon=True).start()
-        return {"ok": True}
+    def __call__(self, paths, language, speakers):
+        self.started = (paths, speakers)
+        end = {
+            "done": Ended("done", {"type": "result", "transcript": self.result}),
+            "error": Ended("failed", error="The worker stopped."),
+            "cancelled": Ended("stopped"),
+        }[self.outcome]
+        self.job = FakeJob(end, self.held)
+        return self.job
 
 
 def settled(session, *waiting):
@@ -93,9 +125,9 @@ class AppApiTests(unittest.TestCase):
         self.home = Path(self.temporary.name).resolve()
         self.media = self.home / "интервью.m4a"
         self.media.touch()
-        self.transcriber = FakeTranscriber()
+        self.transcriber = self.enterContext(patch("alumenans.operations.recording._transcriber", FakeTranscriber()))
         self.window = Window()
-        self.api = AppApi(self.window, self.transcriber)
+        self.api = AppApi(self.window)
         self.session = self.api._session
         # Listing a study remembers its folder; never in the real install folder.
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
@@ -228,6 +260,32 @@ class AppApiTests(unittest.TestCase):
                 self.assertEqual(state.problem, problem)
                 self.assertEqual(self.api.progress(-1)["session"]["problem"], problem)
         self.assertEqual(self.interview_files(), [])
+
+    def test_a_transcription_that_the_user_stops_leaves_the_recording_chosen(self):
+        self.transcriber.held = True
+        self.assertEqual(self.api.transcribe(2)["session"]["state"], "transcribing")
+        self.assertEqual(self.api.progress(-1)["job"]["fraction"], 0.25)
+
+        self.assertTrue(self.api.stop_job()["ok"])
+
+        state = settled(self.session)
+        self.assertIsInstance(state, Chosen)
+        self.assertEqual(state.problem, "")
+        self.assertTrue(self.transcriber.job.closed)
+        self.assertIsNone(self.api.progress(-1)["job"])
+        self.assertEqual(self.interview_files(), [])
+
+    def test_a_transcription_that_ends_without_a_transcript_is_a_failure(self):
+        self.transcriber.result = None
+        self.assertTrue(self.api.transcribe(2)["ok"])
+
+        state = settled(self.session)
+        self.assertIsInstance(state, Chosen)
+        self.assertEqual(state.problem, i18n.t("transcription.no_result"))
+
+    def test_stopping_when_no_job_runs_does_nothing(self):
+        self.assertEqual(self.api.stop_job(), {"ok": True})
+        self.assertIsInstance(self.session.state, Chosen)
 
     def test_an_interview_that_cannot_be_written_leaves_the_recording_chosen(self):
         self.transcriber.result = transcription((1, "Да."))
@@ -731,7 +789,7 @@ class AppApiTests(unittest.TestCase):
     def test_the_window_is_told_the_session_again_only_when_it_moved(self):
         told = self.api.progress(-1)
         self.assertEqual((told["session"]["state"], told["session"]["recording"]["key"]), ("chosen", str(self.media)))
-        self.assertEqual(told["transcription"], {"status": "idle"})
+        self.assertIsNone(told["job"])
         self.assertNotIn("session", self.api.progress(told["session"]["version"]))
         self.session.enter(Unlocked(self.study))
         self.assertEqual(self.api.progress(told["session"]["version"])["session"]["state"], "unlocked")
@@ -753,14 +811,16 @@ class StudyLockTests(unittest.TestCase):
         self.folder.mkdir()
         self.media = self.folder / "интервью.m4a"
         self.media.touch()
-        self.transcriber = FakeTranscriber()
-        self.api = AppApi(Window(), self.transcriber)
+        self.api = AppApi(Window())
         self.session = self.api._session
         # Opening a study remembers it; never in the real install folder.
         self.last_folder = Path(self.temporary.name, ".last-folder")
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", self.last_folder))
-        # Opening a study fetches the models of its language; never here.
-        self.prepare = self.enterContext(patch("alumenans.models.prepare", return_value=None))
+        # Opening a study downloads the models of its language that are
+        # missing; never here. `self.missing` says which are missing, and
+        # `self.downloader` makes the job that stands in for the download.
+        self.missing = self.enterContext(patch("alumenans.models.missing", return_value=[]))
+        self.downloader = self.enterContext(patch("alumenans.operations.study._downloader"))
 
     def tearDown(self):
         self.session.close()
@@ -796,27 +856,70 @@ class StudyLockTests(unittest.TestCase):
     def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
         self.api.study_open(str(self.folder))
         with patch("alumenans.operations.study.study_interviews", side_effect=AssertionError("read too early")):
-            self.prepare.return_value = "No internet."
+            self.missing.return_value = ["a model"]
+            self.downloader.return_value = FakeJob(Ended("failed", error="No internet."))
             created = self.api.study_create("правильный пароль", "ru")
             # The password was taken, and the window is told the models are coming.
             self.assertEqual((created["ok"], created["session"]["state"]), (True, "preparing"))
             # Not opened, and locked again: nothing is half-unlocked.
             self.assertEqual(settled(self.session), Locked(self.folder, "No internet."))
         self.assertEqual(self.api.progress(-1)["session"]["problem"], "No internet.")
-        self.assertEqual(self.prepare.call_args.args[0].code, "ru")
-        self.prepare.return_value = None
+        self.assertEqual(self.downloader.call_args.args[0].code, "ru")
+        self.missing.return_value = []
         self.assertTrue(self.unlocked(self.api.study_unlock("правильный пароль")))
 
     def test_while_the_models_come_the_study_is_not_open_yet(self):
         during = []
-        self.prepare.side_effect = lambda language: during.append(self.api.progress(-1)["session"])
+        # Missing when the study is unlocked, and there when the download is over.
+        self.missing.side_effect = [["a model"], []]
+        self.downloader.return_value = FakeJob(Ended("done"), before=lambda: during.append(self.api.progress(-1)))
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
 
-        [told] = during
+        [heard] = during
+        told = heard["session"]
         self.assertEqual((told["state"], told["folder"]), ("preparing", str(self.folder)))
         self.assertNotIn("study", told)
+        self.assertEqual(heard["job"], {"message": "Working", "fraction": 0.25, "started_at": 1.0})
+        self.missing.side_effect = None
         self.assertEqual(self.api.progress(-1)["session"]["study"]["interviews"][0]["name"], self.media.stem)
+
+    def test_a_study_whose_models_are_there_is_unlocked_at_once(self):
+        self.api.study_open(str(self.folder))
+
+        created = self.api.study_create("правильный пароль", "ru")
+
+        self.assertEqual(created["session"]["state"], "unlocked")
+        self.downloader.assert_not_called()
+
+    def test_a_download_that_the_user_stops_locks_the_study_again_without_a_problem(self):
+        self.missing.return_value = ["a model"]
+        job = self.downloader.return_value = FakeJob(Ended("done"), held=True)
+        self.api.study_open(str(self.folder))
+        self.assertEqual(self.api.study_create("правильный пароль", "ru")["session"]["state"], "preparing")
+
+        self.assertTrue(self.api.stop_job()["ok"])
+
+        self.assertEqual(settled(self.session), Locked(self.folder))
+        self.assertTrue(job.closed)
+
+    def test_a_download_that_ends_with_a_model_still_missing_is_a_failure(self):
+        self.missing.return_value = ["a model"]
+        self.downloader.return_value = FakeJob(Ended("done"))
+        self.api.study_open(str(self.folder))
+        self.api.study_create("правильный пароль", "ru")
+
+        self.assertEqual(settled(self.session), Locked(self.folder, i18n.t("models.failed")))
+
+    def test_closing_the_session_stops_the_download(self):
+        self.missing.return_value = ["a model"]
+        job = self.downloader.return_value = FakeJob(Ended("done"), held=True)
+        self.api.study_open(str(self.folder))
+        self.api.study_create("правильный пароль", "ru")
+
+        self.session.close()
+
+        self.assertTrue(job.closed)
 
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
@@ -825,7 +928,7 @@ class StudyLockTests(unittest.TestCase):
         [entry] = self.session.state.study.listing["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
-        reopened = AppApi(Window(), FakeTranscriber())
+        reopened = AppApi(Window())
         try:
             self.assertTrue(reopened.study_open(str(self.folder))["session"]["exists"])
             wrong = reopened.study_unlock("не тот пароль")
@@ -843,11 +946,11 @@ class StudyLockTests(unittest.TestCase):
             self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
         self.assertFalse(study_path_for(self.folder).exists())
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "en")))
-        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+        self.assertEqual(self.session.state.study.language.code, "en")
         # And stays in it: the language is read from the study file.
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_unlock("правильный пароль")))
-        self.assertEqual(self.prepare.call_args.args[0].code, "en")
+        self.assertEqual(self.session.state.study.language.code, "en")
 
     def test_short_password_and_second_create_are_refused(self):
         self.api.study_open(str(self.folder))
@@ -874,7 +977,7 @@ class StudyLockTests(unittest.TestCase):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         study = self.session.state.study
-        self.session.enter(Transcribing(study, Recording.of([self.media])))
+        self.session.enter(Transcribing(study, Recording.of([self.media]), FakeJob(Ended("stopped"))))
 
         refused = self.api.study_open(str(self.folder))
 

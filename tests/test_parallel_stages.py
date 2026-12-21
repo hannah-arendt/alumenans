@@ -99,7 +99,7 @@ class RunTogetherTests(unittest.TestCase):
                 return value
             return action
 
-        result = _run_together({"a": slow(1), "b": slow(2)}, None)
+        result = _run_together({"a": slow(1), "b": slow(2)})
         self.assertEqual(result, {"a": 1, "b": 2})
 
     def test_jobs_really_overlap_in_time(self):
@@ -110,7 +110,7 @@ class RunTogetherTests(unittest.TestCase):
             return True
 
         # The barrier releases only if both stages run at the same time.
-        result = _run_together({"a": action, "b": action}, None)
+        result = _run_together({"a": action, "b": action})
         self.assertEqual(result, {"a": True, "b": True})
 
     def test_failure_in_one_job_stops_the_other(self):
@@ -128,46 +128,24 @@ class RunTogetherTests(unittest.TestCase):
             return "досчитал"
 
         with self.assertRaises(TranscriptionError):
-            _run_together({"bad": failing, "good": watching}, None)
+            _run_together({"bad": failing, "good": watching})
         self.assertEqual(seen, ["остановлен"])
 
-    def test_cancellation_wins_over_another_error(self):
-        def cancelled(_guard):
-            raise TranscriptionCancelled("Расшифровка остановлена.")
+    def test_the_error_of_the_stage_that_failed_is_the_one_raised(self):
+        def failing(_guard):
+            raise TranscriptionError("The model did not open.")
 
-        def broken(_guard):
-            time.sleep(0.02)
-            raise TranscriptionError("Что-то сломалось.")
-
-        # The person pressed «остановить» ("stop") — that's not a failure, and
-        # that's exactly what must come out, otherwise the window shows an
-        # error instead of a stop.
-        with self.assertRaises(TranscriptionCancelled):
-            _run_together({"a": cancelled, "b": broken}, None)
-
-    def test_external_cancel_reaches_every_job(self):
-        flag = {"stop": False}
-        seen = []
-
-        def watching(guard):
+        def stopping(guard):
+            # A stage that is told to stop says so with an error of its own.
             for _ in range(200):
                 if guard():
-                    seen.append(True)
-                    raise TranscriptionCancelled("Остановлено.")
+                    raise TranscriptionCancelled("Stopped.")
                 time.sleep(0.01)
-            return "досчитал"
+            return "finished"
 
-        def stopper(_guard):
-            time.sleep(0.03)
-            flag["stop"] = True
-            return "готово"
-
-        with self.assertRaises(TranscriptionCancelled):
-            _run_together(
-                {"watch": watching, "stop": stopper},
-                lambda: flag["stop"],
-            )
-        self.assertEqual(seen, [True])
+        with self.assertRaises(TranscriptionError) as raised:
+            _run_together({"stopping": stopping, "failing": failing})
+        self.assertNotIsInstance(raised.exception, TranscriptionCancelled)
 
     def test_first_real_error_is_reported(self):
         def broken(_guard):
@@ -177,7 +155,7 @@ class RunTogetherTests(unittest.TestCase):
             return "готово"
 
         with self.assertRaises(TranscriptionError) as raised:
-            _run_together({"bad": broken, "good": fine}, None)
+            _run_together({"bad": broken, "good": fine})
         self.assertIn("модель", str(raised.exception))
 
 

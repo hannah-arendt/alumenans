@@ -81,19 +81,32 @@ def detectors(state: State) -> dict:
 
 
 @operation()
-def progress(state: State, heard: int = -1, *, transcriber, session):
-    """What changes without the window asking: the transcription and the
-    loading of the detectors. `heard` is the number of the session's view
-    the window has; if the session has moved since, as it does when the
-    download of a language's models is over, the reply carries it again."""
+def progress(state: State, heard: int = -1, *, session):
+    """Reports what changes without the frontend asking: the running job
+    (a download or a transcription) and the loading of the detectors.
 
-    transcription = transcriber.status()
-    # The transcript goes into the interview file, not to the window.
-    transcription.pop("result", None)
+    `job` is the job's snapshot (see `Job.progress`), or None if no job
+    is running. `heard` is the version of the session's view that the
+    frontend has. If the session has moved since, as it does when a job
+    ends, the reply carries the view again."""
+
+    job = getattr(state, "job", None)
     reply = {
-        "transcription": transcription,
+        "job": job.progress() if job else None,
         "detectors": detectors(state),
     }
     if session.version != heard:
         reply["session"] = session.view()
     return reply
+
+
+@operation()
+def stop_job(state: State):
+    """Stops the running job: the download or the transcription. The
+    session leaves the state when the job's process has exited. Does
+    nothing if no job is running, as when the job ended a moment ago."""
+
+    job = getattr(state, "job", None)
+    if job:
+        job.close()
+    return {}

@@ -18,8 +18,7 @@ import subprocess
 import sys
 import unittest
 
-from alumenans.paths import child_environment
-from alumenans import i18n
+from alumenans import i18n, jobs
 
 
 def setUpModule():
@@ -55,7 +54,7 @@ def run_worker(count):
         ],
         capture_output=True,
         text=True,
-        env=child_environment(),
+        env=jobs.environment(),
         timeout=120,
     )
 

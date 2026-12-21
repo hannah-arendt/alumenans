@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 640" width="880" height="640" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="title">The parts of ALumenans and how they talk to each other</title>
-  <desc id="desc">The window contains a web engine, which runs the frontend. The backend is a Python process that contains a local HTTP server, the bridge, and the session with its operations. The frontend talks to the backend over two channels. Over HTTP it loads its own files, streams the audio of the recording and posts error reports. Over the bridge it calls operations, which is everything else. The backend starts two child processes when needed, the transcriber, which turns a recording into text, and the downloader, which fetches models from Hugging Face and is the only part that uses the network. Each talks to the backend in JSON Lines over its standard output. Everything except Hugging Face runs on the user's computer.</desc>
+  <desc id="desc">The window contains a web engine, which runs the frontend. The backend is a Python process that contains a local HTTP server, the bridge, and the session with its operations. The frontend talks to the backend over two channels. Over HTTP it loads its own files, streams the audio of the recording and posts error reports. Over the bridge it calls operations, which is everything else. The backend starts two jobs when needed, each a child process: the transcriber, which turns a recording into text, and the downloader, which fetches models from Hugging Face and is the only part that uses the network. Each talks to the backend in JSON Lines over its standard output. Everything except Hugging Face runs on the user's computer.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -88,7 +88,7 @@
   <rect class="child" x="696" y="452" width="144" height="64" rx="8"/>
   <text class="name" x="712" y="479">Downloader</text>
   <text class="what" x="712" y="500">fetches models</text>
-  <text class="stage" x="516" y="488" text-anchor="end">CHILD PROCESSES</text>
+  <text class="stage" x="516" y="488" text-anchor="end">JOBS (CHILD PROCESSES)</text>
 
   <!-- The only connection that leaves the computer -->
   <path class="net" d="M768 516 V578"/>

@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
 from alumenans.i18n import t
+from alumenans.jobs import Ended, Job
 from alumenans.operations.interview import created, opened
 from alumenans.operations.study import entry_of, interview_of, listed, located, named, taken_by
 from alumenans.session import (
@@ -21,7 +22,6 @@ from alumenans.session import (
     Study,
     Transcribing,
     Unlocked,
-    operation,
     transition,
 )
 from alumenans.storage.interview_store import InterviewStore, summarize
@@ -177,7 +177,7 @@ def _enter(study: Study, paths, project: Path | None) -> Moved:
 
 
 @transition(Chosen)
-def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, transcriber, session):
+def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, session):
     """Starts the transcription of the chosen recording. When it is over,
     the interview is made from it, under this name, and is the open one.
     Not of a recording an interview has: that would replace the work on it,
@@ -187,12 +187,12 @@ def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, transcriber,
     if interview_of(study, recording.first) is not None:
         raise Refused(t("api.recording_has_work"))
     return _transcribe(
-        study, recording, speakers, name and named(name), lambda problem: Chosen(study, recording, problem), transcriber, session
+        study, recording, speakers, name and named(name), lambda problem: Chosen(study, recording, problem), session
     )
 
 
 @transition(*AT_REST)
-def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2, *, transcriber, session):
+def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2, *, session):
     """Transcribes the recording of an interview of the list anew, say with
     another number of speakers. The work on the interview is thrown away
     when the transcription is over; the window says so first. If it is
@@ -204,50 +204,62 @@ def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2
         raise Refused(t("api.choose_media_first"))
     recording = Recording.of([validate_media_path(path) for path in entry["paths"]])
     study = state.study
-    return _transcribe(study, recording, speakers, "", lambda problem: Unlocked(study, problem), transcriber, session)
+    return _transcribe(study, recording, speakers, "", lambda problem: Unlocked(study, problem), session)
 
 
-def _transcribe(study: Study, recording: Recording, speakers: int, name: str, back, transcriber, session: Session) -> Moved:
-    """`back` makes the state the session is in if no interview comes of
-    it, from the reason why."""
+def _transcriber(paths: list[Path], language: str, speakers: int) -> Job:
+    """Makes the job that transcribes the recording in the files `paths`.
+    `language` is the code of the recording's language."""
+
+    return Job(
+        [
+            "-m",
+            "alumenans.transcription.worker",
+            "--language",
+            language,
+            "transcribe",
+            *[str(path) for path in paths],
+            # No --output: the transcript comes back in the "result"
+            # message, so it is never on disk unencrypted.
+            "--speakers",
+            str(speakers),
+        ]
+    )
+
+
+def _transcribe(study: Study, recording: Recording, speakers: int, name: str, back, session: Session) -> Moved:
+    """Starts the transcription of `recording`. `back` makes the state
+    that the session returns to if no interview comes of it. Its argument
+    is the reason, which is empty if the user stopped the transcription."""
 
     speakers = validate_speaker_count(speakers)
-    transcribing = Transcribing(study, recording, name)
+    job = _transcriber(list(recording.paths), study.language.code, speakers)
+    transcribing = Transcribing(study, recording, job, name)
 
-    def finished(status: str, result: dict | None, error: str | None) -> None:
-        """On the manager's thread, when the worker is through."""
+    def after(end: Ended) -> State:
+        if end.status == "stopped":
+            return back("")
+        if end.status == "failed":
+            return back(end.error or t("transcription.not_finished"))
+        transcript = (end.result or {}).get("transcript")
+        if not isinstance(transcript, dict):
+            return back(t("transcription.no_result"))
+        try:
+            interview = created(study, recording, transcript, name)
+        except Exception as failure:
+            log.exception("the interview was not made from its transcription")
+            return back(str(failure)[:400] or type(failure).__name__)
+        try:
+            listed(study)
+        except Exception:
+            # The interview is made and is opened; the list is looked at
+            # again when it comes into view.
+            log.exception("the study was not listed after a transcription")
+        return Open(study, interview, recording)
 
-        def after() -> State:
-            if status != "done":
-                problem = (error or t("transcription.not_finished")) if status == "error" else ""
-                return back(problem)
-            try:
-                interview = created(study, recording, result, name)
-            except Exception as failure:
-                log.exception("the interview was not made from its transcription")
-                return back(str(failure)[:400] or type(failure).__name__)
-            try:
-                listed(study)
-            except Exception:
-                # The interview is made and is opened; the list is looked at
-                # again when it comes into view.
-                log.exception("the study was not listed after a transcription")
-            return Open(study, interview, recording)
+    def ended(end: Ended) -> None:
+        """Runs on the job's thread, when the transcriber has exited."""
 
-        session.move(transcribing, after)
-        # The transcript is in the interview file now, and nowhere else.
-        transcriber.reset()
+        session.move(transcribing, lambda: after(end))
 
-    def start() -> Moved | None:
-        reply = transcriber.start(list(recording.paths), study.language.code, speakers, finished)
-        return None if reply.get("ok") else Moved(back(""), reply)
-
-    return Moved(transcribing, then=start)
-
-
-@operation(Transcribing)
-def cancel_transcription(state: Transcribing, *, transcriber):
-    """Asks the transcription to stop. The session leaves `Transcribing`
-    when it has."""
-
-    return transcriber.cancel()
+    return Moved(transcribing, then=lambda: job.start(ended))

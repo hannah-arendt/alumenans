@@ -1,4 +1,4 @@
-"""Where the app's files are on disk, and how to start a child process.
+"""Where the app's files are on disk.
 
 The app reads files from one place and writes files to another:
 
@@ -10,9 +10,6 @@ The app reads files from one place and writes files to another:
   folder (`state_file`). The app never writes next to its own code.
 
 Studies are not here: a study lives in the folder that the user chose for it.
-
-The second half of the module is what every child process needs: which
-Python to run it with, and its environment.
 """
 
 from __future__ import annotations
@@ -71,41 +68,3 @@ def models_home() -> Path:
     a folder of its own inside it (see `alumenans.models`)."""
 
     return data_dir() / "models"
-
-
-def worker_python() -> Path:
-    """Returns the Python interpreter to start a child process with.
-
-    It is the interpreter that runs the app. On Windows the app runs under
-    `pythonw.exe`, which has no console; the child gets `python.exe` from
-    the same folder instead."""
-
-    # Without resolve(): in a virtualenv, python is a symlink to the base
-    # interpreter, and following it starts the child outside the venv,
-    # without the venv's packages ("No module named 'natasha'").
-    executable = Path(sys.executable).absolute()
-    if executable.name.lower() == "pythonw.exe":
-        console = executable.with_name("python.exe")
-        if console.is_file():
-            return console
-    return executable
-
-
-def child_environment(base: dict | None = None) -> dict:
-    """Returns the environment for a child process.
-
-    A child is started as a module of the package (`python -m alumenans…`),
-    so it must be able to import the package. The folder that contains the
-    package is therefore put first in `PYTHONPATH`. The child is also told
-    the interface language, so that its messages match the window's.
-
-    A child is given no working directory, and does not need one: every
-    path is passed to it in full."""
-
-    environment = dict(os.environ if base is None else base)
-    previous = environment.get("PYTHONPATH", "")
-    environment["PYTHONPATH"] = str(PACKAGE_DIR.parent) + (os.pathsep + previous if previous else "")
-    from alumenans import i18n
-
-    environment[i18n.ENV_VAR] = i18n.get_language()
-    return environment

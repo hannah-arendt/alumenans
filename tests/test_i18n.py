@@ -23,7 +23,8 @@ from alumenans import i18n
 from alumenans.i18n import screen_catalogs, screen_sources
 from alumenans.locales import en as python_en
 from alumenans.locales import ru as python_ru
-from alumenans.paths import PACKAGE_DIR, child_environment
+from alumenans import jobs
+from alumenans.paths import PACKAGE_DIR
 
 SOURCES = screen_sources()
 MARKUP = SOURCES["index.html"]
@@ -216,9 +217,9 @@ class ChoiceTests(LanguageState):
                 patch("alumenans.i18n.sys.platform", "linux"):
             self.assertEqual(i18n.system_language(), "en")
 
-    def test_child_environment_carries_the_language(self):
+    def test_a_child_process_is_told_the_language(self):
         i18n.set_language("en", persist=False)
-        self.assertEqual(child_environment({})[i18n.ENV_VAR], "en")
+        self.assertEqual(jobs.environment({})[i18n.ENV_VAR], "en")
 
 
 class ApiTests(LanguageState):
