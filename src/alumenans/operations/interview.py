@@ -1,5 +1,5 @@
 """Operations on an interview: opening it, every edit to it, the
-proofreading check, and the decisions about personal data."""
+proofreading check, the search, and the decisions about personal data."""
 
 from pathlib import Path
 
@@ -10,6 +10,7 @@ from alumenans.lexicon import study_lexicon
 from alumenans.open_interview import STAGES, OpenFindings, OpenInterview
 from alumenans.operations.study import interview_of, listed, named
 from alumenans.proofreading import check, shown
+from alumenans.search import find_words
 from alumenans.session import Open, Recording, Refused, Study, operation
 from alumenans.storage.interview_store import (
     Details,
@@ -185,6 +186,24 @@ def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
     runs of words: a kind of proofreading flag, or "personal_data"."""
 
     return state.interview.dismiss(revision, spans, kind)
+
+
+# -- search --------------------------------------------------------------------
+
+
+@operation(Open)
+def interview_find(state: Open, query: str):
+    """Where the words of the query stand in the transcript: each place as
+    its turn's index and the indexes of its first and last word."""
+
+    transcript = state.interview.value.transcript
+    positions = transcript.positions
+    return {
+        "matches": [
+            [*positions[first], positions[last][1]]
+            for first, last in find_words(transcript, query, state.study.language)
+        ]
+    }
 
 
 # -- anonymization: every reply carries what the tab shows ---------------------

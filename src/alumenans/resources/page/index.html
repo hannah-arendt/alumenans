@@ -18,8 +18,12 @@
       <button class="mode-tab" id="tabExport" role="tab" aria-selected="false"><b>3</b> <span data-i18n="tab.export"></span></button>
     </div>
   </div>
-  <!-- Room for the search field, which is to come: it stays empty till then. -->
-  <div class="bar-search"></div>
+  <!-- The slot stays on every tab, so that undo and redo keep their place. -->
+  <div class="bar-search">
+    <input id="searchField" hidden autocomplete="off" spellcheck="false"
+           data-i18n-placeholder="search.placeholder" data-i18n-aria-label="search.placeholder">
+    <span class="search-count" id="searchCount"></span>
+  </div>
   <div class="bar-steps" id="barSteps" hidden>
     <button id="btnUndo" disabled data-i18n-aria-label="bar.undo">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5 3 7l3.5 3.5M3 7h6.5a3.5 3.5 0 0 1 0 7H7"/></svg><b id="undoTab" hidden></b>

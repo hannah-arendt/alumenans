@@ -9,6 +9,7 @@ import {renderProofTurns} from "./turn.js";
 import {renderPlayerState} from "./player.js";
 import {bindTopicTitles, renderProofStatus, renderProofTopics} from "./proofreading.js";
 import {renderAnon, renderSetup} from "./anonymization.js";
+import {renderSearch} from "./search.js";
 
 /* Everything drawn by JS is drawn again in the new language. Messages that
    came from Python (errors) keep their language until
@@ -23,7 +24,7 @@ function rerenderForLanguage(){
   applyStaticText();
   renderLanguageSwitch();
   const views = [
-    renderSession, renderSetup, renderAnon, renderStudyWords, renderPlayerState, renderExport
+    renderSession, renderSetup, renderAnon, renderStudyWords, renderPlayerState, renderExport, renderSearch
   ];
   if (PROOF.turns.length){
     views.push(renderProofStatus, renderProofTopics,
