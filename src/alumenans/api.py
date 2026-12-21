@@ -6,13 +6,11 @@ every public attribute, so what is not for the page is private here."""
 from alumenans import operations  # noqa: F401  (declares the operations)
 from alumenans.operations.view import view
 from alumenans.session import OPERATIONS, Session
-from alumenans.shell import Shell
 
 
 class AppApi:
-    def __init__(self, transcriber, ready_callback=None):
-        self._shell = Shell(transcriber, ready_callback)
-        self._session = Session(self._shell, view)
+    def __init__(self, window=None, transcriber=None):
+        self._session = Session(window, transcriber, view)
 
 
 def _method(name):

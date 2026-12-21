@@ -42,15 +42,12 @@ if ($LASTEXITCODE -ne 0) {
     throw "pip could not install the bundled dependencies (exit code $LASTEXITCODE)"
 }
 
-# Check the build the same way the program does at launch, plus a real
+# Check that every required module is in the build, with a real
 # import: a missing DLL in onnxruntime only shows up that way.
 $env:PYTHONPATH = Join-Path $repo "src"
 & $python -c @"
-from alumenans.dependencies import missing_modules, required_modules
+from alumenans.self_test import required_modules
 import importlib
-missing = missing_modules()
-if missing:
-    raise SystemExit('Missing in the bundled runtime: ' + ', '.join(missing))
 for module in required_modules():
     importlib.import_module(module)
 print('Bundled runtime: all required modules import')

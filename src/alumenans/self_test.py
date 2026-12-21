@@ -38,19 +38,44 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+# The third-party modules the program cannot work without. The program does
+# not install them: the builds put them in, at the versions of
+# pyproject.toml, and check this list before they make an installer. This
+# module imports nothing but the standard library when it loads, so that
+# the build scripts can read the list.
+REQUIRED_MODULES = (
+    "natasha",
+    "pymorphy3",
+    "webview",
+    "tokenizers",
+    "onnxruntime",
+    "numpy",
+    "onnx_asr",
+    "sherpa_onnx",
+    "imageio_ffmpeg",
+    "mutagen",
+    "sqlcipher3",
+)
+# On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
+MAC_ONLY_MODULES = ("objc", "WebKit")
+
 # What must not be readable in an encrypted file.
 SAMPLE = "the title of the self-test study"
 
 
-def _check_imports() -> str:
-    from alumenans.dependencies import missing_modules, required_modules
+def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
+    """What must be in the build for this system."""
 
-    missing = missing_modules()
-    if missing:
-        raise AssertionError("not bundled: " + ", ".join(missing))
+    return REQUIRED_MODULES + (MAC_ONLY_MODULES if platform == "darwin" else ())
+
+
+def _check_imports() -> str:
     for module in required_modules():
         importlib.import_module(module)
-    return f"{len(required_modules())} modules"
+    # The app itself, with everything it imports when it starts: the
+    # self-test does not go through it.
+    importlib.import_module("alumenans.app")
+    return f"{len(required_modules())} modules and the app"
 
 
 def _check_resources() -> str:
@@ -99,11 +124,11 @@ def _check_http() -> str:
 
     from alumenans import server as http
 
-    server = http.Server(http.free_port(), Session())
+    server = http.Server(Session())
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Never go through a proxy for loopback, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    base = f"http://127.0.0.1:{server.server_address[1]}"
+    base = f"http://127.0.0.1:{server.server_port}"
     try:
         with opener.open(base + "/", timeout=30) as response:
             screen = response.read()
@@ -140,15 +165,13 @@ def _check_http() -> str:
 
 
 def _check_worker_process() -> str:
-    from alumenans.paths import INSTALL_ROOT, child_environment
-    from alumenans.transcription.core import existing_directory
-    from alumenans.transcription.service import WORKER_MODULE, worker_python
+    from alumenans.paths import child_environment, worker_python
+    from alumenans.transcription.service import WORKER_MODULE
 
     from alumenans import languages
 
     answer = subprocess.run(
         [str(worker_python()), "-m", WORKER_MODULE, "--language", languages.codes()[0], "check"],
-        cwd=existing_directory(INSTALL_ROOT),
         env=child_environment(),
         capture_output=True,
         text=True,
@@ -242,11 +265,16 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
 
 def run() -> int:
     from alumenans import __version__
-    from alumenans.paths import INSTALL_ROOT
+    from alumenans.paths import PACKAGE_DIR, data_dir
 
+    # The report names folders under the user's profile, which a console
+    # or a file in the system's own encoding may not be able to show.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(f"ALumenans {__version__} self-test")
     print(f"python: {sys.executable} ({sys.version.split()[0]}, {sys.platform})")
-    print(f"install root: {INSTALL_ROOT}")
+    print(f"package: {PACKAGE_DIR}")
+    print(f"data folder: {data_dir()}")
     failures = 0
     for name, check in CHECKS:
         started = time.monotonic()

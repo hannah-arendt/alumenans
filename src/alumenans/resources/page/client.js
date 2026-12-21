@@ -14,12 +14,17 @@ function localFetch(path, options = {}){
   return fetch(path, {...options, headers});
 }
 
-/* Every error ends up in the program's log, whether or not the screen has a
-   place to show it: the window has no console a person could look at. */
-export function reportError(where, error, level = "error"){
+/* Sends an error to the program's log. The window has no console that a
+   person could look at, so the page reports two kinds of error this way:
+   - an uncaught JavaScript exception (see main.js);
+   - a call to the application that pywebview failed to deliver.
+   The report is sent over HTTP, not as an operation, because the operations
+   may be the thing that is broken. Replies from an operation are not
+   reported, even refusals and failures: Python logs its own failures. */
+export function reportError(where, error){
   const message = `${where}: ${(error && (error.stack || error.message)) || error}`;
   console.error(message);
-  localFetch("/page-error", {method:"POST", body:JSON.stringify({level, message})}).catch(() => {});
+  localFetch("/page-error", {method:"POST", body:JSON.stringify({message})}).catch(() => {});
 }
 
 /* What the application answers when it does not do what was asked. `kind`
@@ -50,7 +55,6 @@ async function call(operation, args){
      not heard: the session is drawn from it before the caller goes on. */
   if (reply.session) applySession(reply.session);
   if (reply.ok) return reply;
-  if (reply.kind !== "stale") reportError(operation, reply.error, "warning");
   throw new AppError(reply);
 }
 

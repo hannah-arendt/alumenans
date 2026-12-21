@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 
 @transition(NoStudy, Locked, Preparing, *AT_REST)
-def study_open(state: State, folder: str = "", *, shell):
+def study_open(state: State, folder: str = "", *, window):
     """Chooses the study folder. Without a path, opens the folder picker.
 
     Nothing is read or written yet: the study opens with its password,
@@ -52,7 +52,7 @@ def study_open(state: State, folder: str = "", *, shell):
     study_create. The session's view says which of the two the folder needs."""
 
     if not folder:
-        folder = shell.ask("folder")
+        folder = window.ask("folder")
         if folder is None:
             return {"cancelled": True}
     chosen = Path(folder).expanduser()
@@ -91,7 +91,7 @@ def study_create(state: Locked, password: str = "", language: str = "", *, sessi
 def _prepare(study: Study, session: Session) -> Moved:
     """The way from a study whose password was right to the unlocked one:
     through the download of the models of its language, if they are
-    missing, on a thread. It is the only time after the launch that the
+    missing, on a thread. It is the only time that the
     program reaches the network, and no interview file is read before it
     is over. A study whose models did not come is locked again."""
 
@@ -363,6 +363,7 @@ def _remember_folder(folder) -> None:
     """The study folder is chosen once, not on every launch."""
 
     try:
+        LAST_FOLDER.parent.mkdir(parents=True, exist_ok=True)
         LAST_FOLDER.write_text(str(folder), encoding="utf-8")
     except OSError:
         pass

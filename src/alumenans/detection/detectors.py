@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
 
-from alumenans.models import Model, shared_cache
+from alumenans.models import Model
 from alumenans.text import WORD
 
 
@@ -44,6 +44,9 @@ class Detector:
     # Loads what it needs, if that takes long: called ahead of the first
     # search, so that the search does not wait.
     load: Callable[[], object] | None = None
+    # Of a detector that asks GLiNER: the prompts and the threshold it asks
+    # with, for measuring it at other thresholds.
+    asks: tuple[Mapping[str, str], float] | None = field(default=None, compare=False)
 
     @property
     def available(self) -> bool:
@@ -164,26 +167,11 @@ def names_list(
     return Detector(name, read)
 
 
-def _for_pytorch(model: Model) -> list[tuple[Path, None]]:
-    """Earlier versions ran GLiNER on PyTorch, from other files: the
-    weights and the tokenizer they were built on, each a folder of the
-    shared Hugging Face cache."""
-
-    shared = [shared_cache(name) for name in ("urchade/gliner_multi-v2.1", "microsoft/mdeberta-v3-base")]
-    # The revisions of `main` from f62bca5 (#9) until GLiNER moved to ONNX
-    # Runtime, none of them released, kept the same folders inside the
-    # model's own, as a cache. This line is for checkouts of those, and can
-    # go once they have run.
-    inside = [model.folder / name for name in (*(folder.name for folder in shared), ".locks")]
-    return [(folder, None) for folder in (*shared, *inside)]
-
-
 # GLiNER, a model that finds in a text what it is asked for in words, in
 # many languages: `urchade/gliner_multi-v2.1`, as exported for ONNX Runtime.
 GLINER = Model(
     "gliner-multi-v2.1",
     {"onnx-community/gliner_multi-v2.1": ("onnx/model.onnx", "tokenizer.json")},
-    formerly=_for_pytorch,
 )
 
 
@@ -210,7 +198,7 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
                 found.append(Found(start + answer.start, start + answer.stop, prompts[answer.prompt], answer.score))
         return found
 
-    return Detector(name, read, models=(GLINER,), load=gliner_model)
+    return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))
 
 
 class Loading:

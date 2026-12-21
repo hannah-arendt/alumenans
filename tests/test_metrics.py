@@ -6,29 +6,28 @@ A metric deserves no more trust than any other code: if it is wrong itself,
 the argument about whether things got better just moves one level up.
 """
 
+import sys
 import unittest
 
 from alumenans import languages
+from alumenans.paths import PACKAGE_DIR
 
-from alumenans.evaluation import (
+sys.path.insert(0, str(PACKAGE_DIR.parents[1] / "tools"))
+
+from metrics import (  # noqa: E402
     ReferenceTurn,
-    SpeakerBlock,
     align_words,
     alignment,
-    anonymization_scores,
     best_mapping,
+    detection_scores,
+    flag_scores,
+    grouping_scores,
     confidence_bands,
     evaluate,
-    evaluate_speakers,
     flag_quality,
-    format_report,
-    format_speaker_report,
-    looks_timecoded,
     normalize_words,
     parse_reference,
-    parse_speaker_reference,
     speaker_error_rate,
-    speaker_word_error_rate,
     word_error_rate,
     wrong_words,
 )
@@ -73,17 +72,6 @@ class ReferenceParsingTests(unittest.TestCase):
         reference = parse_reference("[00:00] Спикер 1: Мы были\nв 5. Потом ушли.\nГлава 2: начало.\n[00:30]", RU)
         self.assertEqual([turn.text for turn in reference], ["Мы были в 5. Потом ушли. Глава 2: начало."])
 
-    def test_speaker_reference_without_timecodes(self):
-        blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите о себе.\n\nПродолжение мысли.", RU
-        )
-        self.assertEqual([block.speaker for block in blocks], [1, 2])
-        self.assertIn("Продолжение мысли", blocks[1].text)
-        self.assertEqual(len(unlabelled), 1)
-
-    def test_reference_kind_is_detected(self):
-        self.assertTrue(looks_timecoded(TIMECODED, RU))
-        self.assertFalse(looks_timecoded("Спикер 1: Угу.\n\nСпикер 2: Да.", RU))
 
 
 class WordErrorTests(unittest.TestCase):
@@ -91,12 +79,6 @@ class WordErrorTests(unittest.TestCase):
         self.assertEqual(
             normalize_words("Ещё, «Мария»! Всё.", RU),
             ["еще", "мария", "все"],
-        )
-
-    def test_fillers_can_be_dropped(self):
-        self.assertEqual(
-            normalize_words("Э-э, угу, работа.", RU, keep_fillers=False),
-            ["работа"],
         )
 
     def test_error_kinds_are_counted_separately(self):
@@ -215,82 +197,63 @@ class SpeakerTimeTests(unittest.TestCase):
         self.assertGreater(score.rate, 0.85)
 
 
-class SpeakerWordTests(unittest.TestCase):
-    def test_attribution_is_compared_word_by_word(self):
-        blocks = [
-            SpeakerBlock(1, "Угу."),
-            SpeakerBlock(2, "Расскажите немного о себе, пожалуйста."),
-            SpeakerBlock(1, "Я художница."),
-        ]
-        hypothesis = [
-            {"speaker": 2, "text": "Угу. Расскажите немного о себе, пожалуйста."},
-            {"speaker": 1, "text": "Я художница."},
-        ]
-        score = speaker_word_error_rate(blocks, hypothesis, RU)
-        # «Угу» ("uh-huh") went to the wrong voice: one word out of eight.
-        self.assertEqual(score.misattributed, 1)
-        self.assertEqual(score.scored, 8)
-        self.assertAlmostEqual(score.rate, 0.125)
+class DetectionTests(unittest.TestCase):
+    def place(self, start, stop, cat="person", turn=0):
+        return {"turn": turn, "start": start, "stop": stop, "cat": cat}
 
-    def test_extra_text_outside_the_reference_is_ignored(self):
-        blocks = [SpeakerBlock(1, "Угу."), SpeakerBlock(2, "Расскажите о себе.")]
-        hypothesis = [
-            {"speaker": 1, "text": "Угу."},
-            {"speaker": 2, "text": "Расскажите о себе."},
-            {"speaker": 1, "text": "Много позднего текста, которого в эталоне нет."},
-        ]
-        score = speaker_word_error_rate(blocks, hypothesis, RU)
-        self.assertEqual(score.misattributed, 0)
-        self.assertAlmostEqual(score.coverage, 1.0)
+    def test_a_finding_that_overlaps_a_mark_is_a_hit_and_the_mark_is_found(self):
+        scores = detection_scores([self.place(15, 26)], [self.place(10, 26)])
+        self.assertEqual((scores["hits"], scores["marks_found"]), (1, 1))
+        self.assertEqual((scores["precision"], scores["recall"]), (1.0, 1.0))
 
-
-class KnownWordTests(unittest.TestCase):
-    """The basis for replacing across the whole text: telling a name from an ordinary word."""
-
-    def setUp(self):
-        from alumenans.lexicon import in_dictionary
-
-        self.known = lambda word: in_dictionary(word, RU)
-
-    def test_ordinary_words_are_recognised(self):
-        for word in ("морем", "хоспис", "работа"):
-            with self.subTest(word=word):
-                self.assertTrue(self.known(word))
-
-    def test_invented_forms_are_not(self):
-        for word in ("Марем", "Морел", "Федермессер", "Нюфедраместер"):
-            with self.subTest(word=word):
-                self.assertFalse(self.known(word))
-
-    def test_case_and_yo_do_not_matter(self):
-        self.assertEqual(self.known("Морем"), self.known("морем"))
-        self.assertTrue(self.known("ёлка"))
-
-    def test_junk_is_not_a_word(self):
-        for word in ("", " ", "—", "1"):
-            with self.subTest(word=word):
-                self.assertFalse(self.known(word))
-
-
-class AnonymizationTests(unittest.TestCase):
-    def test_overlapping_span_counts_as_found(self):
-        scores = anonymization_scores([[10, 26]], [[15, 26]])
-        self.assertEqual(scores["matched"], 1)
-        self.assertAlmostEqual(scores["recall"], 1.0)
-        self.assertAlmostEqual(scores["precision"], 1.0)
+    def test_places_of_different_turns_do_not_meet(self):
+        scores = detection_scores([self.place(0, 5, turn=1)], [self.place(0, 5)])
+        self.assertEqual((scores["hits"], scores["marks_found"]), (0, 0))
 
     def test_misses_and_false_alarms_are_separated(self):
-        scores = anonymization_scores([[0, 5], [10, 15]], [[0, 5], [90, 95]])
-        self.assertEqual(scores["missed"], 1)
-        self.assertEqual(scores["false_alarms"], 1)
-        self.assertAlmostEqual(scores["f1"], 0.5)
+        scores = detection_scores(
+            [self.place(0, 5), self.place(90, 95)], [self.place(0, 5), self.place(10, 15)]
+        )
+        self.assertEqual((scores["false_alarms"], scores["marks"] - scores["marks_found"]), (1, 1))
+        self.assertEqual((scores["precision"], scores["recall"]), (0.5, 0.5))
 
-    def test_empty_input_does_not_divide_by_zero(self):
-        self.assertEqual(anonymization_scores([], [])["f1"], 0.0)
+    def test_two_findings_on_one_mark_are_both_hits(self):
+        scores = detection_scores([self.place(0, 4), self.place(5, 9)], [self.place(0, 9)])
+        self.assertEqual((scores["hits"], scores["marks_found"]), (2, 1))
+
+    def test_the_category_counts_without_its_kind_among_the_marks_found(self):
+        scores = detection_scores(
+            [self.place(0, 5, "place:city"), self.place(10, 15, "org")],
+            [self.place(0, 5, "place"), self.place(10, 15, "person"), self.place(20, 25)],
+        )
+        self.assertEqual(scores["category_accuracy"], 0.5)
+
+    def test_nothing_does_not_divide_by_zero(self):
+        scores = detection_scores([], [])
+        self.assertEqual((scores["precision"], scores["recall"], scores["category_accuracy"]), (0.0, 0.0, 0.0))
+
+
+class GroupingTests(unittest.TestCase):
+    def test_groups_are_compared_in_pairs_of_the_places_both_know(self):
+        reference = {"a": 1, "b": 1, "c": 2, "d": 2}
+        # The program has a and b together, as the reference, and c with them.
+        made = {"a": 0, "b": 0, "c": 0, "e": 5}
+        self.assertEqual(grouping_scores(made, reference), {"precision": round(1 / 3, 4), "recall": 1.0})
+
+    def test_a_share_of_nothing_is_left_out(self):
+        self.assertEqual(grouping_scores({"a": 0, "b": 1}, {"a": 1, "b": 2}), {})
+        self.assertEqual(grouping_scores({"a": 0, "b": 1}, {"a": 1, "b": 1}), {"recall": 0.0})
+
+
+class FlagShareTests(unittest.TestCase):
+    def test_the_shares_are_of_the_flags_and_of_the_wrong_words(self):
+        counts = {"flags": 4, "flags_on_wrong_words": 3, "wrong_words": 10, "wrong_words_with_a_flag": 2}
+        self.assertEqual(flag_scores(counts), {"precision": 0.75, "recall": 0.2})
+        self.assertEqual(flag_scores(dict(counts, flags=0, wrong_words=0)), {})
 
 
 class ReportTests(unittest.TestCase):
-    def test_timecoded_report_mentions_both_numbers(self):
+    def test_the_report_covers_the_annotated_window_with_both_numbers(self):
         reference = parse_reference(TIMECODED, RU)
         report = evaluate(
             reference,
@@ -303,24 +266,9 @@ class ReportTests(unittest.TestCase):
             },
             RU,
         )
-        text = format_report(report)
-        self.assertIn("WER", text)
-        self.assertIn("Speech on the wrong voice", text)
         self.assertEqual(report["window_seconds"], 30.0)
-
-    def test_speaker_report_lists_unlabelled_blocks(self):
-        blocks, unlabelled = parse_speaker_reference(
-            "Спикер 1: Угу.\n\nСпикер 2: Расскажите.\n\nЗабытая метка.", RU
-        )
-        report = evaluate_speakers(
-            blocks,
-            {"turns": [{"speaker": 1, "text": "Угу. Расскажите. Забытая метка."}]},
-            RU,
-            unlabelled=unlabelled,
-        )
-        text = format_speaker_report(report)
-        self.assertIn("without a speaker label", text)
-        self.assertNotIn("WER", text)
+        self.assertIn("wer", report["recognition"])
+        self.assertIn("speaker_error_rate", report["speakers"])
 
 
 if __name__ == "__main__":

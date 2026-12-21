@@ -245,14 +245,13 @@ class ProtocolChannelTests(unittest.TestCase):
         import json
         import subprocess
 
-        from alumenans.paths import INSTALL_ROOT, child_environment
+        from alumenans.paths import child_environment
 
         answer = subprocess.run(
             [sys.executable, "-c", PROTOCOL_PROBE],
             capture_output=True,
             text=True,
             encoding="utf-8",
-            cwd=str(INSTALL_ROOT),
             env=child_environment(),
             timeout=60,
         )

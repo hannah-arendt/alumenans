@@ -238,7 +238,7 @@ class ReferenceTests(TemporaryCorpus):
         self.assertEqual([turn.text for turn in reference.turns], [t["text"] for t in TURNS])
         self.assertEqual(reference.end, 14.1)
         case.reference_path.write_text(draft, encoding="utf-8")
-        self.assertEqual(corpus.metrics(case)["wer"], 0.0)
+        self.assertEqual(corpus.case_metrics(case)["wer"], 0.0)
 
     def test_an_interview_corrected_in_the_app_becomes_a_reference(self):
         from alumenans.document.interview import Interview, Visible, mark, set_decision
@@ -299,7 +299,7 @@ class ReferenceTests(TemporaryCorpus):
             "[00:14]\n",
             encoding="utf-8",
         )
-        numbers = corpus.metrics(case)
+        numbers = corpus.case_metrics(case)
         self.assertEqual(numbers["wer"], round(1 / 11, 4))
         self.assertLess(numbers["speaker_error_rate"], 0.01)
         self.assertNotIn("detection_recall", numbers)
@@ -307,7 +307,7 @@ class ReferenceTests(TemporaryCorpus):
     def test_a_case_without_a_reference_has_no_metrics(self):
         case = make_case(self.root, audio="a.m4a")
         give_transcript(case, TURNS)
-        self.assertEqual(corpus.metrics(case), {})
+        self.assertEqual(corpus.case_metrics(case), {})
 
     def test_findings_are_measured_against_the_marks(self):
         _, marks = corpus.parse_marked_reference(REFERENCE, languages.get("ru"))

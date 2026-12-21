@@ -52,12 +52,6 @@ linux-gui = [
     "qtpy==2.4.3; sys_platform == 'linux'",
 ]
 
-[project.gui-scripts]
-alumenans = "alumenans.app:main"
-
-[project.scripts]
-alumenans-worker = "alumenans.transcription.worker:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 
 
-from alumenans.shell import chosen_path, chosen_paths
+from alumenans.window import chosen_path, chosen_paths
 
 
 class ChosenPathTests(unittest.TestCase):

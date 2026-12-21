@@ -5,7 +5,7 @@ from pathlib import Path
 from alumenans import lexicon
 from alumenans.detection.detectors import CONTACTS, Detector, gliner, names_list
 from alumenans.languages import Dictionary, Language
-from alumenans.models import Model, Speech, once_in
+from alumenans.models import Model, Speech
 from alumenans.languages.ru import detectors, dictionary, forms
 
 # People and organizations that are publicly known. The list was made by
@@ -35,7 +35,6 @@ LANGUAGE = Language(
         Model(
             "gigaam-v3-e2e-ctc",
             {"istupakov/gigaam-v3-onnx": ("config.json", "v3_e2e_ctc.int8.onnx", "v3_e2e_ctc_vocab.txt")},
-            formerly=once_in("transcriber/asr"),
         ),
         onnx_asr="gigaam-v3-e2e-ctc",
         quantization="int8",

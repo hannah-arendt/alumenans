@@ -131,13 +131,6 @@ class ScreenCatalogTests(unittest.TestCase):
         attributes = re.findall(r'\s(?:title|placeholder|aria-label)="([^"]*)"', body)
         self.assertEqual([value for value in attributes if CYRILLIC.search(value)], [])
 
-    def test_the_page_takes_its_language_from_the_address(self):
-        self.assertIn('new URLSearchParams(location.search).get("lang")', I18N_SCRIPT)
-        app_source = (PACKAGE_DIR / "app.py").read_text(encoding="utf-8")
-        self.assertIn('/?lang={i18n.get_language()}', app_source)
-        server_source = (PACKAGE_DIR / "server.py").read_text(encoding="utf-8")
-        self.assertIn('self.path.split("?", 1)[0] in ("/", "/index.html")', server_source)
-
     def test_the_catalog_loads_before_the_page_script(self):
         # A classic script, so I18N, UI_LANG and tr() are globals the page shares.
         self.assertIn(
@@ -232,7 +225,7 @@ class ApiTests(LanguageState):
     def test_the_window_can_read_and_switch_the_language(self):
         from alumenans.api import AppApi
 
-        api = AppApi(transcriber=None)
+        api = AppApi(None)
         with patch("alumenans.i18n.language_file", return_value=Path(tempfile.mkdtemp()) / ".ui-language"):
             answer = api.set_ui_language("en")
             self.assertEqual(answer, {"ok": True, "language": "en"})

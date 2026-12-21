@@ -1,40 +1,42 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Measuring quality: three numbers instead of eyeballing one fragment.
+"""The measures of the corpus: how far what the program made is from what a
+person made of the same recording.
 
-Sixty-six unit tests check that the code does what it says. Not one of
-them answers the question of whether things are heard better. So here
-three quantities are computed over a hand-annotated stretch of recording:
+    recognition    the share of misrecognised words (WER), and the share
+                   of the time that went to the wrong voice;
+    flags          whether the proofreading flags are on the words the
+                   reference corrects, and how the speech model's
+                   confidence goes with being wrong;
+    personal data  how many of the marks the search found, and how many of
+                   its findings are on a mark;
+    grouping       whether the places the program put together name one
+                   thing.
 
-* WER: the share of misrecognised words;
-* the share of misattributed speech: how many seconds went to the wrong voice;
-* precision and recall of anonymization: how much personal data was found,
-  and how much was needlessly hidden along the way.
-
-After that, any change either improves the number or it doesn't, and the
-argument is over.
-
-The proofreading flags are measured against the same reference: a word of
-the transcript is wrong when the reference has something else in its place,
-and a flag is good when it is on a wrong word.
+Each is a function of plain values and reads no file: `tools/corpus.py`
+knows the cases, runs the stages and asks here what their output is worth.
+Every measure is defined here and nowhere else. After that, a change either
+improves a number or it doesn't.
 """
 
 from __future__ import annotations
 
 import bisect
-import json
+import itertools
 import re
+import sys
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import permutations
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Hashable, Iterable, Mapping, Sequence
 
 import numpy as np
 
-from alumenans.languages import Language
-from alumenans.lexicon import filler
-from alumenans.text import key
+# The tools stand outside the package; in a checkout it is taken from src/.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from alumenans.languages import Language  # noqa: E402
+from alumenans.lexicon import filler  # noqa: E402
+from alumenans.text import key  # noqa: E402
 
 
 TIMECODE = r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
@@ -113,44 +115,6 @@ class ErrorCounts:
             "deletions": self.deletions,
             "insertions": self.insertions,
             "reference_words": self.reference_words,
-        }
-
-
-@dataclass(frozen=True)
-class SpeakerBlock:
-    """A reference turn without a timecode: all that matters is who says what."""
-
-    speaker: int
-    text: str
-
-
-@dataclass
-class SpeakerWordScore:
-    """Attribution errors counted in words rather than seconds."""
-
-    misattributed: int = 0
-    scored: int = 0
-    reference_words: int = 0
-    mapping: dict[int, int] = field(default_factory=dict)
-    unlabelled_blocks: tuple[str, ...] = ()
-
-    @property
-    def rate(self) -> float:
-        return self.misattributed / self.scored if self.scored else 0.0
-
-    @property
-    def coverage(self) -> float:
-        return self.scored / self.reference_words if self.reference_words else 0.0
-
-    def as_dict(self) -> dict:
-        return {
-            "speaker_error_rate": round(self.rate, 4),
-            "misattributed_words": self.misattributed,
-            "aligned_words": self.scored,
-            "reference_words": self.reference_words,
-            "coverage": round(self.coverage, 4),
-            "mapping": {str(key): value for key, value in sorted(self.mapping.items())},
-            "unlabelled_blocks": list(self.unlabelled_blocks),
         }
 
 
@@ -247,36 +211,12 @@ def parse_reference(text: str, language: Language) -> Reference:
     return Reference(tuple(turns), closing)
 
 
-def load_hypothesis(path: str | Path, language: Language) -> dict:
-    """Reads the program's transcript: result.json or finished text.
-
-    Text without timestamps is only good for comparing voices: there is
-    nothing to compute the time-based metrics from."""
-
-    source = Path(path)
-    text = source.read_text(encoding="utf-8")
-    if source.suffix.lower() == ".json":
-        payload = json.loads(text)
-        if not isinstance(payload, dict) or "turns" not in payload:
-            raise ValueError("Expected a transcription result file with a turns field.")
-        return payload
-
-    blocks, _ = parse_speaker_reference(text, language)
-    return {
-        "timed": False,
-        "turns": [
-            {"speaker": block.speaker, "text": block.text, "start": 0.0, "end": 0.0}
-            for block in blocks
-        ],
-    }
-
-
 # ---------------------------------------------------------------------------
 # Recognition
 # ---------------------------------------------------------------------------
 
 
-def normalize_words(text: str, language: Language, *, keep_fillers: bool = True) -> list[str]:
+def normalize_words(text: str, language: Language) -> list[str]:
     """Words in comparable form: in key form, without punctuation, fillers
     in one spelling."""
 
@@ -286,7 +226,7 @@ def normalize_words(text: str, language: Language, *, keep_fillers: bool = True)
         sound = filler(word, language)
         if sound is None:
             words.append(word)
-        elif keep_fillers:
+        else:
             words.append(sound)
     return words
 
@@ -363,8 +303,6 @@ def word_error_rate(
     reference: Reference | Iterable[ReferenceTurn] | str,
     hypothesis: Iterable[dict] | str,
     language: Language,
-    *,
-    keep_fillers: bool = True,
 ) -> ErrorCounts:
     """WER over the whole annotated part, without relying on turn boundaries."""
 
@@ -379,8 +317,8 @@ def word_error_rate(
             str(turn.get("text") or "") for turn in hypothesis
         )
     return align_words(
-        normalize_words(reference_text, language, keep_fillers=keep_fillers),
-        normalize_words(hypothesis_text, language, keep_fillers=keep_fillers),
+        normalize_words(reference_text, language),
+        normalize_words(hypothesis_text, language),
     )
 
 
@@ -610,204 +548,103 @@ def speaker_error_rate(
 
 
 # ---------------------------------------------------------------------------
-# Speakers without timecodes
+# Flags, as shares
+# ---------------------------------------------------------------------------
+
+
+def flag_scores(counts: Mapping[str, int]) -> dict:
+    """Of the counts of `flag_quality`: the share of the flags that are on
+    a wrong word, and the share of the wrong words that have a flag. A
+    share of nothing is left out."""
+
+    scores = {}
+    if counts["flags"]:
+        scores["precision"] = round(counts["flags_on_wrong_words"] / counts["flags"], 4)
+    if counts["wrong_words"]:
+        scores["recall"] = round(counts["wrong_words_with_a_flag"] / counts["wrong_words"], 4)
+    return scores
+
+
+# ---------------------------------------------------------------------------
+# Personal data
 #
-# Putting a timecode on every turn by hand is a job for a machine, not a
-# person. But if the reference was made by editing a machine transcript,
-# the words in it are the same, and that's enough: the two texts can be
-# aligned word by word, and then compared on who each word is attributed
-# to. The metric turns out even more accurate than the time-based one,
-# because it doesn't depend on VAD boundaries.
-#
-# The price is that WER isn't computed against such a reference: its words
-# haven't been checked by ear, they're the same words the model produced.
+# A place is where a finding or a mark stands: its turn ("turn"), the
+# characters of the turn it covers ("start", "stop") and its category
+# ("cat"). A finding is on a mark when the two overlap: demanding edges
+# that match to the character makes no sense, since a surname and the full
+# name do the job equally well.
 # ---------------------------------------------------------------------------
 
 
-def parse_speaker_reference(text: str, language: Language) -> tuple[list[SpeakerBlock], list[str]]:
-    """Reads a reference of the form ``Speaker 2: text`` without timecodes.
+def base(category: str) -> str:
+    """The category without its kind: "place:city" is a "place"."""
 
-    A paragraph without a label is appended to the previous labelled speaker,
-    the same way the program itself does it on output. Such paragraphs are
-    returned as a separate list: usually they mean the label was forgotten."""
-
-    blocks: list[SpeakerBlock] = []
-    unlabelled: list[str] = []
-    for raw in re.split(r"\n\s*\n", str(text or "")):
-        piece = raw.strip()
-        if not piece:
-            continue
-        if re.match(r"^\s*\[[^\]]*\]\s*$", piece):
-            continue
-        match = _speaker_line(language, False).match(piece.split("\n", 1)[0])
-        if match:
-            rest = piece.split("\n", 1)
-            body = match.group(2).strip()
-            if len(rest) > 1:
-                body = f"{body} {rest[1].strip()}".strip()
-            blocks.append(SpeakerBlock(int(match.group(1)), body))
-            continue
-        if not blocks:
-            raise ValueError(
-                "The reference starts with a paragraph without a speaker label: "
-                f"«{piece[:60]}»."
-            )
-        unlabelled.append(piece[:80])
-        blocks[-1] = SpeakerBlock(
-            blocks[-1].speaker,
-            f"{blocks[-1].text} {piece}".strip(),
-        )
-    if not blocks:
-        raise ValueError("No turn found in the reference.")
-    return blocks, unlabelled
+    return category.split(":")[0]
 
 
-def _tagged_words(
-    pieces: Iterable[tuple[int, str]],
-    language: Language,
-    *,
-    keep_fillers: bool,
-) -> tuple[list[str], list[int]]:
-    words: list[str] = []
-    owners: list[int] = []
-    for speaker, text in pieces:
-        for word in normalize_words(text, language, keep_fillers=keep_fillers):
-            words.append(word)
-            owners.append(speaker)
-    return words, owners
+def overlap(first: Mapping, second: Mapping) -> bool:
+    return first["turn"] == second["turn"] and first["start"] < second["stop"] and first["stop"] > second["start"]
 
 
-def speaker_word_error_rate(
-    reference: Sequence[SpeakerBlock],
-    hypothesis: Iterable[dict],
-    language: Language,
-    *,
-    keep_fillers: bool = True,
-    unlabelled: Sequence[str] = (),
-) -> SpeakerWordScore:
-    """The share of words attributed to the wrong voice.
+def met(places: Sequence[Mapping], others: Sequence[Mapping]) -> list[bool]:
+    """For each of the places, whether one of the others overlaps it."""
 
-    Alignment is done on the text: matched and substituted words count as
-    one and the same position in the conversation; deletions and insertions
-    don't count, as they belong to recognition quality, not to telling
-    voices apart."""
-
-    from difflib import SequenceMatcher
-
-    reference_words, reference_owners = _tagged_words(
-        ((block.speaker, block.text) for block in reference),
-        language,
-        keep_fillers=keep_fillers,
-    )
-    hypothesis_words, hypothesis_owners = _tagged_words(
-        (
-            (int(turn.get("speaker") or 1), str(turn.get("text") or ""))
-            for turn in hypothesis
-        ),
-        language,
-        keep_fillers=keep_fillers,
-    )
-    if not reference_words or not hypothesis_words:
-        return SpeakerWordScore(
-            reference_words=len(reference_words),
-            unlabelled_blocks=tuple(unlabelled),
-        )
-
-    # Only exactly matched words are counted. Where recognition went wrong,
-    # the alignment can shift by a word, and then a correct attribution
-    # looks wrong. This measure is an underestimate, but it doesn't lie: it
-    # answers exactly the question "who is the word we recognised
-    # attributed to".
-    matcher = SequenceMatcher(None, reference_words, hypothesis_words, autojunk=False)
-    pairs: list[tuple[int, int]] = []
-    for tag, left_start, left_end, right_start, right_end in matcher.get_opcodes():
-        if tag != "equal":
-            continue
-        pairs.extend(
-            (
-                reference_owners[left_start + offset],
-                hypothesis_owners[right_start + offset],
-            )
-            for offset in range(left_end - left_start)
-        )
-
-    votes: dict[tuple[int, int], float] = {}
-    for expected, actual in pairs:
-        key = (actual, expected)
-        votes[key] = votes.get(key, 0.0) + 1.0
-
-    mapping = best_mapping(
-        votes,
-        [actual for _, actual in pairs],
-        [expected for expected, _ in pairs],
-    )
-
-    misattributed = sum(
-        1 for expected, actual in pairs if mapping.get(actual) != expected
-    )
-    return SpeakerWordScore(
-        misattributed=misattributed,
-        scored=len(pairs),
-        reference_words=len(reference_words),
-        mapping=mapping,
-        unlabelled_blocks=tuple(unlabelled),
-    )
+    return [any(overlap(place, other) for other in others) for place in places]
 
 
-# ---------------------------------------------------------------------------
-# Anonymization
-# ---------------------------------------------------------------------------
+def detection_scores(found: Sequence[Mapping], marks: Sequence[Mapping]) -> dict:
+    """How the findings of the search meet the marks of the reference.
 
+    A finding is a hit when it overlaps a mark, and a false alarm otherwise;
+    a mark is found when a finding overlaps it. Precision is the share of
+    the findings that are hits, recall the share of the marks that are
+    found. Of the marks that are found, category accuracy is the share
+    with a finding of their own category on them."""
 
-def anonymization_scores(
-    gold: Sequence[Sequence[int]],
-    found: Sequence[Sequence[int]],
-) -> dict:
-    """Precision and recall of the personal-data search.
-
-    A find counts if it overlaps the reference one: demanding boundaries
-    that match to the character makes no sense, since «Нюта Федермессер»
-    and «Федермессер» do the job equally well."""
-
-    gold_spans = [(int(item[0]), int(item[1])) for item in gold if len(item) >= 2]
-    found_spans = [(int(item[0]), int(item[1])) for item in found if len(item) >= 2]
-    matched_gold: set[int] = set()
-    true_positive = 0
-    for start, stop in found_spans:
-        hit = next(
-            (
-                index
-                for index, (gold_start, gold_stop) in enumerate(gold_spans)
-                if index not in matched_gold and start < gold_stop and stop > gold_start
-            ),
-            None,
-        )
-        if hit is None:
-            continue
-        matched_gold.add(hit)
-        true_positive += 1
-
-    precision = true_positive / len(found_spans) if found_spans else 0.0
-    recall = true_positive / len(gold_spans) if gold_spans else 0.0
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if precision + recall
-        else 0.0
+    hits = sum(met(found, marks))
+    on_marks = [[finding for finding in found if overlap(finding, mark)] for mark in marks]
+    marks_found = sum(1 for on in on_marks if on)
+    right = sum(
+        1 for mark, on in zip(marks, on_marks) if any(base(finding["cat"]) == base(mark["cat"]) for finding in on)
     )
     return {
-        "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "f1": round(f1, 4),
-        "found": len(found_spans),
-        "expected": len(gold_spans),
-        "matched": true_positive,
-        "missed": len(gold_spans) - true_positive,
-        "false_alarms": len(found_spans) - true_positive,
+        "findings": len(found),
+        "hits": hits,
+        "false_alarms": len(found) - hits,
+        "marks": len(marks),
+        "marks_found": marks_found,
+        "precision": round(hits / len(found), 4) if found else 0.0,
+        "recall": round(marks_found / len(marks), 4) if marks else 0.0,
+        "category_accuracy": round(right / marks_found, 4) if marks_found else 0.0,
     }
 
 
 # ---------------------------------------------------------------------------
-# Report
+# Grouping
+# ---------------------------------------------------------------------------
+
+
+def grouping_scores(made: Mapping[Hashable, Hashable], reference: Mapping[Hashable, Hashable]) -> dict:
+    """How the program's groups meet the reference's, counted in pairs of
+    places. Each argument says of a place which group it is in. Precision
+    is the share of the pairs the program put together that the reference
+    has together, recall the share of the pairs the reference has together
+    that the program put together. Only the places both know count; a
+    share of nothing is left out."""
+
+    pairs = list(itertools.combinations(sorted(made.keys() & reference.keys()), 2))
+    together = {pair for pair in pairs if made[pair[0]] == made[pair[1]]}
+    one_thing = {pair for pair in pairs if reference[pair[0]] == reference[pair[1]]}
+    scores = {}
+    if together:
+        scores["precision"] = round(len(together & one_thing) / len(together), 4)
+    if one_thing:
+        scores["recall"] = round(len(together & one_thing) / len(one_thing), 4)
+    return scores
+
+
+# ---------------------------------------------------------------------------
+# Recognition, as one report
 # ---------------------------------------------------------------------------
 
 
@@ -815,8 +652,6 @@ def evaluate(
     reference: Reference,
     result: dict,
     language: Language,
-    *,
-    keep_fillers: bool = True,
 ) -> dict:
     """Computes the metrics over the part of the recording annotated by hand.
 
@@ -830,7 +665,7 @@ def evaluate(
     inside = [
         turn for turn in turns if float(turn.get("start") or 0.0) < window_end
     ]
-    recognition = word_error_rate(reference, inside, language, keep_fillers=keep_fillers)
+    recognition = word_error_rate(reference, inside, language)
     speakers = speaker_error_rate(reference, turns, until=window_end)
     return {
         "window_seconds": round(window_end, 2),
@@ -839,98 +674,3 @@ def evaluate(
         "recognition": recognition.as_dict(),
         "speakers": speakers.as_dict(),
     }
-
-
-def evaluate_speakers(
-    blocks: Sequence[SpeakerBlock],
-    result: dict,
-    language: Language,
-    *,
-    keep_fillers: bool = True,
-    unlabelled: Sequence[str] = (),
-) -> dict:
-    """A metric against a reference without timecodes: voice separation only.
-
-    WER is deliberately not computed against such a reference. If the
-    reference was made by editing a machine transcript, its words are the
-    very ones the model produced, and zero errors would only mean the text
-    had been compared with itself."""
-
-    turns = [turn for turn in (result.get("turns") or []) if isinstance(turn, dict)]
-    score = speaker_word_error_rate(
-        blocks,
-        turns,
-        language,
-        keep_fillers=keep_fillers,
-        unlabelled=unlabelled,
-    )
-    return {
-        "kind": "speakers",
-        "reference_turns": len(blocks),
-        "hypothesis_turns": len(turns),
-        "speakers": score.as_dict(),
-    }
-
-
-def format_speaker_report(report: dict) -> str:
-    speakers = report["speakers"]
-    mapping = ", ".join(
-        f"voice {key} → speaker {value}"
-        for key, value in speakers["mapping"].items()
-    )
-    lines = [
-        f"Reference without timecodes: {report['reference_turns']} turns, "
-        f"{speakers['reference_words']} words "
-        f"(the program has {report['hypothesis_turns']} turns)",
-        "",
-        f"Speech on the wrong voice  "
-        f"{speakers['speaker_error_rate'] * 100:6.2f} %"
-        f"   ({speakers['misattributed_words']} words of "
-        f"{speakers['aligned_words']})",
-        f"  aligned with reference   {speakers['coverage'] * 100:6.1f} %",
-        f"  voice mapping            {mapping or '—'}",
-    ]
-    if speakers["unlabelled_blocks"]:
-        lines.extend(
-            (
-                "",
-                "Paragraphs without a speaker label, appended to the previous one:",
-                *(f"  «{item}…»" for item in speakers["unlabelled_blocks"]),
-            )
-        )
-    return "\n".join(lines)
-
-
-def looks_timecoded(text: str, language: Language) -> bool:
-    return any(
-        _speaker_line(language, True).match(line.strip())
-        for line in str(text or "").splitlines()
-    )
-
-
-def format_report(report: dict) -> str:
-    recognition = report["recognition"]
-    speakers = report["speakers"]
-    mapping = ", ".join(
-        f"voice {key} → speaker {value}"
-        for key, value in speakers["mapping"].items()
-    )
-    return "\n".join(
-        (
-            f"Annotated window: {report['window_seconds']:.0f} s "
-            f"({report['reference_turns']} turns in the reference, "
-            f"{report['hypothesis_turns']} from the program)",
-            "",
-            f"WER                        {recognition['wer'] * 100:6.2f} %"
-            f"   ({recognition['errors']} errors in "
-            f"{recognition['reference_words']} words)",
-            f"  substitutions            {recognition['substitutions']:6d}",
-            f"  deletions                {recognition['deletions']:6d}",
-            f"  insertions               {recognition['insertions']:6d}",
-            "",
-            f"Speech on the wrong voice  {speakers['speaker_error_rate'] * 100:6.2f} %"
-            f"   ({speakers['misattributed_seconds']:.1f} s of "
-            f"{speakers['scored_seconds']:.1f} s)",
-            f"  voice mapping            {mapping or '—'}",
-        )
-    )

@@ -81,13 +81,13 @@ def detectors(state: State) -> dict:
 
 
 @operation()
-def progress(state: State, heard: int = -1, *, shell, session):
+def progress(state: State, heard: int = -1, *, transcriber, session):
     """What changes without the window asking: the transcription and the
     loading of the detectors. `heard` is the number of the session's view
     the window has; if the session has moved since, as it does when the
     download of a language's models is over, the reply carries it again."""
 
-    transcription = shell.transcriber.status()
+    transcription = transcriber.status()
     # The transcript goes into the interview file, not to the window.
     transcription.pop("result", None)
     reply = {

@@ -69,8 +69,7 @@ Source: "..\..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; DestName: "THIRD-PARTY
 Source: "output\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Before 0.3.0 the modules lived directly in {app}. When upgrading over an
-; old version they would stay next to the package as dead weight. The marks,
-; the log and the models (models\) are left alone: that's state, not code.
+; old version they would stay next to the package as dead weight.
 [InstallDelete]
 Type: files; Name: "{app}\*.py"
 Type: files; Name: "{app}\anonymizer.html"
@@ -95,23 +94,30 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\runtime\{#AppExeName}"; Param
 [Run]
 Filename: "{app}\runtime\{#AppExeName}"; Parameters: "-m alumenans"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
+; What the program wrote itself is outside {app}: the models and its two
+; state files. Uninstalling removes them too.
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{localappdata}\{#AppName}"
 
 [Code]
 // The interface language starts as the installer's language. An upgrade keeps
-// whatever the person has chosen in the program since.
+// whatever the person has chosen in the program since. The program keeps the
+// choice in its data folder.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
+  DataFolder: String;
   LanguageFile: String;
   Code: String;
 begin
   if CurStep = ssPostInstall then
   begin
-    LanguageFile := ExpandConstant('{app}\.ui-language');
+    DataFolder := ExpandConstant('{localappdata}\{#AppName}');
+    LanguageFile := DataFolder + '\.ui-language';
     if not FileExists(LanguageFile) then
     begin
       if ActiveLanguage = 'english' then Code := 'en' else Code := 'ru';
+      ForceDirectories(DataFolder);
       SaveStringToFile(LanguageFile, Code, False);
     end;
   end;

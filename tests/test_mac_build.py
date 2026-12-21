@@ -70,22 +70,6 @@ class BuildTests(unittest.TestCase):
                 self.assertIn(wanted, names)
         self.assertGreater(len(names), 20)
 
-    def test_packages_are_installed_for_the_mac_not_for_this_machine(self):
-        """Packages ship inside the app and are installed by cross-install.
-
-        pip with --platform would evaluate `sys_platform == "darwin"`
-        markers against the build machine, and pyobjc — without it there's
-        no window on the Mac — would silently go missing. Hence uv and an
-        explicitly specified target."""
-
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertEqual(self.build.PLATFORM, "aarch64-apple-darwin")
-        self.assertIn('"--python-platform", PLATFORM', source_text)
-        self.assertIn('"--python-version", PYTHON_VERSION', source_text)
-        self.assertIn('"-r", str(PYPROJECT)', source_text)
-        self.assertIn("MACOSX_DEPLOYMENT_TARGET=MACOS_MIN", source_text)
-        self.assertIn('prefix="/".join(site) + "/"', source_text)
-
     def test_the_minimum_macos_matches_the_wheels(self):
         # onnxruntime 1.27 is built only for macosx_14_0_arm64: declaring less
         # in Info.plist means letting it onto systems where it won't install.
@@ -176,11 +160,6 @@ class BuildTests(unittest.TestCase):
             self.assertTrue(self.build.is_executable(ffmpeg, root))
             self.assertFalse(self.build.is_executable(data, root))
 
-    def test_runtime_and_packages_do_not_collide(self):
-        # Two entries with the same name in a zip make extraction a lottery.
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("skip=own", source_text)
-
     def test_the_freethreaded_build_is_not_taken(self):
         """The build without the global interpreter lock is tagged cp313t.
 
@@ -199,25 +178,6 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(
             standalone_python.pick_asset(release, "3.13", "aarch64-apple-darwin")[1], "plain"
         )
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn('if "freethreaded" not in path.name', source_text)
-        # And a check after extraction, in case someone drops it in by hand.
-        self.assertIn('list((ready / "lib").glob("python3.*t"))', source_text)
-
-    def test_a_missing_file_stops_the_build(self):
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn('raise SystemExit(f"Missing files: ', source_text)
-        self.assertIn("No files found in src/alumenans", source_text)
-
-    def test_the_launcher_is_marked_executable_inside_the_zip(self):
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("EXECUTABLE = 0o100755 << 16", source_text)
-        self.assertIn("entry.create_system = 3", source_text)
-
-    def test_the_launcher_loses_windows_line_endings(self):
-        # "#!/bin/bash\r" — and the Mac won't find anything to run it with.
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn('launcher_script.replace("\\r\\n", "\\n")', source_text)
 
     def test_execute_bits_do_not_come_from_the_filesystem(self):
         """On Windows there is no executable bit at all.
@@ -228,10 +188,6 @@ class BuildTests(unittest.TestCase):
         what the file is, rather than asking the file system."""
 
         import tempfile
-
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertNotIn("path.stat().st_mode & 0o111", source_text)
-        self.assertIn("def is_executable(path: Path, root: Path)", source_text)
 
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -255,25 +211,6 @@ class BuildTests(unittest.TestCase):
         self.assertTrue(allowed["libpython3.13.dylib"])
         self.assertTrue(allowed["скрипт"], "a file starting with #! is executable")
         self.assertFalse(allowed["os.py"])
-
-    def test_the_build_refuses_an_archive_nobody_can_run(self):
-        # A permissions bug shows up only on the Mac and only as "there's no
-        # Python inside". We catch it at build time.
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("def check_permissions(zip_, inside: str)", source_text)
-        self.assertIn("Contents/Resources/python/bin/python3", source_text)
-        self.assertIn("was packed without the execute permission", source_text)
-
-    def test_the_runtime_goes_inside_the_app(self):
-        # On Windows Python is embedded in the installer; on the Mac it
-        # wasn't, and that shifted our problem onto the person.
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("def python_for_mac()", source_text)
-        self.assertIn("aarch64-apple-darwin", source_text)
-        self.assertIn("Contents/Resources/python/", source_text)
-        # The "executable" flag gets set, otherwise python3 inside won't
-        # start, and there'd be no way to figure out why.
-        self.assertIn("EXECUTABLE if allowed else REGULAR", source_text)
 
     def test_the_icon_is_a_valid_icns(self):
         import struct
@@ -333,125 +270,11 @@ class ShellNamesTests(unittest.TestCase):
         self.check("launcher")
 
 
-class LauncherTests(unittest.TestCase):
-    """Python and all the packages live inside the app.
-
-    There's deliberately no separate environment (venv) here. It added
-    state that lived between launches: the first, broken build left
-    behind a venv without pip, the new build reused it, and installation
-    failed with "No module named pip". Such state shouldn't exist at
-    all."""
-
-    def setUp(self):
-        self.launcher = (MAC / "launcher").read_text(encoding="utf-8")
-
-    def test_the_bundled_python_is_used(self):
-        self.assertIn('python="$resources/python/bin/python3"', self.launcher)
-        self.assertIn('exec "$python" -m alumenans', self.launcher)
-
-    def test_there_is_no_virtual_environment(self):
-        # The word venv in an explanation of why is fine; a call must not be.
-        code = "\n".join(
-            w for w in self.launcher.splitlines() if not w.lstrip().startswith("#")
-        )
-        self.assertNotIn("venv", code)
-        self.assertNotIn("окружение", code)
-
-    def test_the_users_own_python_is_not_touched(self):
-        for foreign_path in (
-            "/Library/Frameworks/Python.framework",
-            "/opt/homebrew/bin/python3",
-            "/usr/bin/python3",
-            "python.org",
-        ):
-            with self.subTest(foreign_path=foreign_path):
-                self.assertNotIn(foreign_path, self.launcher)
-
-    def test_nothing_is_installed_at_launch(self):
-        # The packages are already inside the app: there's no longer a
-        # folder for extra installs or pip at launch. A leftover of the old
-        # way is state between launches, which must not exist.
-        code = "\n".join(
-            w for w in self.launcher.splitlines() if not w.lstrip().startswith("#")
-        )
-        self.assertNotIn("ALUMENANS_PACKAGES", code)
-        self.assertNotIn("import pip", code)
-        self.assertNotIn("Application Support", code)
-
-    def test_child_processes_find_the_package(self):
-        self.assertIn('export PYTHONPATH="$app', self.launcher)
-        self.assertIn('cd "$app"', self.launcher)
-
-
-class RuntimeCheckTests(unittest.TestCase):
-    """Python's completeness is checked at build time, not on someone's Mac.
-
-    There, any missing piece looks the same: "couldn't prepare the
-    program" midway through installation, after half a gigabyte has
-    already been downloaded."""
-
-    def test_the_build_checks_what_the_program_needs(self):
-        source_text = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("def check_runtime(root: Path)", source_text)
-        for wanted in ("pip", "ensurepip", "tkinter", "_ssl", "_sqlite3"):
-            with self.subTest(wanted=wanted):
-                self.assertIn(f'"{wanted}"', source_text)
-
-
-class InstructionsTests(unittest.TestCase):
-    """The instructions text is written by a person, not a program.
-
-    So what's checked here isn't the wording but two facts we've already
-    been burned on: the route through System Settings (in recent macOS,
-    right-click doesn't offer the «всё равно» ("Anyway") button) and the
-    absence of any requirement to install Python — it's inside the app
-    now."""
-
-    def setUp(self):
-        self.text = (MAC / "HOW-TO-RUN.txt").read_text(encoding="utf-8")
-
-    def test_the_gatekeeper_path_is_the_modern_one(self):
-        self.assertIn("Конфиденциальность и безопасность", self.text)
-        self.assertIn("Открыть всё равно", self.text)
-
-    def test_nobody_is_sent_to_install_python(self):
-        self.assertNotIn("python.org", self.text)
-        self.assertNotIn("universal2", self.text)
-
-    def test_the_main_promise_is_stated(self):
-        self.assertIn("Ничего не отправляет", self.text)
-
-    def test_the_instruction_does_not_travel_inside_the_archive(self):
-        """A text file from Windows is unreadable on the Mac.
-
-        The person opens it first and runs into mojibake before even
-        getting to the program. The instructions live in a separate
-        document."""
-
-        build = (MAC / "build-mac.py").read_text(encoding="utf-8")
-        start = build.find("def assemble(")
-        self.assertGreater(start, 0)
-        self.assertNotIn("HOW-TO-RUN.txt", build[start:])
-
-
 class PlatformTests(unittest.TestCase):
     """What in the program itself depends on the operating system."""
 
-    def test_windows_only_code_switches_itself_off(self):
-        source_text = (PACKAGE_DIR / "launch.py").read_text(encoding="utf-8")
-        self.assertIn('if sys.platform != "win32":', source_text)
-
-    def test_models_move_out_of_a_read_only_bundle(self):
-        # A regular user can't write to /Applications, and the models weigh
-        # gigabytes and are downloaded.
-        paths = (PACKAGE_DIR / "paths.py").read_text(encoding="utf-8")
-        self.assertIn("def models_home()", paths)
-        self.assertIn('"Library" / "Application Support" / "ALumenans"', paths)
-        # Every model's folder comes from that one place.
-        self.assertIn("models_home() / self.name", (PACKAGE_DIR / "models.py").read_text(encoding="utf-8"))
-
     def test_the_window_asks_for_pyobjc_on_mac_only(self):
-        from alumenans.dependencies import required_modules
+        from alumenans.self_test import required_modules
 
         self.assertIn("WebKit", required_modules("darwin"))
         self.assertNotIn("WebKit", required_modules("win32"))

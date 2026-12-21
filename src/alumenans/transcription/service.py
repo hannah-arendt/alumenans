@@ -15,10 +15,9 @@ import threading
 import time
 from pathlib import Path
 
-from alumenans.paths import INSTALL_ROOT, child_environment
+from alumenans.paths import child_environment, worker_python
 from alumenans.transcription.core import (
     TranscriptionError,
-    existing_directory,
     validate_media_path,
     validate_speaker_count,
 )
@@ -55,18 +54,6 @@ def overall_progress(stage: str | None, fraction) -> float:
         local = 0.0
     local = max(0.0, min(1.0, local))
     return start + (end - start) * local
-
-
-def worker_python() -> Path:
-    # Without resolve(): in a virtualenv, python is a symlink to the base
-    # interpreter, and following it starts the child outside the venv,
-    # without the venv's packages ("No module named 'natasha'").
-    executable = Path(sys.executable).absolute()
-    if executable.name.lower() == "pythonw.exe":
-        console = executable.with_name("python.exe")
-        if console.is_file():
-            return console
-    return executable
 
 
 log = logging.getLogger(__name__)
@@ -327,7 +314,6 @@ class TranscriptionManager:
                 ]
                 process = subprocess.Popen(
                     command,
-                    cwd=existing_directory(INSTALL_ROOT),
                     stdin=subprocess.DEVNULL,
                     # Separate streams: the transcript travels on stdout as one
                     # long line, and a library's message on stderr must not be

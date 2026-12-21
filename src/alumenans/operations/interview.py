@@ -302,7 +302,7 @@ def interview_set_export_name(state: Open, name: str):
 
 
 @operation(Open)
-def interview_save_text(state: Open, *, shell):
+def interview_save_text(state: Open, *, window):
     """Saves the anonymized interview as plain text, where the person says.
     Refused while a place the search found is undecided."""
 
@@ -314,7 +314,7 @@ def interview_save_text(state: Open, *, shell):
         text, revision = interview.anonymized_text(name)
     except OpenFindings as left:
         raise Refused(t("project.unresolved", count=left.count)) from None
-    target = shell.ask(
+    target = window.ask(
         "save",
         directory=str(state.study.folder),
         save_filename=f"{safe_file_name(name) or 'interview'}-anonymized.txt",

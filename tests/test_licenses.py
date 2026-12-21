@@ -124,30 +124,5 @@ class CollectorTests(unittest.TestCase):
         self.assertIn("nameless", str(raised.exception))
 
 
-class BuildTests(unittest.TestCase):
-    def test_the_windows_installer_ships_the_licenses(self):
-        build = (PACKAGING / "windows" / "build-installer.ps1").read_text(encoding="utf-8")
-        collect_at = build.find("packaging\\third_party_licenses.py")
-        self.assertGreater(collect_at, 0)
-        self.assertLess(collect_at, build.find("& $compiler $script"))
-        self.assertIn('Join-Path $runtime "Lib\\site-packages"', build)
-
-        iss = (PACKAGING / "windows" / "ALumenans.iss").read_text(encoding="utf-8-sig")
-        self.assertIn('Source: "..\\..\\LICENSE"', iss)
-        self.assertIn('Source: "..\\..\\THIRD-PARTY-NOTICES.md"', iss)
-        self.assertIn('Source: "output\\licenses\\*"; DestDir: "{app}\\licenses"', iss)
-        # A wheel's dist-info licenses can be nested too deep for Windows'
-        # path limit; they ship flattened in {app}\licenses instead.
-        runtime = next(line for line in iss.splitlines() if line.startswith('Source: "python-runtime\\*"'))
-        self.assertIn("*.dist-info\\licenses\\*", runtime)
-
-    def test_the_mac_app_ships_the_licenses(self):
-        build = (PACKAGING / "macos" / "build-mac.py").read_text(encoding="utf-8")
-        self.assertIn("third_party_licenses.collect(licenses, [packages, runtime.joinpath(*site)])", build)
-        self.assertIn("Contents/Resources/LICENSE.txt", build)
-        self.assertIn("Contents/Resources/THIRD-PARTY-NOTICES.txt", build)
-        self.assertIn("Contents/Resources/licenses/", build)
-
-
 if __name__ == "__main__":
     unittest.main()

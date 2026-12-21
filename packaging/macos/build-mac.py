@@ -61,7 +61,7 @@ PLATFORM = "aarch64-apple-darwin"
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "packaging"))
-from alumenans.dependencies import required_modules  # noqa: E402
+from alumenans.self_test import required_modules  # noqa: E402
 import standalone_python  # noqa: E402
 import third_party_licenses  # noqa: E402
 

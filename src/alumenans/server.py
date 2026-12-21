@@ -1,35 +1,36 @@
-"""The local HTTP server: the screen and the session's recording.
+"""The local HTTP server behind the window.
 
-Listens on 127.0.0.1 only and answers only the program's own window."""
+The window loads the page from this server, and the player streams the open
+recording from it, in byte ranges so that it can seek. The page also posts
+its own errors here (JavaScript exceptions, and calls to Python that could
+not be delivered), to be logged. Everything else the page asks of Python
+goes through `AppApi`.
+
+The server listens on 127.0.0.1 only. A request must address it by exactly
+that name and port, and every request except those for the page itself must
+carry a secret that is made anew at each launch.
+"""
+
+from __future__ import annotations
 
 import json
 import logging
 import re
 import secrets
-import socket
 import urllib.parse
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from alumenans.i18n import t
-from alumenans.paths import PAGE, RESOURCES
-
-SCREEN = PAGE / "index.html"
-
-
-# What the page folder is served as, by ending. Nothing else in it is served.
-PAGE_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
-
-
-LOGO = RESOURCES / "ALumenans_logo.png"
-
+from alumenans.paths import PAGE
 
 log = logging.getLogger(__name__)
 
-LIMIT = 32 * 1024 * 1024  # a sensible ceiling on the size of a transcript
+INDEX = PAGE / "index.html"
+# What the page folder is served as, by ending. Nothing else in it is served.
+PAGE_TYPES = {".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 
-
-AUDIO_MIME = {
+AUDIO_TYPES = {
     ".mp3": "audio/mpeg",
     ".m4a": "audio/mp4",
     ".mp4": "audio/mp4",
@@ -37,64 +38,78 @@ AUDIO_MIME = {
     ".ogg": "audio/ogg",
     ".wma": "audio/x-ms-wma",
 }
-
-
 AUDIO_BLOCK = 256 * 1024
-
-
-def parse_byte_range(header, size):
-    """Parses the Range header. Returns None if it is not applicable."""
-
-    if not header:
-        return None
-    match = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", str(header))
-    if not match or size <= 0:
-        return None
-    first, last = match.group(1), match.group(2)
-    if not first and not last:
-        return None
-    if not first:
-        length = min(int(last), size)
-        if length <= 0:
-            return None
-        return size - length, size - 1
-    start = int(first)
-    if start >= size:
-        return "unsatisfiable"
-    stop = min(int(last), size - 1) if last else size - 1
-    if stop < start:
-        return None
-    return start, stop
-
 
 # The local server is reachable by every program on the machine, and by any
 # web page through DNS rebinding (a site pointing its own name at 127.0.0.1).
 # It serves the open interview's recording, so every request must name this
-# server exactly in its Host header, and everything past the bare page must
+# server exactly in its Host header, and everything past the page itself must
 # carry this launch's secret. The window gets the secret in its own URL;
 # fetch() sends it as a header, the <audio> element in the query.
 SESSION_SECRET = secrets.token_urlsafe(32)
-
-
 SESSION_HEADER = "X-ALumenans-Session"
-
-
 SESSION_PARAMETER = "session"
 
 
-# What the window needs before it knows the secret: the page, its logo, and
-# the files of the page folder (`page_file`).
-PUBLIC_PATHS = frozenset({"/", "/index.html", "/ALumenans_logo.png", "/logo.png"})
-
-
 def page_file(path: str) -> Path | None:
-    """The file of the page folder that an address like /page/main.js names."""
+    """Returns the frontend file that an address like `/page/main.js` names,
+    or None if the address names no such file.
+
+    Only a plain file name is accepted. Anything that could lead out of the
+    frontend's folder is refused: a slash, a backslash, or a colon, which
+    on Windows starts a drive or a network share."""
 
     name = path.removeprefix("/page/")
+    if path != "/page/" + name or not re.fullmatch(r"[\w.-]+", name, re.ASCII):
+        return None
     file = PAGE / name
-    if path != "/page/" + name or "/" in name or file.suffix not in PAGE_TYPES or not file.is_file():
+    if file.suffix not in PAGE_TYPES or not file.is_file():
         return None
     return file
+
+
+class Unsatisfiable(Exception):
+    """The range asked for starts past the end of the file."""
+
+
+@dataclass(frozen=True)
+class ByteRange:
+    """A range of bytes in a file, from `start` to `stop` inclusive.
+
+    It is parsed from the standard HTTP `Range` header, which has three
+    forms: `bytes=100-199`, `bytes=900-` (from byte 900 to the end) and
+    `bytes=-100` (the last 100 bytes). A header with several ranges is not
+    supported."""
+
+    start: int
+    stop: int
+
+    @classmethod
+    def parse(cls, header: str | None, size: int) -> ByteRange | None:
+        """Parses a `Range` header for a file that is `size` bytes long.
+
+        Returns None if the header is missing or malformed; the caller
+        should then send the whole file. Raises `Unsatisfiable` if the
+        range starts past the end of the file."""
+
+        match = re.fullmatch(r"\s*bytes=(\d*)-(\d*)\s*", header or "")
+        if not match or size <= 0:
+            return None
+        first, last = match.groups()
+        if not first and not last:
+            return None
+        if not first:
+            length = min(int(last), size)
+            return cls(size - length, size - 1) if length else None
+        start = int(first)
+        if start >= size:
+            raise Unsatisfiable
+        stop = min(int(last), size - 1) if last else size - 1
+        return cls(start, stop) if stop >= start else None
+
+    @property
+    def length(self) -> int:
+        return self.stop - self.start + 1
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,148 +123,128 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
     def log_message(self, *args):
-        pass  # don't make noise in the console
+        pass  # the standard handler writes a line to stderr for every request
 
-    def _allowed(self):
+    def do_GET(self):
+        address = urllib.parse.urlparse(self.path)
+        if not self._allowed(address):
+            return
+        if address.path == "/":
+            self._send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
+        elif file := page_file(address.path):
+            self._send(200, file.read_bytes(), PAGE_TYPES[file.suffix])
+        elif address.path == "/audio":
+            self._send_audio(address)
+        else:
+            self._send(404)
+
+    def do_POST(self):
+        address = urllib.parse.urlparse(self.path)
+        if not self._allowed(address):
+            return
+        if address.path != "/page-error":
+            self._refuse(404)
+            return
+        # The page posts two kinds of error here: an uncaught JavaScript
+        # exception, and a call to `AppApi` that pywebview failed to deliver.
+        # The window has no console to show them in. The report comes over
+        # HTTP because `AppApi` may be the thing that is broken.
+        try:
+            report = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+            log.error("window: %s", str(report.get("message") or "")[:4000])
+        except Exception:
+            log.exception("%s failed", self.path)
+        self._send(204)
+
+    def _allowed(self, address) -> bool:
         """Refuses the request (and returns False) unless it comes from the window."""
 
-        port = self.server.server_address[1]
-        address = urllib.parse.urlparse(self.path)
         given = self.headers.get(SESSION_HEADER) or (
             urllib.parse.parse_qs(address.query).get(SESSION_PARAMETER, [""])[0]
         )
-        if self.headers.get("Host", "") == f"127.0.0.1:{port}" and (
-            address.path in PUBLIC_PATHS
+        if self.headers.get("Host", "") == f"127.0.0.1:{self.server.server_port}" and (
+            # What the window needs before it knows the secret.
+            address.path == "/"
             or page_file(address.path)
             or secrets.compare_digest(given.encode("utf-8"), SESSION_SECRET.encode("utf-8"))
         ):
             return True
+        self._refuse(403)
+        return False
+
+    def _refuse(self, code):
         # The body of a refused request is never read, so the connection
         # can't be reused for another request.
         self.close_connection = True
-        self._send(403, json.dumps({"error": "forbidden"}))
-        return False
+        self._send(code)
 
-    def _send_audio(self, head_only=False):
+    def _send(self, code, body=b"", mime="application/octet-stream"):
+        self.send_response(code)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_audio(self, address):
+        """Sends one file of the recording that is open in the session.
+
+        The `part` parameter of the address selects the file (a recording
+        can consist of several); the default is the first. If the request
+        has a `Range` header, only that range of bytes is sent."""
+
         recording = self.server.session.recording()
         paths = recording.paths if recording else ()
-        query = urllib.parse.urlparse(self.path).query
         try:
-            relative = int(urllib.parse.parse_qs(query).get("part", ["0"])[0])
+            part = int(urllib.parse.parse_qs(address.query).get("part", ["0"])[0])
         except ValueError:
-            relative = 0
-        if not 0 <= relative < len(paths):
-            relative = 0
-        media = paths[relative] if paths else None
-        if media is None or not Path(media).is_file():
-            self._send(404, json.dumps({"error": t("http.no_recording")}))
+            part = 0
+        if not 0 <= part < len(paths):
+            part = 0
+        media = Path(paths[part]) if paths else None
+        if media is None or not media.is_file():
+            self._send(404)
             return
-        media = Path(media)
         size = media.stat().st_size
-        mime = AUDIO_MIME.get(media.suffix.lower(), "application/octet-stream")
-        span = parse_byte_range(self.headers.get("Range"), size)
-
-        if span == "unsatisfiable":
+        try:
+            asked = ByteRange.parse(self.headers.get("Range"), size)
+        except Unsatisfiable:
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{size}")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
 
-        start, stop = span if span else (0, size - 1)
-        length = stop - start + 1
-        self.send_response(206 if span else 200)
-        self.send_header("Content-Type", mime)
+        sent = asked or ByteRange(0, size - 1)
+        self.send_response(206 if asked else 200)
+        self.send_header("Content-Type", AUDIO_TYPES.get(media.suffix.lower(), "application/octet-stream"))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Length", str(length))
+        self.send_header("Content-Length", str(sent.length))
         self.send_header("Cache-Control", "no-store")
-        if span:
-            self.send_header("Content-Range", f"bytes {start}-{stop}/{size}")
+        if asked:
+            self.send_header("Content-Range", f"bytes {sent.start}-{sent.stop}/{size}")
         self.end_headers()
-        if head_only:
-            return
 
         try:
             with media.open("rb") as source:
-                source.seek(start)
-                remaining = length
+                source.seek(sent.start)
+                remaining = sent.length
                 while remaining > 0:
                     block = source.read(min(AUDIO_BLOCK, remaining))
                     if not block:
                         break
                     self.wfile.write(block)
                     remaining -= len(block)
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            # Seeking cuts off the previous request — this is the player working normally.
+        except OSError:
+            # Seeking cuts off the previous request: the player working normally.
             pass
-
-    def do_HEAD(self):
-        if not self._allowed():
-            return
-        if self.path.split("?", 1)[0] == "/audio":
-            self._send_audio(head_only=True)
-            return
-        self._send(404, b"", "text/plain; charset=utf-8")
-
-    def _send(self, code, body, mime="application/json; charset=utf-8"):
-        payload = body if isinstance(body, bytes) else body.encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(payload)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(payload)
-
-    def do_GET(self):
-        if not self._allowed():
-            return
-        if self.path.split("?", 1)[0] in ("/", "/index.html"):
-            try:
-                self._send(200, SCREEN.read_bytes(), "text/html; charset=utf-8")
-            except OSError:
-                self._send(500, t("http.no_screen"), "text/plain; charset=utf-8")
-        elif file := page_file(self.path.split("?", 1)[0]):
-            self._send(200, file.read_bytes(), PAGE_TYPES[file.suffix])
-        elif self.path in ("/ALumenans_logo.png", "/logo.png"):
-            try:
-                self._send(200, LOGO.read_bytes(), "image/png")
-            except OSError:
-                self._send(404, b"", "image/png")
-        elif self.path.split("?", 1)[0] == "/audio":
-            self._send_audio()
-        else:
-            self._send(404, json.dumps({"error": t("http.not_found")}))
-
-    def do_POST(self):
-        if not self._allowed():
-            return
-        if self.path == "/page-error":
-            # Whatever went wrong in the window: its own errors, and replies
-            # from the program that said "failed". The window has no console
-            # of its own to show them in.
-            length = min(int(self.headers.get("Content-Length") or 0), LIMIT)
-            try:
-                report = json.loads(self.rfile.read(length).decode("utf-8"))
-                level = logging.WARNING if report.get("level") == "warning" else logging.ERROR
-                log.log(level, "window: %s", str(report.get("message") or "")[:4000])
-            except Exception:
-                log.exception("%s failed", self.path)
-            self._send(204, "")
-            return
-
-        self._send(404, json.dumps({"error": t("http.not_found")}))
 
 
 class Server(ThreadingHTTPServer):
     """The local server of one session: the recording it gives out is the
     one the session holds, the one the person chose in this window."""
 
-    def __init__(self, port, session):
-        super().__init__(("127.0.0.1", port), Handler)
+    def __init__(self, session):
+        # Port 0: the system picks a free one, and `server_port` says which.
+        super().__init__(("127.0.0.1", 0), Handler)
         self.session = session
-
-
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]

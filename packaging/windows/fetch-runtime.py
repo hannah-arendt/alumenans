@@ -29,8 +29,8 @@ PYTHON = "3.13"                        # same version as inside the macOS app
 TRIPLE = "x86_64-pc-windows-msvc"
 RUNTIME = HERE / "python-runtime"
 
-# What the program needs from its own Python. tkinter draws the setup
-# window and error boxes; pip installs the bundled packages at build time.
+# What the program needs from its own Python. tkinter draws the error
+# box shown when the window cannot open; pip installs the bundled packages at build time.
 REQUIRED = (
     "python.exe",
     "pythonw.exe",

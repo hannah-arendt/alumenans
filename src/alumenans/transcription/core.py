@@ -47,24 +47,6 @@ def validate_speaker_count(value: int | str) -> int:
     return count
 
 
-def existing_directory(path: str | Path) -> str | None:
-    """Working directory for the child process, but only if it still exists.
-
-    On a Mac, an app launched from Downloads may be run by the system from
-    its own copy, which it makes and removes by itself. The program's
-    folder then disappears while it is running, and starting the child
-    process fails with "[Errno 2] No such file or directory", with no hint
-    of what happened.
-
-    The child process doesn't need a working directory: all paths are
-    passed to it in full, and it finds its own folder from its location."""
-
-    try:
-        return str(path) if Path(path).is_dir() else None
-    except OSError:
-        return None
-
-
 def probe_media_duration(path: str | Path) -> float | None:
     """Returns the media duration without decoding the whole file."""
 

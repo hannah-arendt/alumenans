@@ -1,0 +1,249 @@
+# ALumenans developer guide
+
+This guide explains how ALumenans is built. It assumes that you know what the app does (see the [README](../README.md)) and that you can read Python and JavaScript.
+
+For a map of the source code modules and their dependencies, generate the [module graph](#module-graph).
+
+## Architecture
+
+### A pywebview app
+
+ALumenans is a desktop app with a user interface written in HTML, CSS and JavaScript, and everything else written in Python. The library that joins the two is [pywebview](https://pywebview.flowrl.com/).
+
+pywebview opens an ordinary desktop [window](#window) and fills it with a [**web engine**](#web-engine): the part of a browser that displays pages and runs JavaScript, without the tabs, the address bar or the menus. The engine is not shipped with the app. pywebview uses the one that the operating system already has:
+
+| Platform | Web engine |
+|---|---|
+| Windows | WebView2 (the engine of Microsoft Edge) |
+| macOS | WebKit (the engine of Safari) |
+| Linux | Qt WebEngine |
+
+So the app has two halves:
+
+- The [**frontend**](#frontend) is the code that runs inside the web engine. It implements the user interface and lives in `src/alumenans/resources/page/`.
+- The [**backend**](#backend) is a Python process. It does all the work: it reads and writes the study's files, runs the speech and language models, and remembers what the user is doing. It is the rest of `src/alumenans/`.
+
+<p align="center">
+  <img src="img/architecture.svg" width="880" alt="The window contains a web engine, which runs the frontend. The backend contains the server, the bridge, and the session with its operations. The frontend calls operations over the bridge and sends HTTP requests to the server. The backend starts two child processes, the transcriber and the downloader, and talks to each in JSON Lines. Everything runs on the user's computer except one internet connection, from the downloader to Hugging Face.">
+</p>
+
+### How the frontend and the backend talk
+
+A pywebview app has two ways to connect its halves, and ALumenans uses both on purpose.
+
+The main one is the [**bridge**](#bridge). pywebview takes a Python object and makes its methods callable from JavaScript: for example, a line in the frontend like `await app.interview_merge(revision, turn)` asks the backend to run a Python function and returns its result. Each function that can be called this way is an [**operation**](#operation). Opening a study, starting a transcription, editing the transcript, searching for personal data and saving the anonymized text are all operations.
+
+The bridge is the default for two reasons:
+
+- **It is simple.** A call is a function call. There are no routes to write, and arguments and results are converted to and from JSON automatically.
+- **It is private.** The bridge exists only inside the window. No other program on the computer can reach it, so the text of an interview never passes through a network socket, not even a local one.
+
+Unfortunately, not everything can go over the bridge. A web engine fetches some things by URL and offers no other way to supply them. For those the backend runs a [**server**](#server): an ordinary HTTP server that listens on the local address 127.0.0.1. It is used for three things:
+
+- **The frontend's own files.** The window loads `index.html` from the server, and then the scripts and the style sheet. Loading them straight from disk does not work: the scripts are JavaScript modules that import one another, and a web engine refuses such imports between local files.
+- **The audio of the recording.** The player in the proofreading tab is an `<audio>` element, and it needs a URL. To jump to the middle of a two-hour recording it asks the server for a range of bytes instead of the whole file.
+- **Error reports.** When the frontend's own JavaScript fails, it posts the error to the server, which writes it to the log. This goes over HTTP so that it still works when the bridge is the thing that is broken.
+
+In ALumenans, all communication between the frontend and the backend follow two **design principles**:
+
+- **The backend never calls the frontend.** For things that change without a user action, such as the progress of a transcription, the frontend polls while the transcription is running.
+- **The backend holds the state.** The frontend keeps no record of its own about which study is unlocked or which interview is open. Every reply that changes this tells the frontend where the [session](#session) is now, and the frontend draws what it was told.
+
+### Who may talk to the server
+
+A server on 127.0.0.1 can be reached by every program on the computer, and by a malicious website open in the user's browser. The server therefore answers only the app's own window:
+
+- When the backend starts, it makes a random **secret**. It gives the secret to the window as part of the window's URL, which is passed inside the process and never sent over a network connection.
+- The frontend sends the secret back with every request. The server refuses a request for audio, or an error report, that does not carry it.
+- The frontend's own files are served without the secret. They are the same for everyone and contain nothing private.
+- Every request must also be addressed to exactly `127.0.0.1` and the server's port. This blocks a trick (DNS rebinding) by which a website can make a browser treat a local server as part of that website.
+
+### Child processes
+
+Two jobs run outside the backend process. The backend starts each one when it is needed and reads what it reports from the child's standard output. The reports are in [JSON Lines](https://jsonlines.org/): one JSON object per line.
+
+- The [**transcriber**](#transcriber) turns one recording into text. It loads the speech models, sends the finished transcript back to the backend, and exits. Running it as a separate process means that the memory the speech models use is returned to the system before the models for finding personal data are loaded.
+- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. It is the only part of the app that uses the internet. The backend and the transcriber never open a connection to another computer.
+
+### What happens at startup
+
+1. The user starts the app, which runs `python -m alumenans` (`__main__.py`, then `main` in `app.py`).
+2. The backend creates the session and starts the server on a free port, in a background thread.
+3. The backend opens the window and gives it the server's URL with the secret.
+4. The web engine loads `index.html` and the scripts from the server. From then on the frontend calls operations over the bridge.
+<!-- TODO: currently only transcription is stopped, but soon this will be true for downloads also. -->
+5. When the user closes the window, the backend stops any child processes that are still running, shuts the server down and exits.
+
+## The session and its operations
+
+The [architecture](#architecture) section said that the frontend calls [operations](#operation) and that the backend holds the state. This section explains both: what the state is, what an operation looks like, and what happens between a call in the frontend and its reply.
+
+All of this is in `session.py`. The operations themselves are in `operations/`.
+
+### The session is a state machine
+
+The [**session**](#session) records where the user is in the app. It is a state machine with seven [**states**](#state):
+
+<p align="center">
+  <img src="img/states.svg" width="880" alt="The session starts in NoStudy. Choosing a folder leads to Locked. The right password leads to Preparing, where models are downloaded. When the models are ready the session is Unlocked; if the download fails it is Locked again. From Unlocked, opening an existing interview leads to Open, and choosing a recording leads to Chosen. From Chosen, starting a transcription leads to Transcribing. When the transcript is ready the session is Open; if the transcription is stopped or fails it is Chosen again.">
+</p>
+
+| State | The user has | Fields |
+|---|---|---|
+| `NoStudy` | not chosen a study folder | none |
+| `Locked` | chosen a folder, but not entered its password | `folder` |
+| `Preparing` | entered the right password; the models for the study's language are being downloaded | `study` |
+| `Unlocked` | an unlocked study, and sees its list of interviews | `study` |
+| `Chosen` | chosen a recording that has no transcript yet | `study`, `recording` |
+| `Transcribing` | started the transcription of that recording | `study`, `recording` |
+| `Open` | an interview open for proofreading and anonymization | `study`, `interview`, `recording` |
+
+The diagram shows the main path. Two things are left out to keep it readable:
+
+- From any of the three states at rest, the user can open another interview, choose another recording, or go back to `Locked` by choosing another folder.
+- An interview that already has a transcript can be transcribed again. That leads to `Transcribing` from any state at rest, and back to `Unlocked` if it is stopped or fails.
+
+Each state is a class of its own, an immutable dataclass, and its fields are exactly the things that exist in that state:
+
+```python
+@dataclass(frozen=True)
+class Open:
+    study: Study
+    interview: OpenInterview
+    recording: Recording | None
+```
+
+This is the reason for the design. The alternative is one object with optional fields (`study`, `interview`, `recording`, each possibly `None`), and code that must check them before every use. Here, a function that receives an `Open` knows that there is an interview, and no state can have an interview without an unlocked study.
+
+The current state is the backend's only record of where the user is. Something new that the backend must remember goes into a state, not into a global variable or an attribute of some other object.
+
+### Operations
+
+An operation is a Python function that is marked with a decorator. This is a complete one:
+
+```python
+@operation(Open)
+def interview_merge(state: Open, revision: int, turn_id: int):
+    return state.interview.merge(revision, turn_id)
+```
+
+- **`@operation(Open)`** lists the states in which the operation may run. In any other state the session refuses the call and tells the user why (for example, "Choose a recording first").
+- **The first parameter** is the current state. Because of the decorator, it is certain to be an `Open`.
+- **The other parameters** are the arguments that the frontend passed. They arrive as JSON and are converted to the annotated types by the session, so every parameter must be annotated with a type.
+- **The return value** is the reply: a dict that is sent back to the frontend as JSON.
+
+An operation can also ask for objects from the backend by declaring keyword-only parameters with fixed names: `window` (to open a file dialog), `transcriber` (to start or stop a transcription) and `session` (see [background work](#background-work) below).
+
+An operation that may change the state is a [**transition**](#transition). It is marked with `@transition` and returns a `Moved` with the new state:
+
+```python
+@transition(NoStudy, Locked, Preparing, Unlocked, Chosen, Open)
+def study_open(state: State, folder: str = "", *, window):
+    if not folder:
+        folder = window.ask("folder")
+        if folder is None:
+            return {"cancelled": True}
+    ...
+    return Moved(Locked(chosen), {"cancelled": False})
+```
+
+The frontend calls an operation by its name, through one object, `app`, in `client.js`:
+
+```js
+const reply = await app.interview_merge(revision, turn.id);
+```
+
+Nothing else is needed to add an operation: `api.py` gives pywebview an object with one method for every decorated function. A test (`tests/test_page.py`) reads every `app.<name>(` call in the frontend and checks that the operation exists and takes that many arguments.
+
+### What happens during a call
+
+Here's a worked example for when the front wants to merge two turns in a transcript (in response to a user action):
+
+1. The frontend calls `app.interview_merge(3, 7)`.
+2. pywebview runs the method of the same name in the backend, on a new thread. The method calls `Session.call`.
+3. The session checks that the operation may run in the current state. If not, it replies with a refusal.
+4. The session converts the arguments to the annotated types and runs the operation.
+5. If the operation returned a `Moved`, the session enters the new state. Anything that the old state had open and the new state does not have, such as an interview file, is closed.
+6. If the operation raised an exception, the session turns it into a reply (see the table below).
+7. If the state changed, the session adds a description of itself to the reply, so that the frontend can redraw.
+8. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
+
+Every reply has an `ok` field. A reply that is not ok also has a `kind`, which tells the frontend what to do about it:
+
+| `kind` | Whose fault | Example | What the frontend does |
+|---|---|---|---|
+| `refused` | User's | The chosen file is already the recording of another interview. | Shows the reply's message to the user. |
+| `wrong_password` | User's | | Asks for the password again. |
+| `stale` | Nobody's | The frontend sent an edit to revision 5 of the interview, but the backend already has revision 6. | Cancel the edit and sync the state. |
+| `failed` | A bug in the app | An operation raised an exception that nobody expected. | Shows that something went wrong. The backend logs the traceback. |
+
+### Concurrency
+
+pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. Operations that do not change the state run without the lock. This is acceptable because transitions are short. The long jobs, downloading models and transcribing, do not run inside a transition (see the next section). The slowest transitions are opening and decrypting an interview file, and checking a password.
+
+There is one exception. A transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
+
+Two things take long and end on their own: the download of models (`Preparing`) and a transcription (`Transcribing`). An operation cannot wait for them, so they work like this:
+
+1. The transition returns `Moved(Transcribing(...), then=start)`. The session enters the new state, then calls `start`, which begins the work on a thread. The operation replies at once.
+2. When the work ends, the thread calls `session.move(before, make)`. This changes the state to the one that `make` returns, but only if the session is still in the state `before`. If the user has meanwhile gone somewhere else, nothing happens.
+3. The frontend learns of the change by polling. While something is running, it calls the `progress` operation on a timer. The reply reports the progress, and includes the new description of the session if the state has changed since the frontend last saw it.
+
+## Packaging
+
+<!-- TODO: how the Windows installer and the macOS app are built, what CI runs, and how a release is made. -->
+
+### Where the app keeps its files
+
+The app reads its own code and resources from wherever it is installed, and never writes there. Everything that it writes goes to one of two places.
+
+**A study folder** is chosen by the user. It holds the study file and one file for each interview, all encrypted. The app writes nothing about a study anywhere else.
+
+**The data folder** holds what belongs to the app and not to any study:
+
+| File | Contents |
+|---|---|
+| `models/` | The downloaded models, several gigabytes. |
+| `.ui-language` | The interface language that the user chose. |
+| `.last-folder` | The study folder that was open last, offered again at the next start. |
+
+The data folder is the standard place for application data on each platform:
+
+| Platform | Data folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\ALumenans` |
+| macOS | `~/Library/Application Support/ALumenans` |
+| Linux | `~/.local/share/ALumenans` |
+
+An installed app and a repository checkout use the same folder, so the models are downloaded once. To use another folder, for example in a test, set the environment variable `ALUMENANS_DATA`.
+
+On Windows the uninstaller removes the data folder. On a Mac the user deletes it by hand.
+
+### The self-test
+
+`python -m alumenans --self-test` (or `make self-test`) checks that a build works, without opening a window and without any models. CI runs it on the installed Windows program and on the unpacked macOS app, because some faults appear only there: a package that was left out of the build, a native library built for the wrong platform, a file that lost its permission to execute.
+
+A new package that the app cannot start without must be added to `REQUIRED_MODULES` in the same file. Both build scripts read that list.
+
+## Tools
+
+### Module graph
+
+`make modules` draws every module of the package and the imports between them, and opens the picture in the browser. Click a module to read what it is for and what it imports; drag modules to rearrange them. The picture is made from the code each time (`tools/module_graph.py`), so it is never out of date.
+
+## Vocabulary
+
+Terms used throughout this guide, each with the place in the code where it lives.
+
+- <a id="window"></a>**window**: the desktop window that pywebview opens. `window.py`
+- <a id="web-engine"></a>**web engine**: the browser component inside the window. It belongs to the operating system and is not our code.
+- <a id="frontend"></a>**frontend**: the HTML, CSS and JavaScript that the web engine runs. `resources/page/` (the code calls it "the page")
+- <a id="backend"></a>**backend**: the Python process that the user starts. `python -m alumenans`
+- <a id="bridge"></a>**bridge**: pywebview's mechanism that lets JavaScript in the frontend call Python functions in the backend. pywebview's own documentation calls it the "JS API". `api.py`, `client.js`
+- <a id="operation"></a>**operation**: a Python function that the frontend can call over the bridge. `operations/`
+- <a id="state"></a>**state**: one of the situations the session can be in, from `NoStudy` to `Open`. Each is a class in `session.py`.
+- <a id="transition"></a>**transition**: an operation that may change the state of the session.
+- <a id="server"></a>**server**: a small HTTP server inside the backend. Only the window can use it. `server.py`
+- <a id="session"></a>**session**: the backend's record of where the user is in the app: no study, a locked study, an open interview, and so on. `session.py`
+- <a id="transcriber"></a>**transcriber**: a child process that turns one recording into text and exits. `transcription/worker.py` (the code calls it "the worker")
+- <a id="downloader"></a>**downloader**: a child process that downloads models and exits. `models.py`

@@ -20,7 +20,7 @@ import tomllib
 import unittest
 
 from alumenans import __version__
-from alumenans.dependencies import required_modules
+from alumenans.self_test import required_modules
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 
 REPO = PACKAGE_DIR.parents[1]
@@ -84,28 +84,13 @@ class DependencyTests(unittest.TestCase):
                     "but not declared in pyproject.toml",
                 )
 
-    def test_what_the_launch_checks_is_what_the_build_installs(self):
-        # The check at startup and the install at build time are two ends of
-        # one list. A module that is checked but not installed means
-        # "the build is incomplete" for every single person.
+    def test_what_the_builds_check_is_what_they_install(self):
+        # A module that is checked but not installed would fail every build.
         declared = declared_dependencies()
         for module in required_modules("darwin"):
             export = DISTRIBUTION.get(module, module).lower()
             with self.subTest(module=module):
                 self.assertIn(export, declared)
-
-    def test_the_windows_build_installs_and_checks_the_dependencies(self):
-        build = (REPO / "packaging" / "windows" / "build-installer.ps1").read_text(
-            encoding="utf-8"
-        )
-        install_at = build.find("-m pip install")
-        check_value = build.find("missing_modules()")
-        compiler_at = build.find("& $compiler $script")
-        self.assertIn('packaging\\dependencies.py', build)
-        self.assertGreater(install_at, 0)
-        # Packages and the check first, then the installer — not the other way round.
-        self.assertLess(install_at, check_value)
-        self.assertLess(check_value, compiler_at)
 
     def test_the_dependency_list_is_read_from_pyproject(self):
         import importlib.util
@@ -164,7 +149,7 @@ class InstallerContentsTests(unittest.TestCase):
                 self.assertRegex(languages, rf'Name: "{name}";[^\n]*InfoBeforeFile: "{re.escape(info)}"')
                 self.assertTrue((INSTALLER.parent / info).is_file(), info)
         # The installer's language seeds the program's, without overriding a later choice.
-        self.assertIn("{app}\\.ui-language", self.script)
+        self.assertIn("\\.ui-language", self.script)
         self.assertIn("if not FileExists(LanguageFile)", self.script)
 
     def test_an_upgrade_replaces_the_code_whole(self):

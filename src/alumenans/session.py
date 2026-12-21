@@ -1,10 +1,15 @@
-"""The session: where the person is in the program, as one value.
+"""The session: the backend's record of where the user is in the app.
 
-A session is in exactly one state, and a state holds exactly what exists
-in it: there is no study without a folder, and no open interview without
-an unlocked study. An operation is a function that names the states it
-can run in; `Session.call` is the only code that reads the current state
-or replaces it, and it turns whatever an operation raises into the reply.
+The session is a state machine. Its states are the classes `NoStudy`,
+`Locked`, `Preparing`, `Unlocked`, `Chosen`, `Transcribing` and `Open`.
+Each state is immutable and has fields for exactly the things that exist
+in that state. For example, only `Open` has an interview.
+
+An operation is a function that the frontend can call. Each operation
+declares the states in which it may run. `Session.call` is the only code
+that reads or replaces the current state: it checks the state, runs the
+operation, and converts the result, or any exception, into a reply for the
+frontend.
 """
 
 from __future__ import annotations
@@ -38,9 +43,11 @@ log = logging.getLogger(__name__)
 
 
 class Study:
-    """An unlocked study: its folder, the secret every file of it opens
-    with, its file, the language of its recordings, and the detectors of
-    that language, loaded ahead of the search."""
+    """An unlocked study.
+
+    It holds the study's folder, the secret that decrypts its files, the
+    open study file, the language of its recordings, and the background
+    loading of that language's detectors of personal data."""
 
     def __init__(self, folder: Path, secret: StudySecret, store: StudyStore, language: Language) -> None:
         self.folder = folder
@@ -52,14 +59,16 @@ class Study:
         # its interviews has changed (`operations.study.listed`).
         self.listing: dict = {}
         self._store = store
-        # The window calls from a new thread each time, and the file is one
-        # connection. Re-entrant: an ordinary lock would deadlock on a nested use.
+        # pywebview runs every call from the frontend on a new thread, but the
+        # study file is a single connection, so a lock guards it. The lock is
+        # re-entrant so that a nested use does not deadlock.
         self._lock = threading.RLock()
 
     @classmethod
     def open(cls, folder: Path, secret: StudySecret, language: str | None = None) -> Study:
-        """The study in the folder. With `language`, the code of the language
-        its interviews are recorded in, the study file is started."""
+        """Opens the study in `folder`. If `language` (a language code) is
+        given, the study file is created first, for recordings in that
+        language."""
 
         store = StudyStore(study_path_for(folder), secret)
         try:
@@ -76,7 +85,7 @@ class Study:
 
     @contextmanager
     def file(self) -> Iterator[StudyStore]:
-        """The study file, for one caller at a time."""
+        """Yields the study file. Only one caller can use it at a time."""
 
         with self._lock:
             yield self._store
@@ -91,20 +100,24 @@ class Study:
 
 @dataclass(frozen=True)
 class Recording:
-    """The files of one conversation. An interrupted interview lies on disk
-    as several files: each is served to the player separately, while
-    proofreading knows them as one continuous sound."""
+    """The audio files of one interview.
+
+    Usually there is one file. An interview that was interrupted is recorded
+    as several files. The player loads each file separately, but the
+    transcript treats them as one continuous recording."""
 
     paths: tuple[Path, ...]
-    # Goes into the address the player asks for, so that it does not keep
-    # the sound of the recording chosen before.
+    # Included in the audio URL, so that the player does not reuse cached
+    # audio from a recording that was chosen earlier.
     token: str
-    # The files, each with its start in the time of the whole interview.
+    # One entry per file, with the time at which that file starts within
+    # the whole interview.
     parts: tuple[dict, ...]
 
     @classmethod
     def of(cls, paths) -> Recording:
-        # Resolved, so that a file is the same file however it was reached.
+        # Paths are resolved so that the same file always compares equal,
+        # whichever way it was reached.
         paths = tuple(Path(path).resolve() for path in paths)
         parts = []
         start = 0.0
@@ -126,21 +139,22 @@ class Recording:
 
 @dataclass(frozen=True)
 class NoStudy:
-    """No folder is chosen."""
+    """No study folder is chosen."""
 
 
 @dataclass(frozen=True)
 class Locked:
-    """A folder is chosen. Nothing in it is read until its password is given."""
+    """A folder is chosen, but nothing in it is read until the user enters
+    the password."""
 
     folder: Path
-    # Why the study is locked again, if the models of its language did not come.
+    # Why the study is locked again, if the models required to work with it did not come.
     problem: str = ""
 
 
 @dataclass(frozen=True)
 class Preparing:
-    """The password was right, and the models of the study's language are
+    """The password was right, and the models required to work with the study are
     being downloaded. No interview file is read before that is over."""
 
     study: Study
@@ -148,29 +162,32 @@ class Preparing:
 
 @dataclass(frozen=True)
 class Unlocked:
-    """The study is open and nothing in it is chosen."""
+    """The study is unlocked, and no recording or interview is chosen."""
 
     study: Study
-    # Why what was asked of an interview of the list did not happen, if it
-    # did not: its transcription anew, say.
+    # Set when an action on an interview in the list failed (for example,
+    # transcribing it again): the reason, to show to the user.
     problem: str = ""
 
 
 @dataclass(frozen=True)
 class Chosen:
-    """A recording is chosen, and no work on it is open."""
+    """A recording is chosen for transcription. No interview is open."""
 
     study: Study
     recording: Recording
-    # Why its transcription did not end in an interview, if it did not.
+    # Set when transcription did not produce an interview: the reason.
     problem: str = ""
 
 
 @dataclass(frozen=True)
 class Transcribing:
-    """The recording is being transcribed. The interview that is made when
-    it is over gets this name; none keeps the name the recording's
-    interview had, or takes the recording's."""
+    """The recording is being transcribed.
+
+    `name` is the name for the interview that the transcription will
+    create. If it is empty, the new interview keeps the name of the
+    interview that this recording already had, or, if it had none, takes
+    the name of the recording."""
 
     study: Study
     recording: Recording
@@ -179,7 +196,8 @@ class Transcribing:
 
 @dataclass(frozen=True)
 class Open:
-    """An interview is being worked on, with its recording if it is there."""
+    """An interview is open. `recording` is None if its audio files are
+    not available."""
 
     study: Study
     interview: OpenInterview
@@ -189,19 +207,21 @@ class Open:
 State = NoStudy | Locked | Preparing | Unlocked | Chosen | Transcribing | Open
 ANY = (NoStudy, Locked, Preparing, Unlocked, Chosen, Transcribing, Open)
 WITH_STUDY = (Unlocked, Chosen, Transcribing, Open)
-# Where another folder, recording or interview may be chosen.
+# The states in which the user may choose another folder, recording or interview.
 AT_REST = (Unlocked, Chosen, Open)
 
 
 def _held(state: State) -> list:
-    """What a state keeps open, in the order to close it in."""
+    """Returns the things that a state keeps open, in the order in which
+    they must be closed."""
 
     held = [getattr(state, "interview", None), getattr(state, "study", None)]
     return [thing for thing in held if thing is not None]
 
 
 def _why_not(state: State, needs: tuple[type, ...]) -> str:
-    """What to tell the person who asked for something the state does not allow."""
+    """Returns the message for a user who asked for something that the
+    current state does not allow."""
 
     if isinstance(state, NoStudy):
         return t("api.choose_study_first")
@@ -220,21 +240,25 @@ def _why_not(state: State, needs: tuple[type, ...]) -> str:
 
 
 class Refused(Exception):
-    """The person asked for something that cannot be done; the message is for them."""
+    """The user asked for something that cannot be done. The message is
+    shown to the user."""
 
 
-# Raised with a message for the person, by the code an operation calls.
+# Exceptions whose message is written for the user. Code that an operation
+# calls raises them.
 SAID_TO_THE_PERSON = (Refused, StudyError, TranscriptionError, cipher.CipherError)
 
 
 @dataclass(frozen=True)
 class Moved:
-    """What a transition returns: the state the session is in now, and the
-    reply. `then`, if given, runs once the session is in `state` and before
-    anything else can move it: the place to start what will move it on
-    later, from a thread (`Session.move`). It may return another `Moved`,
-    if that could not be started. It must not raise: the session would
-    stay in a state nothing leads out of."""
+    """What a transition returns: the new state of the session, and the reply.
+
+    `then`, if given, is called right after the session enters `state`,
+    before any other operation can change it. Use it to start background
+    work that will change the state again later, from a thread (see
+    `Session.move`). `then` may return another `Moved` if the work could
+    not be started. It must not raise, because the session would be stuck
+    in a state that nothing leads out of."""
 
     state: State
     reply: dict | None = None
@@ -247,16 +271,18 @@ class Operation:
     needs: tuple[type, ...]
     run: Callable
     moves: bool
-    # What the window gives: each argument's name, its type, and what it is
-    # when left out (`inspect.Parameter.empty` if it may not be).
+    # The arguments that the frontend passes. For each: its name, its type,
+    # and its default value (`inspect.Parameter.empty` if it is required).
     arguments: tuple[tuple[str, object, object], ...]
-    # What it asks for besides: "shell" (the window and what else is not
-    # the session) and "session" (to move it later, from a thread).
+    # The extra objects that the operation asks for, by name: "window" (to
+    # open a system dialog), "transcriber" (the transcription manager) and
+    # "session" (to change the state later, from a thread).
     wants: tuple[str, ...]
 
     def converted(self, given: tuple) -> list:
-        """What the window sent, as the types the operation declares. An
-        argument the window sent as null is one it left out."""
+        """Converts the arguments that the frontend sent to the types that
+        the operation declares. A null from the frontend counts as an
+        argument that was left out."""
 
         if len(given) > len(self.arguments):
             raise TypeError(f"{self.name} takes {len(self.arguments)} arguments, not {len(given)}")
@@ -273,7 +299,8 @@ class Operation:
 
 
 def _as(value, wanted):
-    """A value that came from the page as JSON, as the type `wanted`."""
+    """Converts `value`, which arrived from the frontend as JSON, to the
+    type `wanted`. Raises TypeError or ValueError if it does not fit."""
 
     if wanted is inspect.Parameter.empty or wanted is typing.Any:
         return value
@@ -307,6 +334,10 @@ OPERATIONS: dict[str, Operation] = {}
 
 
 def _register(needs: tuple[type, ...], moves: bool) -> Callable:
+    """Returns the decorator behind `operation` and `transition`. The
+    decorator reads the function's signature and adds the function to
+    `OPERATIONS`."""
+
     def register(function: Callable) -> Callable:
         assert function.__name__ not in OPERATIONS, function.__name__
         parameters = list(inspect.signature(function).parameters.values())[1:]
@@ -329,28 +360,35 @@ def _register(needs: tuple[type, ...], moves: bool) -> Callable:
 
 
 def operation(*needs: type) -> Callable:
-    """Marks a function as something the window can ask for, in these
-    states (in any, if none is named). Its first argument is the state; the
-    rest come from the window, and are converted to the types they are
-    annotated with (`_as`). A keyword-only argument `shell` is given the
-    window's shell, and one named `session` the session. It returns the
-    reply, a dict, or raises."""
+    """Marks a function as an operation: something the frontend can call.
+
+    `needs` lists the states in which the operation may run. If none is
+    given, it may run in any state. The function's first argument is the
+    current state. Its other positional arguments come from the frontend
+    and are converted to their annotated types (see `_as`). It may also
+    declare keyword-only arguments named `window`, `transcriber` or
+    `session`, and receives the corresponding object in each. It returns
+    the reply as a dict, or raises."""
 
     return _register(needs, moves=False)
 
 
 def transition(*needs: type) -> Callable:
-    """An operation that may put the session in another state: it returns
-    `Moved`, or a reply if it leaves the session where it is. One
-    transition runs at a time."""
+    """Marks an operation that may change the state of the session.
+
+    It returns a `Moved`, or a plain reply if it leaves the state as it
+    is. Only one transition runs at a time."""
 
     return _register(needs, moves=True)
 
 
 # Every reply is {"ok": True, ...} or {"ok": False, "kind": ..., "error": ...}.
-# The kinds: "refused" (it cannot be done, and the error says why to the
-# person), "stale" (the window showed an older interview; the reply carries
-# the current one), "wrong_password", and "failed" (nobody expected it).
+# The kinds are:
+# - "refused": the request cannot be done, and the error tells the user why;
+# - "stale": the frontend was showing an outdated interview, and the reply
+#   carries the current one;
+# - "wrong_password";
+# - "failed": an unexpected error.
 
 
 def refused(message: str) -> dict:
@@ -358,23 +396,28 @@ def refused(message: str) -> dict:
 
 
 def failed(error: BaseException) -> dict:
-    """The reply to a request that raised. The error is logged as well: the
-    window may not show the reply."""
+    """Makes the reply for an operation that raised an unexpected error.
+    The error is also logged, because the frontend may not show the reply."""
 
     log.error("a request from the window failed", exc_info=error)
     return {"ok": False, "kind": "failed", "error": str(error)[:400]}
 
 
 class Session:
-    def __init__(self, shell=None, view: Callable[[Session], dict] | None = None) -> None:
+    """Holds the current state, and is the one place that runs operations."""
+
+    def __init__(self, window=None, transcriber=None, view: Callable[[Session], dict] | None = None) -> None:
         self._state: State = NoStudy()
-        self._shell = shell
-        # What the window is told of the session (`operations.view`).
+        self._window = window
+        self._transcriber = transcriber
+        # A function that describes the session for the frontend (`operations.view`).
         self._view = view
-        # Counts the states the session has been in: the window says the
-        # number it last heard, and is told the session again if it moved.
+        # The number of state changes so far. The frontend sends the last
+        # number it saw, and is sent the session's view again if the number
+        # has changed.
         self.version = 0
-        # Held by a transition from the state it reads to the state it leaves.
+        # A transition holds this lock for its whole run, from reading the
+        # state to replacing it.
         self._lock = threading.RLock()
 
     @property
@@ -382,13 +425,13 @@ class Session:
         return self._state
 
     def recording(self) -> Recording | None:
-        """The recording that can be listened to now."""
+        """Returns the recording that the player can play now, or None."""
 
         return getattr(self._state, "recording", None)
 
     def enter(self, state: State) -> None:
-        """Puts the session in a state, and closes what the state before
-        held and this one does not."""
+        """Puts the session in `state`. Closes whatever the previous state
+        held that the new state does not hold."""
 
         with self._lock:
             before, self._state = self._state, state
@@ -405,16 +448,17 @@ class Session:
         return self._view(self) if self._view else {}
 
     def move(self, before: State, make: Callable[[], State]) -> None:
-        """Moves the session on from a thread: to the state `make` returns,
-        unless the session has left `before` meanwhile (the person chose
-        another folder, say), in which case nothing happens."""
+        """Changes the state from a background thread, to the state that
+        `make` returns. Does nothing if the session has left `before` in
+        the meantime (for example, because the user chose another folder)."""
 
         with self._lock:
             if self._state is before:
                 self.enter(make())
 
     def call(self, name: str, *arguments) -> dict:
-        """Runs an operation for the window and returns its reply."""
+        """Runs the operation called `name` for the frontend and returns
+        its reply."""
 
         found = OPERATIONS[name]
         if not found.moves:
@@ -426,20 +470,21 @@ class Session:
         state = self._state
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
-        given = {"shell": self._shell, "session": self}
+        given = {"window": self._window, "transcriber": self._transcriber, "session": self}
         try:
             result = found.run(state, *found.converted(arguments), **{name: given[name] for name in found.wants})
             while isinstance(result, Moved):
                 self.enter(result.state)
                 result = (result.then() if result.then else None) or result.reply or {}
         except StaleRevision:
-            # The window was showing an older transcript than the one held
-            # here: the reply carries the whole current one.
+            # The frontend was showing an older transcript than the backend
+            # holds. The reply carries the whole current one.
             return {"ok": False, "kind": "stale", **state.interview.view()}
         except cipher.WrongPassword as error:
             return {"ok": False, "kind": "wrong_password", "error": str(error)}
         except EditError as error:
-            # Its own message is not for the person: it names turns and words by number.
+            # The message of an EditError is not written for the user: it
+            # refers to turns and words by number.
             log.warning("%s: %s", found.name, error)
             return refused(t(error.reason))
         except SAID_TO_THE_PERSON as error:
@@ -447,9 +492,11 @@ class Session:
         except Exception as error:
             return failed(error)
         if self._state is not state and self._view:
-            # The window is told where the session is now with the reply.
+            # Attach the session's new view, so that the frontend learns of
+            # the change with this reply.
             result = {**result, "session": self.view()}
         if result.get("ok", True):
             return {"ok": True, **result}
-        # What the transcription manager and the like answer with.
+        # The transcription manager and similar code return a dict with
+        # "ok": False instead of raising.
         return {"kind": "refused", **result}

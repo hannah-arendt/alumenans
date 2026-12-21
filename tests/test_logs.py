@@ -19,7 +19,7 @@ from alumenans.storage.cipher import StudySecret
 class WindowErrorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = server.Server(0, Session())
+        cls.server = server.Server(Session())
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.server.server_port}"
 
@@ -43,11 +43,6 @@ class WindowErrorTests(unittest.TestCase):
             status = self.post("/page-error", {"message": "page: TypeError: x is undefined"})
         self.assertEqual(status, 204)
         self.assertIn("TypeError: x is undefined", logged.output[0])
-
-    def test_a_failed_reply_is_logged_as_a_warning(self):
-        with self.assertLogs("alumenans.server", "WARNING") as logged:
-            self.post("/page-error", {"level": "warning", "message": "interview_load: no interview"})
-        self.assertTrue(logged.output[0].startswith("WARNING"))
 
 
 class ApplicationErrorTests(unittest.TestCase):

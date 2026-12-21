@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping
 
 from alumenans.i18n import t
-from alumenans.paths import INSTALL_ROOT, child_environment, models_home
+from alumenans.paths import child_environment, models_home, worker_python
 
 
 log = logging.getLogger(__name__)
@@ -40,11 +40,6 @@ class Model:
     repositories: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     # Files that come from an address of their own: the address of each.
     addresses: Mapping[str, str] = field(default_factory=dict)
-    # Where an earlier version of the program kept the model, if it did:
-    # given the model, the folders to move and where to. A folder with
-    # nowhere to go is of no use to this version, and is deleted. Both
-    # happen once, while the model is not there yet.
-    formerly: Callable[["Model"], Iterable[tuple[Path, Path | None]]] | None = None
 
     @property
     def folder(self) -> Path:
@@ -71,28 +66,10 @@ class Speech:
     quantization: str | None = None
 
 
-def once_in(folder: str) -> Callable[[Model], Iterable[tuple[Path, Path]]]:
-    """The model lay in this folder of the models folder."""
-
-    return lambda model: [(models_home() / folder, model.folder)]
-
-
-def shared_cache(repository: str) -> Path:
-    """The folder of a repository in the Hugging Face cache that all
-    programs of the person share, where an uninstall leaves it behind."""
-
-    home = os.environ.get("HF_HOME") or Path(
-        os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache", "huggingface"
-    )
-    cache = Path(os.environ.get("HF_HUB_CACHE") or Path(home, "hub"))
-    return cache / ("models--" + repository.replace("/", "--"))
-
-
 # Finding where speech is, and telling voices apart: no language is in them.
 SPEECH_FINDER = Model(
     "silero-vad",
     {"istupakov/silero-vad-onnx": ("config.json", "silero_vad.onnx")},
-    formerly=once_in("transcriber/vad"),
 )
 VOICE_FILE = "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
 VOICES = Model(
@@ -101,7 +78,6 @@ VOICES = Model(
         VOICE_FILE: "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
         f"speaker-recongition-models/{VOICE_FILE}"
     },
-    formerly=once_in("transcriber/embedding"),
 )
 SHARED = (SPEECH_FINDER, VOICES)
 
@@ -115,23 +91,6 @@ def of(language) -> tuple[Model, ...]:
         *(model for detector in language.detectors for model in detector.models),
     ]
     return tuple(dict.fromkeys(named))
-
-
-def bring_over(models: Iterable[Model]) -> None:
-    """Moves each model that an earlier version kept elsewhere into its
-    folder, so that nobody downloads it again, and deletes what is of no
-    use any more, so that nothing is left behind. A model that is there is
-    left alone, and so is what lies where its old copy did."""
-
-    for model in models:
-        if model.formerly is None or model.ready():
-            continue
-        for old, new in model.formerly(model):
-            if new is None:
-                shutil.rmtree(old, ignore_errors=True)
-            elif old.is_dir() and not new.exists():
-                new.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(old, new)
 
 
 def missing(models: Iterable[Model]) -> list[Model]:
@@ -168,23 +127,18 @@ def download(model: Model, report: Callable[[str], None] = lambda message: None)
         raise RuntimeError(t("models.incomplete", name=model.name))
 
 
-def prepare(language=None, progress: Callable[[str], None] = lambda message: None) -> str | None:
-    """Makes sure the models of a language are there, or with no language
-    the shared ones: brings over what an earlier version kept elsewhere and
-    downloads the rest, in a process of its own. Returns what went wrong,
-    or None."""
+def prepare(language) -> str | None:
+    """Makes sure that the models of a language are there. Models that are
+    missing are downloaded in a process of its own. Returns a message that
+    says what went wrong, or None."""
 
-    from alumenans.transcription.service import worker_python
-
-    models = of(language) if language else SHARED
+    models = of(language)
     try:
-        bring_over(models)
         if not missing(models):
             return None
         log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
         process = subprocess.Popen(
-            [str(worker_python()), "-m", "alumenans.models", *([language.code] if language else [])],
-            cwd=INSTALL_ROOT if INSTALL_ROOT.is_dir() else None,
+            [str(worker_python()), "-m", "alumenans.models", language.code],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -200,8 +154,6 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if event.get("progress"):
-                progress(event["progress"])
             error = event.get("error") or error
         if process.wait() or missing(models):
             return str(error or t("models.failed"))[:400]
@@ -211,10 +163,12 @@ def prepare(language=None, progress: Callable[[str], None] = lambda message: Non
 
 
 def main(arguments: list[str]) -> int:
-    """Gets the models of the language whose code is given, or the shared
-    ones: brings over what an earlier version kept elsewhere and downloads
-    the rest, reporting in JSON lines. Run as a module; it is also how a
-    checkout gets its models without the window."""
+    """Downloads the missing models of the language whose code is given.
+    Reports its progress in JSON Lines.
+
+    The app runs this as a child process (`python -m alumenans.models ru`).
+    A developer can run the same command to get the models without the
+    window."""
 
     from alumenans import languages
 
@@ -222,8 +176,7 @@ def main(arguments: list[str]) -> int:
         print(json.dumps(event, ensure_ascii=False), flush=True)
 
     try:
-        wanted = of(languages.get(arguments[0])) if arguments else SHARED
-        bring_over(wanted)
+        wanted = of(languages.get(arguments[0]))
         for model in missing(wanted):
             download(model, lambda message: say(progress=message))
     except Exception as failure:
