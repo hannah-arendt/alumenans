@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from alumenans import i18n
 from alumenans.paths import PACKAGE_DIR
 
 log = logging.getLogger(__name__)
@@ -75,8 +76,6 @@ def environment(base: dict | None = None) -> dict:
 
     A child is given no working directory, and does not need one: every
     path is passed to it in full."""
-
-    from alumenans import i18n
 
     environment = dict(os.environ if base is None else base)
     previous = environment.get("PYTHONPATH", "")
@@ -191,10 +190,8 @@ class Job:
             # app was opened from the Downloads folder: the system runs it
             # from a temporary copy, and may delete that copy while the
             # app is running.
-            from alumenans.i18n import t
-
             log.exception("a job could not be started")
-            return Ended("failed", error=t("jobs.files_unavailable"))
+            return Ended("failed", error=i18n.t("jobs.files_unavailable"))
         with self._lock:
             self._process = process
             closed = self._closed
