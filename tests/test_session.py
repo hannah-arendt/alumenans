@@ -9,7 +9,6 @@ from unittest.mock import MagicMock, patch
 
 from alumenans import i18n
 from alumenans.api import AppApi
-from alumenans.document.editing import EditError
 from alumenans.session import (
     OPERATIONS,
     Chosen,
@@ -18,14 +17,14 @@ from alumenans.session import (
     NoStudy,
     Open,
     Preparing,
-    Recording,
     Refused,
     Session,
-    Study,
     Unlocked,
     operation,
     transition,
 )
+from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
 from alumenans.storage.cipher import StudySecret
 
 
@@ -64,7 +63,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(self.session.call("look"), {"ok": False, "kind": "refused", "error": "Choose the study folder first."})
         self.session.enter(Locked(Path("somewhere")))
         self.assertEqual(self.session.call("look")["error"], "Open the study with its password first.")
-        self.session.enter(Unlocked("a study"))
+        self.session.enter(Unlocked("a study", None))
         self.assertEqual(self.session.call("look"), {"ok": True, "study": "a study"})
 
     def test_what_is_missing_is_said_by_the_state_the_session_is_in(self):
@@ -80,7 +79,7 @@ class DispatcherTests(unittest.TestCase):
         def unlock(state):
             return {}
 
-        self.session.enter(Unlocked(None))
+        self.session.enter(Unlocked(None, None))
         self.assertEqual(self.session.call("edit")["error"], "No interview is open.")
         self.assertEqual(self.session.call("listen")["error"], "Choose an audio or video file first.")
         self.assertEqual(self.session.call("unlock")["error"], "This cannot be done right now.")
@@ -95,9 +94,9 @@ class DispatcherTests(unittest.TestCase):
 
     def test_what_the_new_state_does_not_hold_is_closed(self):
         study, interview = Thing(), Thing()
-        self.session.enter(Open(study, interview, None))
+        self.session.enter(Open(study, None, interview, None))
 
-        self.session.enter(Unlocked(study))
+        self.session.enter(Unlocked(study, None))
         self.assertEqual((study.closed, interview.closed), (False, True))
         self.session.close()
         self.assertTrue(study.closed)
@@ -142,7 +141,7 @@ class DispatcherTests(unittest.TestCase):
     def test_a_thread_moves_the_session_on_only_from_the_state_it_started_in(self):
         preparing = Preparing(None, None)
         self.session.enter(preparing)
-        self.session.move(preparing, lambda: Unlocked(None))
+        self.session.move(preparing, lambda: Unlocked(None, None))
         self.assertIsInstance(self.session.state, Unlocked)
         # The person chose another folder meanwhile: what the thread was for is gone.
         self.session.move(preparing, lambda: self.fail("not from here"))
@@ -170,23 +169,6 @@ class DispatcherTests(unittest.TestCase):
         for wrong in ((), ("three", []), (3, [[1]]), (3, [], 5), (3, [], "x", 1, "one too many"), (True, [])):
             with self.subTest(arguments=wrong), self.assertLogs("alumenans.session", "ERROR"):
                 self.assertEqual(self.session.call("take", *wrong)["kind"], "failed")
-
-    def test_an_edit_that_does_not_fit_is_refused_in_the_person_s_language(self):
-        @operation()
-        def join(state):
-            raise EditError("turns 1 and 2 overlap", reason="edit.turns_overlap")
-
-        @operation()
-        def find(state):
-            raise EditError("no turn 7")
-
-        # The message that names turns by number goes to the log.
-        with self.assertLogs("alumenans.session", "WARNING") as logged:
-            self.assertEqual(
-                self.session.call("join")["error"], "These turns were spoken at the same time, so they can't be joined."
-            )
-            self.assertEqual(self.session.call("find")["error"], "This change cannot be made here.")
-        self.assertIn("no turn 7", logged.output[1])
 
     def test_a_reply_that_says_no_has_a_kind(self):
         @operation()
@@ -216,8 +198,8 @@ class StudyTests(unittest.TestCase):
     def test_a_study_is_in_the_language_its_file_says(self):
         with tempfile.TemporaryDirectory() as folder:
             secret = StudySecret(os.urandom(16), os.urandom(32))
-            Study.open(Path(folder), secret, "en").close()
-            again = Study.open(Path(folder), secret)
+            OpenStudy.open(Path(folder), secret, "en").close()
+            again = OpenStudy.open(Path(folder), secret)
             self.addCleanup(again.close)
             self.assertEqual(again.language.code, "en")
 

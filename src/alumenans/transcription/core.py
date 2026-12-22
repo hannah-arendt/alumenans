@@ -5,21 +5,15 @@
 from __future__ import annotations
 
 import hashlib
-import math
-import wave
 import re
 from dataclasses import asdict, dataclass, replace
 from difflib import SequenceMatcher
-from pathlib import Path
 from typing import Iterable, Sequence
 
 from alumenans.i18n import t
 from alumenans.text import letters
 
 
-SUPPORTED_MEDIA_EXTENSIONS = frozenset(
-    {".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"}
-)
 TARGET_SAMPLE_RATE = 16_000
 MIN_SPEAKERS = 1
 MAX_SPEAKERS = 10
@@ -45,33 +39,6 @@ def validate_speaker_count(value: int | str) -> int:
     if count < MIN_SPEAKERS or count > MAX_SPEAKERS:
         raise TranscriptionError(t("transcription.speaker_count"))
     return count
-
-
-def probe_media_duration(path: str | Path) -> float | None:
-    """Returns the media duration without decoding the whole file."""
-
-    try:
-        import mutagen
-
-        media = mutagen.File(Path(path))
-        duration = float(media.info.length)
-        if math.isfinite(duration) and duration > 0:
-            return duration
-    except Exception:
-        pass
-
-    # mutagen doesn't always read WAV, but the duration of the recording's
-    # parts is mandatory: the player uses it to know which file to seek in.
-    if Path(path).suffix.lower() == ".wav":
-        try:
-            with wave.open(str(path), "rb") as source:
-                rate = source.getframerate()
-                if rate:
-                    duration = source.getnframes() / rate
-                    return duration if duration > 0 else None
-        except Exception:
-            return None
-    return None
 
 
 @dataclass(frozen=True)
@@ -168,16 +135,6 @@ def assign_turn_identifiers(
         used.add(identifier)
         result.append(replace(turn, id=identifier))
     return result
-
-
-def validate_media_path(path: str | Path) -> Path:
-    media = Path(path).expanduser()
-    if not media.is_file():
-        raise TranscriptionError(t("transcription.file_not_found"))
-    if media.suffix.lower() not in SUPPORTED_MEDIA_EXTENSIONS:
-        allowed = ", ".join(sorted(ext[1:].upper() for ext in SUPPORTED_MEDIA_EXTENSIONS))
-        raise TranscriptionError(t("transcription.unsupported_file", allowed=allowed))
-    return media.resolve()
 
 
 def _valid_spans(spans: Iterable[DiarizedSpan]) -> list[DiarizedSpan]:

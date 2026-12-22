@@ -26,7 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-from alumenans import jobs, languages, models
+from alumenans import jobs, languages, media, models
+from alumenans.media import MediaError
 from alumenans.models import Speech
 from alumenans.transcription.core import (
     MAX_SPEAKERS,
@@ -41,13 +42,11 @@ from alumenans.transcription.core import (
     assign_turn_identifiers,
     merge_speaker_spans,
     plan_asr_chunks,
-    probe_media_duration,
     renumber_speakers,
     speaker_for_timed_word,
     split_timed_words_into_phrases,
     frames_to_spans,
     glue_chunk_words,
-    validate_media_path,
     validate_speaker_count,
     viterbi_path,
     words_to_transcript_turns,
@@ -370,7 +369,7 @@ def decode_media_parts(
         decode_media(parts[0], target, duration=duration, progress=progress)
         return target.samples(), [0.0]
 
-    lengths = [probe_media_duration(part) or 0.0 for part in parts]
+    lengths = [media.duration(part) or 0.0 for part in parts]
     total = sum(lengths) or None
     offsets: list[float] = []
     for index, part in enumerate(parts):
@@ -1022,12 +1021,12 @@ def transcribe(
         if isinstance(source_path, (str, Path))
         else list(source_path)
     )
-    sources = [validate_media_path(item) for item in given]
+    sources = [media.validate(item) for item in given]
     source = sources[0]
     speaker_count = validate_speaker_count(speaker_count)
     if not paths.ready():
         raise TranscriptionError(t("transcription.models_missing"))
-    duration_hint = sum(probe_media_duration(item) or 0.0 for item in sources) or None
+    duration_hint = sum(media.duration(item) or 0.0 for item in sources) or None
 
     samples, _offsets = decode_media_parts(
         sources,
@@ -1149,7 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         progress.error(t("transcription.cancelled"))
         return 1
-    except TranscriptionError as error:
+    except (TranscriptionError, MediaError) as error:
         progress.error(str(error))
         return 1
     except Exception as error:

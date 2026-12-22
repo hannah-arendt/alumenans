@@ -223,8 +223,8 @@ def _check_encrypted_storage() -> str:
         secret = StudySecret.create("self-test password")
         store = StudyStore(path, secret)
         try:
-            study_id = store.ensure_study(languages.codes()[0])
-            store.set_title(study_id, SAMPLE)
+            store.ensure_study(languages.codes()[0])
+            store.set_title(SAMPLE)
             # Read while still open: the newest pages are in the WAL then.
             for item in (path, path.with_name(path.name + "-wal")):
                 if item.is_file() and SAMPLE.encode("utf-8") in item.read_bytes():

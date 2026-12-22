@@ -12,7 +12,9 @@ from unittest.mock import MagicMock, patch
 
 from alumenans import server
 from alumenans.api import AppApi
-from alumenans.session import Chosen, Recording, Session, Study
+from alumenans.session import Chosen, Session
+from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
 from alumenans.storage.cipher import StudySecret
 
 

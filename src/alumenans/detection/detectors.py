@@ -10,7 +10,6 @@ patterns, a detector made from a list of names, and one that asks GLiNER.
 from __future__ import annotations
 
 import re
-import threading
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +33,11 @@ class Found(NamedTuple):
     score: float = 1.0
 
 
+class DetectorsError(RuntimeError):
+    """The detectors of a language could not be loaded. The message is
+    written for the user."""
+
+
 @dataclass(frozen=True)
 class Detector:
     # What a claim says it came from.
@@ -41,8 +45,9 @@ class Detector:
     read: Callable[[str], list[Found]]
     # The models it needs. It can run when their files are there.
     models: tuple[Model, ...] = ()
-    # Loads what it needs, if that takes long: called ahead of the first
-    # search, so that the search does not wait.
+    # Loads what the detector needs, if it needs anything. It is called
+    # before the detector reads, so that a model that does not load is
+    # reported as that.
     load: Callable[[], object] | None = None
     # Of a detector that asks GLiNER: the prompts and the threshold it asks
     # with, for measuring it at other thresholds.
@@ -199,32 +204,3 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
         return found
 
     return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))
-
-
-class Loading:
-    """The detectors of a language, loaded ahead of the first search, in
-    the background: a model takes long to load, and the window says so
-    meanwhile. Nothing here reaches the network."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        # "idle", then "models" while loading, then "done" or "failed".
-        self.stage = "idle"
-        self.error: str | None = None
-
-    def start(self, language) -> None:
-        with self._lock:
-            if self.stage != "idle":
-                return
-            self.stage = "models"
-        threading.Thread(target=self.run, args=(language,), daemon=True, name="detectors-loading").start()
-
-    def run(self, language) -> None:
-        try:
-            for detector in language.detectors:
-                if detector.load and detector.available:
-                    detector.load()
-            self.stage = "done"
-        except Exception as error:
-            self.error = str(error)[:300] or type(error).__name__
-            self.stage = "failed"

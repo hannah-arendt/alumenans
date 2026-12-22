@@ -1,6 +1,7 @@
 """The study's files are encrypted on disk: every page, the WAL included."""
 
 import os
+from contextlib import closing
 import shutil
 import sqlite3
 import tempfile
@@ -168,7 +169,7 @@ class EncryptedFileTests(unittest.TestCase):
             again.close()
 
     def test_a_wrong_key_does_not_open_the_file(self):
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             store.ensure_study("ru")
         wrong = StudySecret(self.secret.salt, os.urandom(32))
 
@@ -202,8 +203,8 @@ class EncryptedFileTests(unittest.TestCase):
         path = self.folder / STUDY_FILE_NAME
         store = StudyStore(path, self.secret)
         try:
-            study_id = store.ensure_study("ru")
-            store.set_title(study_id, NAME)
+            store.ensure_study("ru")
+            store.set_title(NAME)
             self.assertNotIn(NAME.encode("utf-8"), on_disk(path))
         finally:
             store.close()

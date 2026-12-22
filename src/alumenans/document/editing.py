@@ -103,11 +103,10 @@ class Mapping:
     """What an edit did to the words that were there before it.
 
     `replaced`: each word that no longer exists, with the words that took
-    its place (none if it was deleted). `retyped`: words that kept their
-    identity but whose letters changed. A word in neither is untouched."""
+    its place (none if it was deleted). A word that is not in it still
+    exists, though its letters may have changed."""
 
     replaced: dict[WordId, tuple[WordId, ...]] = field(default_factory=dict)
-    retyped: frozenset[WordId] = frozenset()
 
 
 def follow_span(old: Transcript, new: Transcript, mapping: Mapping, span: Span) -> list[Span]:
@@ -356,7 +355,6 @@ class _Rewrite:
         self.words = list(words)
         self.next_word_id = next_word_id
         self.replaced: dict[WordId, tuple[WordId, ...]] = {}
-        self.retyped: set[WordId] = set()
 
     @property
     def unchanged(self) -> bool:
@@ -365,7 +363,7 @@ class _Rewrite:
         )
 
     def mapping(self) -> Mapping:
-        return Mapping(dict(self.replaced), frozenset(self.retyped))
+        return Mapping(dict(self.replaced))
 
     def turns_like(self, turn: Turn) -> list[Turn]:
         """The turn with the new words, or nothing if none are left."""
@@ -397,7 +395,6 @@ class _Rewrite:
             return word
         if letters(text) == letters(word.text):
             return replace(word, text=text)
-        self.retyped.add(word.id)
         return replace(word, text=text, confidence=None, author=Author.HUMAN, alternatives=())
 
     def _instead_of(self, old: Sequence[Word], texts: Sequence[str], ceiling: float) -> list[Word]:

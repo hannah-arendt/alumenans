@@ -82,7 +82,7 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertEqual(word.alternatives, ())
         self.assertEqual(word.author, Author.HUMAN)
         self.assertEqual(word.origin, (2,))
-        self.assertEqual(mapping, Mapping({}, frozenset({2})))
+        self.assertEqual(mapping, Mapping())
 
     def test_one_word_split_in_two_shares_its_time_by_letters(self):
         before = one_turn("ну вобщем да", length=0.6)
@@ -484,16 +484,13 @@ class AnySequenceOfEditsTests(unittest.TestCase):
         self.assertEqual(old.keys() - new.keys(), mapping.replaced.keys())
         for successors in mapping.replaced.values():
             self.assertLessEqual(set(successors), new.keys() - old.keys())
-        self.assertLessEqual(mapping.retyped, old.keys() & new.keys())
 
         # A word that stayed and was not retyped still says the same thing.
         for word_id in old.keys() & new.keys():
-            if word_id in mapping.retyped:
-                self.assertNotEqual(letters(new[word_id].text), letters(old[word_id].text))
+            if letters(new[word_id].text) != letters(old[word_id].text):
                 self.assertIsNone(new[word_id].confidence)
                 self.assertEqual(new[word_id].alternatives, ())
             else:
-                self.assertEqual(letters(new[word_id].text), letters(old[word_id].text))
                 self.assertEqual(new[word_id].confidence, old[word_id].confidence)
                 self.assertEqual(new[word_id].alternatives, old[word_id].alternatives)
                 self.assertEqual(new[word_id].origin, old[word_id].origin)
@@ -625,10 +622,10 @@ class FollowSpanTests(unittest.TestCase):
         after, mapping = retext(before, 1, "звонил вчера")
         self.assertEqual(follow_span(before, after, mapping, (2, 3)), [])
 
-    def test_retyped_words_are_reported_but_stay_in_place(self):
+    def test_retyped_words_stay_in_place(self):
         before = one_turn("по Морем гуляли")
         after, mapping = retext(before, 1, "по Марем гуляли")
-        self.assertEqual(mapping.retyped, {2})
+        self.assertEqual(mapping, Mapping())
         self.assertEqual(follow_span(before, after, mapping, (2, 2)), [(2, 2)])
 
     def test_a_turn_split_inside_a_span_cuts_it_in_two(self):

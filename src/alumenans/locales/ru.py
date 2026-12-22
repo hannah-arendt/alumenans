@@ -69,6 +69,7 @@ MESSAGES = {
     'study.other_study': 'Файл относится к другому исследованию или защищён другим паролем.',
     'study.password_too_short': 'Пароль должен быть не короче {n} символов.',
     'study.wrong_password': 'Неверный пароль.',
+    'detection.load_failed': 'Не удалось загрузить модели для поиска персональных данных: {error}',
     'models.failed': 'Не удалось скачать модели.',
     'models.incomplete': 'Модель {name} скачалась не полностью.',
     'models.downloading_part': '{arrived} из {total}',

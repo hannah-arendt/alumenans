@@ -1,81 +1,50 @@
-"""Operations on an interview: opening it, every edit to it, the
-proofreading check, and the decisions about personal data."""
+"""Operations on an interview: every edit to it, the proofreading check,
+the decisions about personal data, and what is saved of it for others."""
 
-from pathlib import Path
+import functools
+import logging
+from collections.abc import Callable
 
-from alumenans.document.interview import Interview
-from alumenans.document.transcript import from_machine_turns
+from alumenans.document.editing import EditError
+from alumenans.document.transcript import Span
 from alumenans.i18n import t
 from alumenans.lexicon import study_lexicon
-from alumenans.open_interview import STAGES, OpenFindings, OpenInterview
-from alumenans.operations.study import interview_of, listed, named
+from alumenans.operations.interview_view import export, report
+from alumenans.operations.study import named
 from alumenans.proofreading import check, shown
-from alumenans.session import Open, Recording, Refused, Study, operation
-from alumenans.storage.interview_store import (
-    Details,
-    InterviewFileError,
-    InterviewStore,
-    new_interview_path,
-    safe_file_name,
-)
+from alumenans.session import Open, Refused, operation
+from alumenans.storage.interview_store import safe_file_name
+from alumenans.study.open_interview import OpenFindings, StaleRevision, Tab, Update
+from alumenans.study.study import Worked
 
-# -- opening -------------------------------------------------------------------
+log = logging.getLogger(__name__)
 
 
-def opened(study: Study, path: Path, recording: Recording | None) -> OpenInterview | None:
-    """The interview in the file at `path`, ready to be worked on; None if
-    the file holds no interview. The file is told where its recording is."""
+def update(run: Callable[..., Update]) -> Callable[..., dict]:
+    """Marks a function as an operation on the open interview that returns
+    an `Update`. It is `operation(Open)`, and it also makes the reply:
 
-    store = InterviewStore(path, study.secret)
-    try:
-        interview = store.load()
-        details = store.details()
-        if details is not None and details.language != study.language.code:
-            raise InterviewFileError(t("project.other_language"))
-        if interview is None:
-            store.close()
-            return None
-        if recording is not None:
-            store.remember_recording(recording.paths)
-    except BaseException:
-        store.close()
-        raise
-    return OpenInterview(store, interview, study.language)
+    - The update is described for the frontend (`interview_view.report`).
+    - If the function raises StaleRevision, the frontend was showing an
+      older interview than the one that is open. The reply has the kind
+      "stale" and carries the whole current interview.
+    - If the function raises EditError, the request is refused. The
+      message of an EditError refers to turns and words by number, so it
+      is logged, and the user is shown the general message that the
+      error names as its `reason`."""
 
+    @functools.wraps(run)
+    def reply(state: Open, *arguments) -> dict:
+        language = state.study.language
+        try:
+            return report(run(state, *arguments), language)
+        except StaleRevision:
+            return {"ok": False, "kind": "stale", **report(state.interview.whole(), language)}
+        except EditError as error:
+            log.warning("%s: %s", run.__name__, error)
+            raise Refused(t(error.reason)) from None
 
-def created(study: Study, recording: Recording, result: dict, name: str) -> OpenInterview:
-    """The interview that a finished transcription of the recording makes.
-    If an interview of the study has this recording, its work is replaced,
-    and it keeps its name, unless one is given, the name its saved files
-    carry, and the fact that its anonymized text was saved, of an interview
-    that is not this one any more. Otherwise it gets a file of its own in the
-    study's folder, and without a name is called after the recording."""
-
-    had = interview_of(study, recording.first)
-    path = had["project"] if had else new_interview_path(recording.first, study.folder)
-    store = InterviewStore(path, study.secret)
-    try:
-        was = (store.details() if had else None) or Details()
-        machine = from_machine_turns(result.get("turns") or [])
-        store.create(
-            machine,
-            Details(
-                recording=str(result.get("source_name") or ""),
-                duration=float(result.get("duration") or 0.0),
-                language=study.language.code,
-                name=name or (had["name"] if had else recording.first.stem),
-                export_name=was.export_name,
-                # No revision of the new interview is the one that was saved.
-                exported_revision=None if was.exported_at is None else -1,
-                exported_at=was.exported_at,
-                exported_file=was.exported_file,
-            ),
-        )
-        store.remember_recording(recording.paths)
-    except BaseException:
-        store.close()
-        raise
-    return OpenInterview(store, Interview(transcript=machine), study.language)
+    return operation(Open)(reply)
 
 
 @operation(Open)
@@ -84,7 +53,8 @@ def interview_view(state: Open):
     asks when it sees an interview open that it does not hold."""
 
     details = state.interview.details()
-    return {"stage": details.stage, "duration": details.duration, "transcript": state.interview.view()}
+    whole = report(state.interview.whole(), state.study.language)
+    return {"stage": details.stage, "duration": details.duration, "transcript": whole}
 
 
 @operation(Open)
@@ -92,73 +62,68 @@ def interview_set_stage(state: Open, stage: str):
     """The tab the person is on now: the interview opens there next time,
     and the list of interviews says so."""
 
-    if stage not in STAGES:
-        raise ValueError(stage)
-    state.interview.set_stage(stage)
+    state.interview.set_stage(Tab(stage))
     return {}
 
 
 # -- editing the transcript ----------------------------------------------------
 #
-# Each replies with what the window has to redraw. If the window was showing
-# an older transcript than the one held here, the reply is `stale` and
-# carries the whole current one.
+# Each returns an update (see `update` above): the reply says what the
+# frontend has to redraw. If the frontend was showing an older interview
+# than the one held here, the reply is `stale` and carries the whole
+# current one.
 
 
-# A run of words, as the window sends it: its first and its last word.
-Span = tuple[int, int]
-
-
-@operation(Open)
-def interview_retext(state: Open, revision: int, turn_id: int, text: str):
+@update
+def interview_retext(state: Open, revision: int, turn_id: int, text: str) -> Update:
     return state.interview.retext(revision, turn_id, text)
 
 
-@operation(Open)
-def interview_split(state: Open, revision: int, turn_id: int, before: str, after: str):
+@update
+def interview_split(state: Open, revision: int, turn_id: int, before: str, after: str) -> Update:
     return state.interview.split(revision, turn_id, before, after)
 
 
-@operation(Open)
-def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]):
+@update
+def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]) -> Update:
     """Each replacement is a span, as its first and last word, and the
     text to put in its place. All of them are one step."""
 
     return state.interview.replace(revision, replacements)
 
 
-@operation(Open)
-def interview_merge(state: Open, revision: int, turn_id: int):
+@update
+def interview_merge(state: Open, revision: int, turn_id: int) -> Update:
     return state.interview.merge(revision, turn_id)
 
 
-@operation(Open)
-def interview_set_speaker(state: Open, revision: int, turn_id: int, speaker: int):
+@update
+def interview_set_speaker(state: Open, revision: int, turn_id: int, speaker: int) -> Update:
     return state.interview.set_speaker(revision, turn_id, speaker)
 
 
-@operation(Open)
-def interview_undo(state: Open, tab: str | None = None):
+@update
+def interview_undo(state: Open, tab: str | None = None) -> Update:
     """`tab` is the tab the person is in. If the step to take back was
     made in the other one, nothing changes and the reply says `switch`."""
 
     return state.interview.undo(tab)
 
 
-@operation(Open)
-def interview_redo(state: Open, tab: str | None = None):
+@update
+def interview_redo(state: Open, tab: str | None = None) -> Update:
     return state.interview.redo(tab)
 
 
-@operation(Open)
-def interview_set_topic(state: Open, revision: int, turn_id: int, title: str = ""):
+@update
+def interview_set_topic(state: Open, revision: int, turn_id: int, title: str = "") -> Update:
     """A new topic begins at a turn; the title may be empty."""
 
     return state.interview.set_topic(revision, turn_id, title)
 
 
-@operation(Open)
-def interview_remove_topic(state: Open, revision: int, turn_id: int):
+@update
+def interview_remove_topic(state: Open, revision: int, turn_id: int) -> Update:
     return state.interview.remove_topic(revision, turn_id)
 
 
@@ -173,14 +138,13 @@ def interview_check(state: Open):
 
     study = state.study
     value = state.interview.value
-    with study.file() as store:
-        remembered = "\n".join(store.words(study.id))
+    remembered = "\n".join(study.vocabulary())
     found = check(value.transcript, study_lexicon(study.language, [remembered]), value.dismissals)
     return {"revision": value.revision, "flags": [shown(flag, value.transcript) for flag in found]}
 
 
-@operation(Open)
-def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
+@update
+def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str) -> Update:
     """The person's "no" to what the program said about each of these
     runs of words: a kind of proofreading flag, or "personal_data"."""
 
@@ -190,83 +154,83 @@ def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
 # -- anonymization: every reply carries what the tab shows ---------------------
 
 
-@operation(Open)
-def interview_anonymization(state: Open, fresh: bool = False):
+@update
+def interview_anonymization(state: Open, fresh: bool = False) -> Update:
     """What the anonymization tab shows. Searches the text for personal
     data first if it has changed since the last search, or if `fresh`."""
 
     return state.interview.anonymization(fresh)
 
 
-@operation(Open)
-def interview_mask(state: Open, revision: int, group: str, pseudonym: str | None = None):
+@update
+def interview_mask(state: Open, revision: int, group: str, pseudonym: str | None = None) -> Update:
     """Masks a group of the key: under the pseudonym the person typed, or
     with none under the one it had or the one that is worked out."""
 
     return state.interview.mask(revision, group, pseudonym)
 
 
-@operation(Open)
-def interview_leave_visible(state: Open, revision: int, group: str):
+@update
+def interview_leave_visible(state: Open, revision: int, group: str) -> Update:
     return state.interview.leave_visible(revision, group)
 
 
-@operation(Open)
-def interview_take_in(state: Open, revision: int, group: str):
+@update
+def interview_take_in(state: Open, revision: int, group: str) -> Update:
     """Fixes the new places a saved group shows in it."""
 
     return state.interview.take_in(revision, group)
 
 
-@operation(Open)
-def interview_set_category(state: Open, revision: int, group: str, category: str):
+@update
+def interview_set_category(state: Open, revision: int, group: str, category: str) -> Update:
     return state.interview.set_category(revision, group, category)
 
 
-@operation(Open)
-def interview_join_entities(state: Open, revision: int, group: str, into: str):
+@update
+def interview_join_entities(state: Open, revision: int, group: str, into: str) -> Update:
     """Two groups are one; `into` keeps its category and its decision."""
 
     return state.interview.join(revision, group, into)
 
 
-@operation(Open)
-def interview_rename(state: Open, revision: int, group: str, name: str = ""):
+@update
+def interview_rename(state: Open, revision: int, group: str, name: str = "") -> Update:
     """The person's own name for a group; a blank one gives it back the
     name taken from the text."""
 
     return state.interview.rename(revision, group, name)
 
 
-@operation(Open)
-def interview_move_out(state: Open, revision: int, place: str):
+@update
+def interview_move_out(state: Open, revision: int, place: str) -> Update:
     """Moves a place out of its group. It is free again: the reply's key
     says where it shows now."""
 
     return state.interview.move_out(revision, place)
 
 
-@operation(Open)
-def interview_move_place(state: Open, revision: int, place: str, into: str):
+@update
+def interview_move_place(state: Open, revision: int, place: str, into: str) -> Update:
     """Puts a place into the group `into`."""
 
     return state.interview.move_place(revision, place, into)
 
 
-@operation(Open)
-def interview_mark(state: Open, revision: int, span: Span, category: str):
+@update
+def interview_mark(state: Open, revision: int, span: Span, category: str) -> Update:
     return state.interview.mark(revision, span, category)
 
 
-@operation(Open)
-def interview_restore(state: Open, revision: int, spans: list[Span]):
+@update
+def interview_restore(state: Open, revision: int, spans: list[Span]) -> Update:
     """Takes back the "not personal data" said about these runs of words."""
 
     return state.interview.restore(revision, spans)
 
 
-@operation(Open)
-def interview_name_speaker(state: Open, revision: int, speaker: int, name: str = ""):
+@update
+def interview_name_speaker(state: Open, revision: int, speaker: int, name: str = "") -> Update:
     return state.interview.name_speaker(revision, speaker, name)
 
 
@@ -286,19 +250,20 @@ def interview_export(state: Open):
 
     interview = state.interview
     if not interview.details().export_name:
-        listed(state.study)
-        taken = {entry["export_name"] or entry["name"] for entry in state.study.listing["interviews"]}
+        taken = set()
+        for entry in state.study.look().entries:
+            taken.add(entry.export.name or entry.name if isinstance(entry, Worked) else entry.name)
         number = 1
         while t("export.default_name", n=number) in taken:
             number += 1
         interview.set_export_name(t("export.default_name", n=number))
-    return {"export": interview.export()}
+    return {"export": export(interview)}
 
 
 @operation(Open)
 def interview_set_export_name(state: Open, name: str):
     state.interview.set_export_name(named(name))
-    return {"export": state.interview.export()}
+    return {"export": export(state.interview)}
 
 
 @operation(Open)
@@ -321,7 +286,7 @@ def interview_save_text(state: Open, *, window):
         file_types=(t("api.filetype_text"),),
     )
     if target is None:
-        return {"cancelled": True, "export": interview.export()}
+        return {"cancelled": True, "export": export(interview)}
     if not target.suffix:
         target = target.with_suffix(".txt")
     try:
@@ -329,4 +294,4 @@ def interview_save_text(state: Open, *, window):
     except OSError as error:
         raise Refused(t("export.save_failed", error=error)) from None
     interview.remember_export(revision, target.name)
-    return {"cancelled": False, "export": interview.export()}
+    return {"cancelled": False, "export": export(interview)}

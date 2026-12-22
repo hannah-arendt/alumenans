@@ -16,7 +16,8 @@ from pathlib import Path
 
 
 from alumenans import server
-from alumenans.session import Chosen, NoStudy, Recording, Session
+from alumenans.session import Chosen, NoStudy, Session
+from alumenans.study.recording import Recording
 from alumenans.server import ByteRange, Unsatisfiable
 
 
@@ -69,7 +70,7 @@ class AudioEndpointTests(unittest.TestCase):
 
     def setUp(self):
         # The server asks the session for nothing but its recording.
-        self.session.enter(Chosen(None, Recording.of([self.media])))
+        self.session.enter(Chosen(None, None, Recording.of([self.media])))
 
     def request(self, headers=None):
         request = urllib.request.Request(

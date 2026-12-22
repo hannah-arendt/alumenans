@@ -621,7 +621,8 @@ def make_interview(study) -> None:
         ]
         return {"speaker": speaker, "words": words}
 
-    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study.secret)
+    # Written behind the study's back, as a file that was already there.
+    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study._secret)
     try:
         store.create(
             from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),

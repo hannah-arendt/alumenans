@@ -6,7 +6,7 @@ import {app} from "./client.js";
 import {SESSION} from "./session.js";
 import {PROOF} from "./transcript.js";
 import {PLAYER, attachProofAudio, proofAudio} from "./player.js";
-import {ANON, ensureAnonymizerReady} from "./anonymization.js";
+import {ANON} from "./anonymization.js";
 import {hasSpeaker, nextUndecided} from "./groups.js";
 import {hintsFor} from "./hints.js";
 
@@ -40,7 +40,6 @@ export function switchMode(mode){
   } else if (!proofAudio().paused){
     proofAudio().pause();
   }
-  if (mode !== "study") ensureAnonymizerReady();
   /* The interview remembers the tab it is on, and opens there next time. */
   const stage = MODES[mode].stage;
   if (stage && stage !== PROOF.stage){

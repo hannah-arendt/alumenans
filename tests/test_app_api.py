@@ -8,14 +8,16 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
 from alumenans.api import AppApi
 from alumenans import i18n, languages
 from alumenans.jobs import Ended
-from alumenans.operations.study import listed, study_payload
-from alumenans.session import Chosen, Locked, Open, Preparing, Recording, Study, Transcribing, Unlocked
+from alumenans.session import Chosen, Locked, Open, Preparing, Transcribing, Unlocked
+from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import InterviewStore
 from alumenans.storage.study_store import study_path_for
@@ -132,13 +134,23 @@ class AppApiTests(unittest.TestCase):
         # Listing a study remembers its folder; never in the real install folder.
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
         # An unlocked study with a recording chosen: a state is a value.
-        self.study = Study.open(self.home, StudySecret(os.urandom(16), os.urandom(32)), "ru")
-        listed(self.study)
-        self.session.enter(Chosen(self.study, Recording.of([self.media])))
+        self.secret = StudySecret(os.urandom(16), os.urandom(32))
+        self.study = OpenStudy.open(self.home, self.secret, "ru")
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([self.media])))
 
     def tearDown(self):
         self.session.close()
         self.temporary.cleanup()
+
+    def look(self):
+        """Looks at the study's folder again, as the window does when the list comes into view."""
+
+        self.session.enter(replace(self.session.state, contents=self.study.look()))
+
+    def listing(self):
+        """The study as the window is told it."""
+
+        return self.session.view()["study"]
 
     def interview_files(self):
         return [item.name for item in Path(self.temporary.name).glob("*.interview.alumenans")]
@@ -154,14 +166,14 @@ class AppApiTests(unittest.TestCase):
     def entry(self, name=None):
         """The line, in the study's list, of the interview called so."""
 
-        [entry] = [item for item in self.study.listing["interviews"] if item["name"] == (name or self.media.stem)]
+        [entry] = [item for item in self.listing()["interviews"] if item["name"] == (name or self.media.stem)]
         return entry
 
     def key(self, name=None):
         return self.entry(name)["key"]
 
     def names(self):
-        return [entry["name"] for entry in self.study.listing["interviews"]]
+        return [entry["name"] for entry in self.listing()["interviews"]]
 
     def saving_to(self, target):
         """The window, with a save dialog in which the person chooses `target`."""
@@ -180,7 +192,7 @@ class AppApiTests(unittest.TestCase):
         """The turns in the one interview file of the study, as it stands."""
 
         [file] = Path(self.temporary.name).glob("*.interview.alumenans")
-        store = InterviewStore(file, self.study.secret)
+        store = InterviewStore(file, self.secret)
         try:
             return [turn.text for turn in store.load().transcript.turns]
         finally:
@@ -297,7 +309,7 @@ class AppApiTests(unittest.TestCase):
         self.assertIn("Traceback", logged.output[0])
 
     def test_a_recording_without_saved_work_is_chosen_to_be_transcribed(self):
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
 
         self.assertEqual(self.api.open_interview(self.key())["session"]["state"], "chosen")
         self.assertEqual([path.name for path in self.session.recording().paths], [self.media.name])
@@ -309,7 +321,7 @@ class AppApiTests(unittest.TestCase):
         self.transcribed((1, "Как вас зовут?"))
         key = self.key()
         self.media.unlink()
-        listed(self.study)
+        self.look()
 
         opened = self.api.open_interview(key)
 
@@ -323,11 +335,11 @@ class AppApiTests(unittest.TestCase):
         self.addCleanup(elsewhere.cleanup)
         outside = Path(elsewhere.name, "снаружи.m4a").resolve()
         outside.touch()
-        self.session.enter(Chosen(self.study, Recording.of([outside])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([outside])))
         self.transcriber.result = {**transcription((1, "Да.")), "source_name": outside.name}
         self.api.transcribe(2)
         settled(self.session)
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
 
         # The interview knows where its recording was, and the list offers it with it.
         entry = self.entry(outside.stem)
@@ -336,22 +348,22 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.session.recording().first.name, outside.name)
 
         # A recording that is gone from there is no recording: the work opens without it.
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         outside.unlink()
-        listed(self.study)
+        self.look()
         self.assertNotIn("recording", self.api.open_interview(entry["key"])["session"])
 
     def test_an_interview_in_another_language_than_the_study_is_not_opened(self):
         self.transcribed((1, "Как вас зовут?"))
         key = self.key()
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         with patch.object(self.study, "language", languages.Language("en", {})):
             with self.assertLogs("alumenans.session", "ERROR"):
                 opened = self.api.open_interview(key)
-            listed = study_payload(self.study)
+            problems = self.study.look().unreadable
         self.assertFalse(opened["ok"])
         self.assertIn("другом языке", opened["error"])
-        self.assertEqual(len(listed["problems"]), 1)
+        self.assertEqual(len(problems), 1)
         self.assertIsInstance(self.session.state, Unlocked)
 
     def test_transcribing_again_replaces_the_work(self):
@@ -374,7 +386,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_an_interview_of_the_list_is_transcribed_again_without_being_opened(self):
         self.transcribed((1, "Как вас зовут?"))
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         self.transcriber.result = transcription((1, "Да."))
         self.assertTrue(self.api.transcribe_again(self.key(), 3)["ok"])
         self.assertIsInstance(settled(self.session), Open)
@@ -382,7 +394,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(len(self.interview_files()), 1)
         # Without its recording there is nothing to transcribe.
         self.media.unlink()
-        listed(self.study)
+        self.look()
         self.assertFalse(self.api.transcribe_again(self.key(), 2)["ok"])
 
     # -- the list, and names -----------------------------------------------------
@@ -391,15 +403,15 @@ class AppApiTests(unittest.TestCase):
         # Nothing is read out of file names: these used to be two parts of one interview.
         for name in ("Study_AB_3_Anna1.m4a", "Study_AB_3_Anna2.m4a", "10.m4a", "2.m4a"):
             Path(self.temporary.name, name).touch()
-        listed(self.study)
+        self.look()
         # In the order of the names, a number by its value.
         self.assertEqual(self.names(), ["2", "10", "Study_AB_3_Anna1", "Study_AB_3_Anna2", "интервью"])
-        self.assertEqual(self.study.listing["title"], self.home.name)
+        self.assertEqual(self.listing()["title"], self.home.name)
 
     def test_the_parts_of_an_interrupted_interview_are_joined_by_the_person(self):
         second = self.home / "продолжение.m4a"
         second.touch()
-        listed(self.study)
+        self.look()
         window = self.saving_to(second)
         added = self.api.add_part()
         self.assertEqual(window.asked["directory"], str(self.home))
@@ -418,13 +430,13 @@ class AppApiTests(unittest.TestCase):
         files = [self.home / name for name in names]
         for file in files:
             file.touch()
-        self.session.enter(Chosen(self.study, Recording.of([self.media, *files])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([self.media, *files])))
         self.transcribed((1, "Да."))
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         elsewhere = self.home / "elsewhere"
         elsewhere.mkdir()
         moved = [file.rename(elsewhere / file.name) for file in [self.media, *files]]
-        listed(self.study)
+        self.look()
         self.assertEqual(self.entry()["paths"], [])
         return moved
 
@@ -447,7 +459,7 @@ class AppApiTests(unittest.TestCase):
         renamed = moved.rename(moved.with_name("other.m4a"))
         self.saving_to(renamed)
         # The interview was transcribed from ten seconds of sound.
-        with patch("alumenans.session.probe_media_duration", return_value=75.0):
+        with patch("alumenans.media.duration", return_value=75.0):
             found = self.api.find_recording(self.key())
         self.assertEqual((found["files"], found["was"], found["now"]), ([str(renamed)], 10.0, 75.0))
         self.assertEqual(self.entry()["paths"], [])
@@ -455,9 +467,9 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(self.entry()["paths"], [str(renamed)])
         # A length read a little differently is the same recording.
         again = renamed.rename(renamed.with_name("again.m4a"))
-        listed(self.study)
+        self.look()
         self.saving_to(again)
-        with patch("alumenans.session.probe_media_duration", return_value=10.4):
+        with patch("alumenans.media.duration", return_value=10.4):
             self.assertNotIn("files", self.api.find_recording(self.key()))
         self.assertEqual(self.entry()["paths"], [str(again)])
 
@@ -465,11 +477,11 @@ class AppApiTests(unittest.TestCase):
         self.transcribed((1, "Да."))
         other = self.home / "other.m4a"
         other.touch()
-        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([other])))
         self.transcribed((1, "Нет."))
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         other.unlink()
-        listed(self.study)
+        self.look()
         self.saving_to(self.media)
         refused = self.api.find_recording(self.key("other"))
         self.assertEqual(refused["kind"], "refused")
@@ -489,23 +501,23 @@ class AppApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as elsewhere:
             outside = Path(elsewhere).resolve() / "rec1.m4a"
             outside.touch()
-            self.session.enter(Chosen(self.study, Recording.of([outside])))
+            self.session.enter(Chosen(self.study, self.study.look(), Recording.of([outside])))
             self.transcribed((1, "Да."))
-            self.session.enter(Unlocked(self.study))
-            listed(self.study)
+            self.session.enter(Unlocked(self.study, self.study.look()))
+            self.look()
             self.assertEqual(self.entry("rec1")["paths"], [str(outside)])
             outside.unlink()
         # Another recording that happens to be called the same.
         (self.home / "rec1.m4a").touch()
-        listed(self.study)
-        with_work, without = [entry for entry in self.study.listing["interviews"] if entry["name"] == "rec1"]
+        self.look()
+        with_work, without = [entry for entry in self.listing()["interviews"] if entry["name"] == "rec1"]
         self.assertEqual((bool(with_work["project"]), with_work["paths"]), (True, []))
         self.assertEqual((without["project"], without["paths"]), ("", [str(self.home / "rec1.m4a")]))
 
     def test_transcribing_a_recording_that_has_work_is_refused(self):
         self.transcribed((1, "Да."))
         # However the session came to hold the recording as a chosen one.
-        self.session.enter(Chosen(self.study, Recording.of([self.media])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([self.media])))
         self.transcriber.started = None
         self.assertEqual(self.api.transcribe(2)["kind"], "refused")
         self.assertIsNone(self.transcriber.started)
@@ -525,7 +537,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_an_interview_is_opened_though_the_study_could_not_be_listed_after_its_transcription(self):
         self.transcriber.result = transcription((1, "Да."))
-        with patch("alumenans.operations.recording.listed", side_effect=RuntimeError("no list")):
+        with patch.object(OpenStudy, "look", side_effect=RuntimeError("no list")):
             with self.assertLogs("alumenans.operations.recording", "ERROR"):
                 self.assertTrue(self.api.transcribe(2)["ok"])
                 self.assertIsInstance(settled(self.session), Open)
@@ -535,7 +547,7 @@ class AppApiTests(unittest.TestCase):
         self.transcribed((1, "Да."))
         other = self.home / "other.m4a"
         other.touch()
-        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([other])))
         self.saving_to(self.media)
         refused = self.api.add_part()
         self.assertEqual(refused["kind"], "refused")
@@ -575,7 +587,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_a_deletion_that_fails_half_way_still_tells_where_the_session_is(self):
         self.transcribed((1, "Да."))
-        with patch("alumenans.operations.study.listed", side_effect=[None, RuntimeError("no list")]):
+        with patch.object(OpenStudy, "look", side_effect=[self.study.look(), RuntimeError("no list")]):
             with self.assertLogs("alumenans.operations.study", "ERROR"):
                 failed = self.api.delete_interview(self.key())
         self.assertEqual((failed["ok"], failed["session"]["state"]), (False, "unlocked"))
@@ -628,7 +640,7 @@ class AppApiTests(unittest.TestCase):
         self.api.interview_set_export_name("Интервью 1")
         other = Path(self.temporary.name, "другое.m4a")
         other.touch()
-        self.session.enter(Chosen(self.study, Recording.of([other])))
+        self.session.enter(Chosen(self.study, self.study.look(), Recording.of([other])))
         self.transcribed((1, "Да."))
         self.assertEqual(self.api.interview_export()["export"]["name"], "Интервью 2")
 
@@ -664,7 +676,7 @@ class AppApiTests(unittest.TestCase):
 
     def test_an_interview_made_by_mistake_is_deleted_and_leaves_nothing(self):
         self.transcribed((1, "Да."))
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         deleted = self.api.delete_interview(self.key())
         self.assertTrue(deleted["ok"], deleted)
         self.assertEqual(self.interview_files(), [])
@@ -727,9 +739,15 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual((stale["ok"], stale["kind"], stale["revision"]), (False, "stale", latest))
         self.assertEqual(len(stale["changed"]), 3)
         # Turns by different speakers are not joined, and nothing changes.
-        with self.assertLogs("alumenans.session", "WARNING"):
+        # The message that names turns by number goes to the log, and the
+        # person is told in their language.
+        with self.assertLogs("alumenans.operations.interview", "WARNING") as logged:
             refused = self.api.interview_merge(latest, 3)
         self.assertEqual((refused["ok"], refused["kind"]), (False, "refused"))
+        self.assertEqual(refused["error"], i18n.t("edit.different_speakers"))
+        self.assertIn("turns 2 and 3", logged.output[0])
+        with self.assertLogs("alumenans.operations.interview", "WARNING"):
+            self.assertEqual(self.api.interview_merge(latest, 99)["error"], i18n.t("edit.does_not_fit"))
 
         self.api.open_interview(self.key())
         self.assertEqual(
@@ -779,7 +797,7 @@ class AppApiTests(unittest.TestCase):
         self.transcribed((1, "Как вас зовут?"))
         other = Path(self.temporary.name, "другое.m4a")
         other.touch()
-        listed(self.study)
+        self.look()
 
         self.assertTrue(self.api.open_interview(self.key(other.stem))["ok"])
 
@@ -791,7 +809,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual((told["session"]["state"], told["session"]["recording"]["key"]), ("chosen", str(self.media)))
         self.assertIsNone(told["job"])
         self.assertNotIn("session", self.api.progress(told["session"]["version"]))
-        self.session.enter(Unlocked(self.study))
+        self.session.enter(Unlocked(self.study, self.study.look()))
         self.assertEqual(self.api.progress(told["session"]["version"])["session"]["state"], "unlocked")
 
     def test_rejects_invalid_speaker_count(self):
@@ -855,7 +873,7 @@ class StudyLockTests(unittest.TestCase):
 
     def test_the_models_of_the_language_are_fetched_before_any_interview_is_read(self):
         self.api.study_open(str(self.folder))
-        with patch("alumenans.operations.study.study_interviews", side_effect=AssertionError("read too early")):
+        with patch.object(OpenStudy, "look", side_effect=AssertionError("read too early")):
             self.missing.return_value = ["a model"]
             self.downloader.return_value = FakeJob(Ended("failed", error="No internet."))
             created = self.api.study_create("правильный пароль", "ru")
@@ -925,7 +943,7 @@ class StudyLockTests(unittest.TestCase):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         self.assertTrue(study_path_for(self.folder).is_file())
-        [entry] = self.session.state.study.listing["interviews"]
+        [entry] = self.session.view()["study"]["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
         reopened = AppApi(Window())
@@ -962,7 +980,7 @@ class StudyLockTests(unittest.TestCase):
     def test_choosing_another_folder_locks_again(self):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
-        [entry] = self.session.state.study.listing["interviews"]
+        [entry] = self.session.view()["study"]["interviews"]
         self.api.open_interview(entry["key"])
         other = Path(self.temporary.name, "other")
         other.mkdir()
@@ -977,7 +995,8 @@ class StudyLockTests(unittest.TestCase):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
         study = self.session.state.study
-        self.session.enter(Transcribing(study, Recording.of([self.media]), FakeJob(Ended("stopped"))))
+        contents = self.session.state.contents
+        self.session.enter(Transcribing(study, contents, Recording.of([self.media]), FakeJob(Ended("stopped"))))
 
         refused = self.api.study_open(str(self.folder))
 

@@ -6,7 +6,7 @@ import {renderBar, switchMode} from "./tabs.js";
 import {PROOF, takeTranscript} from "./transcript.js";
 import {attachProofAudio} from "./player.js";
 import {renderProof, resetProofreading, runProofreading} from "./proofreading.js";
-import {openAnonymizer, renderSetup, searchPersonalData} from "./anonymization.js";
+import {openAnonymizer} from "./anonymization.js";
 import {openExport} from "./export.js";
 import {ask, askStudyPassword} from "./dialogs.js";
 import {drawJob} from "./job.js";
@@ -26,11 +26,10 @@ export const SESSION = {
 };
 
 /* What changes without the page asking, as last heard: the running job
-   (a download or a transcription) and the loading of the detectors. */
+   (a download or a transcription). */
 export const PROGRESS = {
   // The job's snapshot, or null when no job runs.
   job:null,
-  detectors:{stage:"idle", error:null},
   watching:false,
   clock:null
 };
@@ -99,8 +98,7 @@ function sayProblem(text){
 /* One timer asks the application how far things have come, and only while
    something is under way that ends by itself. */
 export function watch(){
-  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state)
-    || PROGRESS.detectors.stage === "models";
+  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state);
   if (PROGRESS.watching || !underWay) return;
   PROGRESS.watching = true;
   setTimeout(async () => {
@@ -119,15 +117,8 @@ export async function hear(){
   } catch (error){
     return;
   }
-  const loading = PROGRESS.detectors.stage;
   PROGRESS.job = reply.job;
-  PROGRESS.detectors = reply.detectors;
   renderSession();
-  renderSetup();
-  // The detectors have arrived: the text can be searched now.
-  const settled = ["done", "failed"].includes(PROGRESS.detectors.stage);
-  const searching = !$("anonymizerView").hidden || !$("exportView").hidden;
-  if (loading !== PROGRESS.detectors.stage && settled && searching) void searchPersonalData();
 }
 
 /* Draws the running job in the place of its state, and hides the place

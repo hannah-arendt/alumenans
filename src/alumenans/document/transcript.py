@@ -170,14 +170,6 @@ def span_words(transcript: Transcript, span: Span) -> tuple[Word, ...] | None:
     return tuple(found)
 
 
-def occurrences(transcript: Transcript, form: str) -> list[WordId]:
-    """Every word with the same letters as `form`, whatever its case and
-    punctuation."""
-
-    wanted = letters(form)
-    return [word.id for word in transcript.words() if letters(word.text) == wanted]
-
-
 def same_wording(transcript: Transcript, span: Span) -> list[Span]:
     """Every place where the words of a span stand, letter for letter and
     in the same order, whatever the punctuation at their edges. The span

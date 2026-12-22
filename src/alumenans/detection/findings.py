@@ -17,8 +17,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from alumenans.detection.detectors import Detector
+from alumenans.detection.detectors import Detector, DetectorsError
 from alumenans.document.interview import PERSONAL_DATA, Interview
+from alumenans.i18n import t
 from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
 from alumenans.languages import Language
 from alumenans.text import bare
@@ -52,9 +53,19 @@ class Evidence:
 
 def detect(transcript: Transcript, language: Language) -> list[Evidence]:
     """Everything in the transcript that looks like personal data, in the
-    order of the text. No two findings share a word."""
+    order of the text. No two findings share a word.
+
+    Loads the detectors of the language first, which takes a few seconds
+    the first time. Raises DetectorsError if one of them does not load."""
 
     detectors = [detector for detector in language.detectors if detector.available]
+    for detector in detectors:
+        if detector.load:
+            try:
+                detector.load()
+            except Exception as error:
+                reason = str(error)[:300] or type(error).__name__
+                raise DetectorsError(t("detection.load_failed", error=reason)) from error
     return findings(claims(transcript, detectors), transcript)
 
 

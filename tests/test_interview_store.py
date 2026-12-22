@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -45,6 +46,7 @@ from alumenans.storage.interview_store import (
     InterviewStore,
     interview_path_for,
     new_interview_path,
+    Summary,
     summaries,
     summarize,
 )
@@ -265,7 +267,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.save(edited, start)
         self.store.close()
         # A file that was never told where its recording is knows of none.
-        self.assertEqual(summarize(self.path, self.secret)["recording_files"], [])
+        self.assertEqual(summarize(self.path, self.secret).recording_files, ())
         self.store.remember_recording([Path("elsewhere", "recording.mp3")])
         # Starting anew from another transcription keeps it: it is of the same recording.
         self.store.create(machine, DETAILS)
@@ -276,24 +278,24 @@ class InterviewStoreTests(unittest.TestCase):
         summary = summarize(self.path, self.secret)
         self.assertEqual(
             summary,
-            {
-                "path": str(self.path),
-                "recording": "recording.mp3",
-                "duration": 31.5,
-                "language": "ru",
-                "name": "Anna, the second talk",
-                "stage": "proofreading",
-                "export_name": "Interview 3",
-                "exported_at": summary["exported_at"],
-                "exported_file": "Interview 3-anonymized.txt",
-                "exported": True,
-                "recording_files": [str(Path("elsewhere", "recording.mp3").resolve())],
-            },
+            Summary(
+                self.path,
+                replace(
+                    DETAILS,
+                    export_name="Interview 3",
+                    exported_revision=edited.revision,
+                    exported_at=summary.details.exported_at,
+                    exported_file="Interview 3-anonymized.txt",
+                ),
+                True,
+                (str(Path("elsewhere", "recording.mp3").resolve()),),
+            ),
         )
+        self.assertIsNotNone(summary.details.exported_at)
         # The text that was saved is of an interview that has changed since.
         self.store.save(retext(edited, 1, "Привет."), edited)
         self.store.close()
-        self.assertFalse(summarize(self.path, self.secret)["exported"])
+        self.assertFalse(summarize(self.path, self.secret).exported)
         with self.assertRaises(cipher.CipherError):
             summarize(self.path, StudySecret(b"s" * 16, b"x" * 32))
 
@@ -303,15 +305,15 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.remember_recording([home / "parts" / "one.mp3", home.parent / "two.mp3"])
         self.store.close()
         self.assertEqual(
-            summarize(self.path, self.secret)["recording_files"],
-            [str(home / "parts" / "one.mp3"), str(home.parent / "two.mp3")],
+            summarize(self.path, self.secret).recording_files,
+            (str(home / "parts" / "one.mp3"), str(home.parent / "two.mp3")),
         )
         with tempfile.TemporaryDirectory() as other:
             moved = Path(other).resolve() / self.path.name
             shutil.copy(self.path, moved)
             self.assertEqual(
-                summarize(moved, self.secret)["recording_files"],
-                [str(moved.parent / "parts" / "one.mp3"), str(home.parent / "two.mp3")],
+                summarize(moved, self.secret).recording_files,
+                (str(moved.parent / "parts" / "one.mp3"), str(home.parent / "two.mp3")),
             )
 
     def test_a_file_that_cannot_be_converted_is_an_interview_file_that_cannot_be_opened(self):
@@ -364,7 +366,7 @@ class FolderTests(unittest.TestCase):
         (self.home / STUDY_FILE_NAME).write_bytes(b"study")
         self.save("interview-1.mp3", self.secret)
         found, unreadable = summaries(self.home, self.secret, "ru")
-        self.assertEqual([item["recording"] for item in found], ["interview-1.mp3"])
+        self.assertEqual([item.details.recording for item in found], ["interview-1.mp3"])
         self.assertEqual(unreadable, [])
         # Reading the list leaves no "-wal" or "-shm" files behind.
         self.assertEqual(
@@ -379,12 +381,12 @@ class FolderTests(unittest.TestCase):
         plain = interview_path_for(self.home / "old.mp3", self.home)
         sqlite3.connect(plain).execute("CREATE TABLE t (x)").connection.close()
         found, unreadable = summaries(self.home, self.secret, "ru")
-        self.assertEqual([item["recording"] for item in found], ["mine.mp3"])
+        self.assertEqual([item.details.recording for item in found], ["mine.mp3"])
         self.assertEqual(
-            sorted(item["name"] for item in unreadable),
+            sorted(name for name, _ in unreadable),
             sorted([plain.name, "theirs.interview.alumenans", "english.interview.alumenans"]),
         )
-        self.assertTrue(all(item["error"] for item in unreadable))
+        self.assertTrue(all(error for _, error in unreadable))
 
 
 if __name__ == "__main__":
@@ -460,18 +462,18 @@ class ConversionTests(unittest.TestCase):
     def test_the_list_of_interviews_converts_it_too(self):
         self.schema_10()
         summary = summarize(self.path, self.secret)
-        self.assertEqual(summary["name"], "Study_AB_3_Anna")
-        self.assertEqual(summary["stage"], "proofreading")
+        self.assertEqual(summary.details.name, "Study_AB_3_Anna")
+        self.assertEqual(summary.details.stage, "proofreading")
         # Its recording was not beside it: it is where it was said to be.
-        self.assertEqual(summary["recording_files"], ["/audio/Study_AB_3_Anna.m4a"])
+        self.assertEqual(summary.recording_files, ("/audio/Study_AB_3_Anna.m4a",))
 
     def test_a_recording_beside_a_file_of_schema_10_is_in_the_study_folder_from_then_on(self):
         # Wherever the folder was when the path was written, on whatever system.
         Path(self.temporary.name, "Study_AB_3_Anna.m4a").touch()
         self.schema_10("C:\\study\\Study_AB_3_Anna.m4a")
         self.assertEqual(
-            summarize(self.path, self.secret)["recording_files"],
-            [str(Path(self.temporary.name).resolve() / "Study_AB_3_Anna.m4a")],
+            summarize(self.path, self.secret).recording_files,
+            (str(Path(self.temporary.name).resolve() / "Study_AB_3_Anna.m4a"),),
         )
 
     def test_a_file_without_an_interview_converts(self):

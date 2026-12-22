@@ -5,27 +5,27 @@ import logging
 from dataclasses import replace
 from pathlib import Path, PureWindowsPath
 
+from alumenans import media
 from alumenans.i18n import t
 from alumenans.jobs import Ended, Job
-from alumenans.operations.interview import created, opened
-from alumenans.operations.study import entry_of, interview_of, listed, located, named, taken_by
+from alumenans.operations.study import named
 from alumenans.session import (
     AT_REST,
     Chosen,
     Moved,
     Open,
-    Recording,
     Refused,
     refused,
     Session,
     State,
-    Study,
     Transcribing,
     Unlocked,
     transition,
 )
-from alumenans.storage.interview_store import InterviewStore, summarize
-from alumenans.transcription.core import validate_media_path, validate_speaker_count
+from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
+from alumenans.study.study import Forgotten, Study, Unstarted, Worked, located
+from alumenans.transcription.core import validate_speaker_count
 
 log = logging.getLogger(__name__)
 
@@ -36,8 +36,12 @@ def open_interview(state: Unlocked | Chosen | Open, id: str):
     work on it if there is any, with the recording if it is there, and
     otherwise the recording, to be transcribed."""
 
-    entry = entry_of(state.study, id)
-    return _enter(state.study, entry["paths"], Path(entry["project"]) if entry["project"] else None)
+    entry = state.contents.entry(id)
+    if isinstance(entry, Forgotten):
+        raise Refused(t("api.work_file_not_found"))
+    if isinstance(entry, Unstarted):
+        return _enter(state, (entry.file,), None)
+    return _enter(state, entry.recording, entry)
 
 
 @transition(*AT_REST)
@@ -49,10 +53,10 @@ def choose_recording(state: Unlocked | Chosen | Open, *, window):
     chosen = _asked_for_media(state.study, window)
     if chosen is None:
         return {"cancelled": True}
-    for entry in state.study.listing.get("interviews", ()):
-        if entry["project"] and str(chosen) in entry["paths"]:
-            return _enter(state.study, entry["paths"], Path(entry["project"]))
-    return _enter(state.study, [chosen], None)
+    owner = state.contents.owner([chosen])
+    if owner is not None:
+        return _enter(state, owner.recording, owner)
+    return _enter(state, (chosen,), None)
 
 
 @transition(Chosen)
@@ -64,8 +68,9 @@ def add_part(state: Chosen, *, window):
     chosen = _asked_for_media(state.study, window)
     if chosen is None or chosen in state.recording.paths:
         return {"cancelled": True}
-    _free(state.study, [chosen])
-    return Moved(Chosen(state.study, Recording.of([*state.recording.paths, chosen])), {"cancelled": False})
+    _free(state.contents, [chosen])
+    recording = Recording.of([*state.recording.paths, chosen])
+    return Moved(Chosen(state.study, state.contents, recording), {"cancelled": False})
 
 
 @transition(*AT_REST)
@@ -80,17 +85,16 @@ def find_recording(state: Unlocked | Chosen | Open, id: str, *, window):
     given at once: the reply names the files and both lengths, for the
     window to ask, and `attach_recording` gives them."""
 
-    entry = _with_work(state.study, id)
+    entry = state.contents.worked(id)
     chosen = _asked_for_media(state.study, window)
     if chosen is None:
         return {"cancelled": True}
-    summary = summarize(entry["project"], state.study.secret)
     # The other parts, under the names they had, beside the one pointed at.
-    paths = located([str(chosen.parent / PureWindowsPath(file).name) for file in summary["recording_files"]])
+    paths = located(chosen.parent / PureWindowsPath(file).name for file in entry.remembered)
     if chosen not in paths:
-        paths = [chosen]
-    was = summary["duration"]
-    now = sum(part["duration"] for part in Recording.of(paths).parts)
+        paths = (chosen,)
+    was = entry.duration
+    now = sum(media.duration(path) or 0.0 for path in paths)
     if was and now and abs(was - now) > LENGTH_TOLERANCE:
         return {"cancelled": False, "files": [str(path) for path in paths], "was": was, "now": now}
     return _attached(state, entry, paths)
@@ -101,79 +105,71 @@ def attach_recording(state: Unlocked | Chosen | Open, id: str, files: list[str])
     """Gives an interview of the list these files as its recording: what
     `find_recording` found, after the person agreed to the difference."""
 
-    paths = [validate_media_path(file).resolve() for file in files]
-    return _attached(state, _with_work(state.study, id), paths)
+    paths = tuple(media.validate(file).resolve() for file in files)
+    return _attached(state, state.contents.worked(id), paths)
 
 
 # How far, in seconds, two readings of one recording's length may lie apart.
 LENGTH_TOLERANCE = 1.0
 
 
-def _with_work(study: Study, id: str) -> dict:
-    entry = entry_of(study, id)
-    if not entry["project"]:
-        raise Refused(t("api.work_file_not_found"))
-    return entry
-
-
-def _free(study: Study, paths, but: dict | None = None) -> None:
+def _free(contents: Study, paths, but: Worked | None = None) -> None:
     """Refuses files that are the recording of an interview besides `but`."""
 
-    other = taken_by(study, paths, but)
+    other = contents.owner(paths, but)
     if other is not None:
-        raise Refused(t("api.recording_taken", name=other["name"]))
+        raise Refused(t("api.recording_taken", name=other.name))
 
 
-def _attached(state: Unlocked | Chosen | Open, entry: dict, paths: list[Path]) -> Moved:
-    study = state.study
-    project = Path(entry["project"])
-    _free(study, paths, entry)
+def _attached(state: Unlocked | Chosen | Open, entry: Worked, paths: tuple[Path, ...]) -> Moved:
+    study, contents = state.study, state.contents
+    _free(contents, paths, entry)
     # What the session holds of the interview is let go of: it opens again
     # with its sound, and a chosen recording that is now its own is no
     # longer one without work.
     recording = getattr(state, "recording", None)
-    about_it = (isinstance(state, Open) and state.interview.path == project) or (
+    about_it = (isinstance(state, Open) and state.interview.path == entry.file) or (
         recording is not None and not set(recording.paths).isdisjoint(paths)
     )
-    after = Unlocked(study) if about_it else replace(state)
+    after = Unlocked(study, contents) if about_it else state
 
-    def attach() -> Moved | None:
+    def attach() -> Moved:
         problem = None
+        now = contents
         try:
-            store = InterviewStore(project, study.secret)
-            try:
-                store.remember_recording(paths)
-            finally:
-                store.close()
-            listed(study)
+            study.attach_recording(entry, paths)
+            now = study.look()
         except Exception as error:
             log.exception("an interview was not given its recording")
             problem = refused(str(error)[:400] or type(error).__name__)
-        return Moved(replace(after), problem) if problem else None
+        return Moved(replace(after, contents=now), problem or {"cancelled": False})
 
-    return Moved(after, {"cancelled": False}, then=attach)
+    return Moved(after, then=attach)
 
 
-def _asked_for_media(study: Study, window) -> Path | None:
+def _asked_for_media(study: OpenStudy, window) -> Path | None:
     selected = window.ask(
         "open",
         directory=str(study.folder),
         allow_multiple=False,
         file_types=(t("api.filetype_media"), t("api.filetype_all")),
     )
-    return None if selected is None else validate_media_path(selected).resolve()
+    return None if selected is None else media.validate(selected).resolve()
 
 
-def _enter(study: Study, paths, project: Path | None) -> Moved:
-    """To the work in the file `project`, or, without one, to the recording."""
+def _enter(state: Unlocked | Chosen | Open, paths, entry: Worked | None) -> Moved:
+    """Moves to the work on the interview `entry`, with the recording in
+    the files `paths`. Without an interview, moves to the recording,
+    which is then chosen for transcription."""
 
-    recording = Recording.of([validate_media_path(path) for path in paths]) if paths else None
-    interview = opened(study, project, recording) if project is not None else None
+    study, contents = state.study, state.contents
+    recording = Recording.of([media.validate(path) for path in paths]) if paths else None
+    interview = study.open_interview(entry, recording) if entry is not None else None
     if interview is not None:
-        return Moved(Open(study, interview, recording), {"cancelled": False})
+        return Moved(Open(study, contents, interview, recording), {"cancelled": False})
     if recording is None:
         raise Refused(t("api.work_file_not_found"))
-    return Moved(Chosen(study, recording), {"cancelled": False})
+    return Moved(Chosen(study, contents, recording), {"cancelled": False})
 
 
 @transition(Chosen)
@@ -183,11 +179,10 @@ def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, session):
     Not of a recording an interview has: that would replace the work on it,
     which `transcribe_again` does, and the window asks first."""
 
-    study, recording = state.study, state.recording
-    if interview_of(study, recording.first) is not None:
+    if state.contents.started_from(state.recording.first) is not None:
         raise Refused(t("api.recording_has_work"))
     return _transcribe(
-        study, recording, speakers, name and named(name), lambda problem: Chosen(study, recording, problem), session
+        state, state.recording, speakers, name and named(name), lambda problem: replace(state, problem=problem), session
     )
 
 
@@ -199,12 +194,12 @@ def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2
     stopped or fails, the work stays, and nothing is chosen: the recording
     is not one to be transcribed by the way."""
 
-    entry = entry_of(state.study, id)
-    if not entry["project"] or not entry["paths"]:
+    entry = state.contents.entry(id)
+    if not isinstance(entry, Worked) or not entry.recording:
         raise Refused(t("api.choose_media_first"))
-    recording = Recording.of([validate_media_path(path) for path in entry["paths"]])
-    study = state.study
-    return _transcribe(study, recording, speakers, "", lambda problem: Unlocked(study, problem), session)
+    recording = Recording.of([media.validate(path) for path in entry.recording])
+    study, contents = state.study, state.contents
+    return _transcribe(state, recording, speakers, "", lambda problem: Unlocked(study, contents, problem), session)
 
 
 def _transcriber(paths: list[Path], language: str, speakers: int) -> Job:
@@ -227,14 +222,17 @@ def _transcriber(paths: list[Path], language: str, speakers: int) -> Job:
     )
 
 
-def _transcribe(study: Study, recording: Recording, speakers: int, name: str, back, session: Session) -> Moved:
+def _transcribe(
+    state: Unlocked | Chosen | Open, recording: Recording, speakers: int, name: str, back, session: Session
+) -> Moved:
     """Starts the transcription of `recording`. `back` makes the state
     that the session returns to if no interview comes of it. Its argument
     is the reason, which is empty if the user stopped the transcription."""
 
+    study, contents = state.study, state.contents
     speakers = validate_speaker_count(speakers)
     job = _transcriber(list(recording.paths), study.language.code, speakers)
-    transcribing = Transcribing(study, recording, job, name)
+    transcribing = Transcribing(study, contents, recording, job, name)
 
     def after(end: Ended) -> State:
         if end.status == "stopped":
@@ -245,17 +243,20 @@ def _transcribe(study: Study, recording: Recording, speakers: int, name: str, ba
         if not isinstance(transcript, dict):
             return back(t("transcription.no_result"))
         try:
-            interview = created(study, recording, transcript, name)
+            # An interview that already has this recording is replaced.
+            had = contents.started_from(recording.first)
+            interview = study.create_interview(recording, transcript, name, had)
         except Exception as failure:
             log.exception("the interview was not made from its transcription")
             return back(str(failure)[:400] or type(failure).__name__)
+        now = contents
         try:
-            listed(study)
+            now = study.look()
         except Exception:
             # The interview is made and is opened; the list is looked at
             # again when it comes into view.
             log.exception("the study was not listed after a transcription")
-        return Open(study, interview, recording)
+        return Open(study, now, interview, recording)
 
     def ended(end: Ended) -> None:
         """Runs on the job's thread, when the transcriber has exited."""
