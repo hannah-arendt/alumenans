@@ -67,9 +67,16 @@ A server on 127.0.0.1 can be reached by every program on the computer, and by a 
 
 ## The session and its operations
 
-The [architecture](#architecture) section said that the frontend calls [operations](#operation) and that the backend holds the state. This section explains both: what the state is, what an operation looks like, and what happens between a call in the frontend and its reply.
+The [architecture](#architecture) section said that the frontend calls [operations](#operation) and that the backend holds the state. This section looks inside that part of the backend:
 
-All of this is in `session.py`. The operations themselves are in `operations/`.
+<p align="center">
+  <img src="img/model.svg" width="880" alt="The frontend calls the operations and receives replies as dictionaries. The operations read the state of the session, ask the handles to do the work, and translate between the backend's types and the frontend's dictionaries. Only the operations build dictionaries for the frontend; everything below them takes and returns types. The current state of the session holds the handles: OpenStudy, the unlocked study, and OpenInterview, the open interview. The handles take and return immutable data: Study, Recording, Interview and Update.">
+</p>
+
+- **The [session](#session)** (`session.py`) records where the user is in the app. It is a state machine.
+- **A [handle](#handle)** (`study/`) owns an open file of the study. The current state of the session holds the handles that exist at that moment.
+- **An [operation](#operation)** (`operations/`) is a function that the frontend calls. It reads the state, asks the handles to do the work, and builds the reply.
+- **Immutable data** is what the handles take and return: a `Study`, a `Recording`, an `Interview`. These types are described in later sections.
 
 ### The session is a state machine
 
@@ -99,7 +106,7 @@ Each state is a class of its own, an immutable dataclass, and its fields are exa
 ```python
 @dataclass(frozen=True)
 class Open:
-    study: Study
+    study: OpenStudy
     interview: OpenInterview
     recording: Recording | None
 ```
@@ -108,20 +115,32 @@ This is the reason for the design. The alternative is one object with optional f
 
 The current state is the backend's only record of where the user is. Something new that the backend must remember goes into a state, not into a global variable or an attribute of some other object.
 
+### Handles
+
+The `study` and the `interview` in a state are mutable [**handles**](#handle). A handle owns an open encrypted file and a lock that protects it:
+
+- **`OpenStudy`** is an unlocked study: its folder, the key to its files, and the open study file.
+- **`OpenInterview`** is the interview that the user is working on: the open interview file and the undo history.
+
+The session closes a handle when it enters a state that does not hold it. Nothing else closes a study or an interview.
+
+`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo. `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (tts method `look()` reads the folder and returns a `Study`).
+
 ### Operations
 
-An operation is a Python function that is marked with a decorator. This is a complete one:
+An operation is a Python function that is marked with a decorator. This is a complete one, which records the tab of the interview that the user is on:
 
 ```python
 @operation(Open)
-def interview_merge(state: Open, revision: int, turn_id: int):
-    return state.interview.merge(revision, turn_id)
+def interview_set_stage(state: Open, stage: str):
+    state.interview.set_stage(Tab(stage))
+    return {}
 ```
 
 - **`@operation(Open)`** lists the states in which the operation may run. In any other state the session refuses the call and tells the user why (for example, "Choose a recording first").
 - **The first parameter** is the current state. Because of the decorator, it is certain to be an `Open`.
 - **The other parameters** are the arguments that the frontend passed. They arrive as JSON and are converted to the annotated types by the session, so every parameter must be annotated with a type.
-- **The return value** is the reply: a dict that is sent back to the frontend as JSON.
+- **The return value** is the reply: a dict that is sent back to the frontend as JSON. This operation has nothing to say, so the dict is empty.
 
 An operation can also ask for objects from the backend by declaring keyword-only parameters with fixed names: `window` (to open a file dialog) and `session` (see [jobs](#jobs) below).
 
@@ -146,9 +165,11 @@ const reply = await app.interview_merge(revision, turn.id);
 
 Nothing else is needed to add an operation: `api.py` gives pywebview an object with one method for every decorated function. A test (`tests/test_page.py`) reads every `app.<name>(` call in the frontend and checks that the operation exists and takes that many arguments.
 
+One rule holds across the whole backend: **only `operations/` builds a dictionary for the frontend.** The handles, and everything they use, take and return types. For example, `OpenInterview.merge` returns an `Update`: a frozen dataclass with the interview before and after the step. A function in `operations/interview_view.py` turns an `Update` into the reply.
+
 ### What happens during a call
 
-Here's a worked example for when the front wants to merge two turns in a transcript (in response to a user action):
+Here's a worked example for when the frontend wants to merge two turns in a transcript (in response to a user action):
 
 1. The frontend calls `app.interview_merge(3, 7)`.
 2. pywebview runs the method of the same name in the backend, on a new thread. The method calls `Session.call`.
@@ -158,6 +179,8 @@ Here's a worked example for when the front wants to merge two turns in a transcr
 6. If the operation raised an exception, the session turns it into a reply (see the table below).
 7. If the state changed, the session adds a description of itself to the reply, so that the frontend can redraw.
 8. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
+
+The description of the session in step 7 says which state the session is in, and little else. It does not contain the study's list of interviews or the open interview. The frontend asks for those itself (`study_view`, `interview_view`) when it sees a state that has them, and an operation that changes one of them returns what changed in its own reply.
 
 Every reply has an `ok` field. A reply that is not ok also has a `kind`, which tells the frontend what to do about it:
 
@@ -247,6 +270,7 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="transition"></a>**transition**: an operation that may change the state of the session.
 - <a id="server"></a>**server**: a small HTTP server inside the backend. Only the window can use it. `server.py`
 - <a id="session"></a>**session**: the backend's record of where the user is in the app: no study, a locked study, an open interview, and so on. `session.py`
+- <a id="handle"></a>**handle**: an object that owns an open encrypted file and a lock, and is closed by the session. `OpenStudy` and `OpenInterview` in `study/`
 - <a id="job"></a>**job**: work that runs in a child process, which the backend starts and can stop. `jobs.py`
 - <a id="transcriber"></a>**transcriber**: the job that turns one recording into text. `transcription/worker.py` (the code calls it "the worker")
 - <a id="downloader"></a>**downloader**: the job that downloads models. `models.py`

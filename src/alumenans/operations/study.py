@@ -2,7 +2,6 @@
 list of its interviews."""
 
 import logging
-from dataclasses import replace
 from pathlib import Path
 
 from alumenans import models
@@ -27,6 +26,7 @@ from alumenans.session import (
     refused,
     transition,
 )
+from alumenans.operations.study_view import listed
 from alumenans.storage.study_store import study_path_for
 from alumenans.study.open_study import OpenStudy
 
@@ -88,9 +88,8 @@ def _prepare(study: OpenStudy, session: Session) -> Moved:
     again."""
 
     def unlocked() -> Unlocked:
-        contents = study.look()
         _remember_folder(study.folder)
-        return Unlocked(study, contents)
+        return Unlocked(study)
 
     wanted = models.of(study.language)
     if not models.missing(wanted):
@@ -136,33 +135,33 @@ def named(name: str) -> str:
     return name
 
 
-def _looked(state: Unlocked | Chosen | Open) -> Moved:
-    """Moves to the same state with the study looked at again, so that the
-    frontend is told the new list with the reply."""
+def looked(study: OpenStudy) -> dict:
+    """Looks at the study's folder and returns the reply that tells the
+    frontend the study's title and its list of interviews."""
 
-    return Moved(replace(state, contents=state.study.look()))
-
-
-@transition(*AT_REST)
-def study_refresh(state: Unlocked | Chosen | Open):
-    """Looks at the folder again and tells the window the list: asked when
-    the list comes into view."""
-
-    return _looked(state)
+    return {"study": listed(study.look())}
 
 
-@transition(*AT_REST)
+@operation(*WITH_STUDY)
+def study_view(state: Unlocked | Chosen | Transcribing | Open):
+    """Returns the study's title and its list of interviews, as they are
+    on disk now."""
+
+    return looked(state.study)
+
+
+@operation(*AT_REST)
 def study_rename(state: Unlocked | Chosen | Open, title: str):
     state.study.rename(named(title))
-    return _looked(state)
+    return looked(state.study)
 
 
-@transition(*AT_REST)
+@operation(*AT_REST)
 def rename_interview(state: Unlocked | Chosen | Open, id: str, name: str):
     """Gives an interview of the list another name. Its files keep theirs."""
 
-    state.study.rename_interview(state.contents.worked(id), named(name))
-    return _looked(state)
+    state.study.rename_interview(state.study.look().worked(id), named(name))
+    return looked(state.study)
 
 
 @transition(*AT_REST)
@@ -171,27 +170,22 @@ def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: b
     asked. The window asks the person first."""
 
     study = state.study
-    # What the list last said of the interview may be older than its last save.
-    contents = study.look()
-    entry = contents.worked(id)
+    entry = study.look().worked(id)
     recording = getattr(state, "recording", None)
     about_it = (isinstance(state, Open) and state.interview.path == entry.file) or (
         recording is not None and not set(recording.paths).isdisjoint(entry.recording)
     )
     # What the session holds of the interview is let go of first.
-    after = Unlocked(study, contents) if about_it else replace(state, contents=contents)
+    after = Unlocked(study) if about_it else state
 
     def delete() -> Moved:
-        problem = None
         try:
             study.delete_interview(entry, with_recording)
-            now = study.look()
+            return Moved(after, looked(study))
         except Exception as error:
             # Whatever went wrong, the window is told where the session is now.
             log.exception("an interview was not deleted")
-            problem = refused(t("api.delete_failed", error=error))
-            now = contents
-        return Moved(replace(after, contents=now), problem)
+            return Moved(after, refused(t("api.delete_failed", error=error)))
 
     return Moved(after, then=delete)
 

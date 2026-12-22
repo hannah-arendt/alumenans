@@ -79,7 +79,7 @@ class DispatcherTests(unittest.TestCase):
         def unlock(state):
             return {}
 
-        self.session.enter(Unlocked(None, None))
+        self.session.enter(Unlocked(None))
         self.assertEqual(self.session.call("edit")["error"], "No interview is open.")
         self.assertEqual(self.session.call("listen")["error"], "Choose an audio or video file first.")
         self.assertEqual(self.session.call("unlock")["error"], "This cannot be done right now.")
@@ -94,7 +94,7 @@ class DispatcherTests(unittest.TestCase):
 
     def test_what_the_new_state_does_not_hold_is_closed(self):
         study, interview = Thing(), Thing()
-        self.session.enter(Open(study, None, interview, None))
+        self.session.enter(Open(study, interview, None))
 
         self.session.enter(Unlocked(study, None))
         self.assertEqual((study.closed, interview.closed), (False, True))
@@ -141,7 +141,7 @@ class DispatcherTests(unittest.TestCase):
     def test_a_thread_moves_the_session_on_only_from_the_state_it_started_in(self):
         preparing = Preparing(None, None)
         self.session.enter(preparing)
-        self.session.move(preparing, lambda: Unlocked(None, None))
+        self.session.move(preparing, lambda: Unlocked(None))
         self.assertIsInstance(self.session.state, Unlocked)
         # The person chose another folder meanwhile: what the thread was for is gone.
         self.session.move(preparing, lambda: self.fail("not from here"))

@@ -88,6 +88,6 @@ export async function saveText(){
 
 /* Deleting the interview's file, once what was wanted of it is saved. */
 export function forgetOriginal(){
-  const line = SESSION.view.study.interviews.find(item => item.project === SESSION.view.interview);
+  const line = SESSION.study && SESSION.study.interviews.find(item => item.project === SESSION.view.interview);
   if (line) return deleteInterview(line.key);
 }

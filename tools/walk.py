@@ -96,7 +96,7 @@ note("while models are downloaded, the welcome screen shows the download in plac
      [$("studyWelcomeWays").hidden, download.querySelector(".progress-message").textContent,
       download.querySelector(".progress-fill").style.width, !!download.querySelector(".job-stop")]);
 await opening;
-await until("the study", () => state() === "unlocked");
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
 note("a new study is created and unlocked", [state(), $("transcribeError").textContent]);
 """
 
@@ -109,8 +109,8 @@ await until("the complaint", () => $("studyPassword").open && !$("studyPassError
 note("a wrong password is asked for again", $("studyPassError").textContent !== "");
 await password(PASSWORD);
 await opening;
-await until("the study", () => state() === "unlocked");
-const listed = () => session.SESSION.view.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
+const listed = () => session.SESSION.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
 note("the study lists its interviews: one has no recording, two have no work", listed());
 note("the bar is the study's, and has no interview yet", [$("tabStudy").textContent, $("barInterview").hidden, $("hints").hidden]);
 const inList = name => [...$("studyList").querySelectorAll(".study-item")]
@@ -295,7 +295,7 @@ naming.value = "Anna, first";
 naming.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
 await until("the name", () => listed()[0][0] === "Anna, first");
 note("renamed in the list, it is called so in the bar too", [$("barName").textContent, !!inList("Anna, first")]);
-await app.open_interview(session.SESSION.view.study.interviews[2].key);
+await app.open_interview(session.SESSION.study.interviews[2].key);
 await until("the other recording", () => state() === "chosen");
 inList("Anna, first").click();
 await until("the interview again", () => state() === "open" && !$("exportView").hidden && exporting.EXPORT.info, 120000);

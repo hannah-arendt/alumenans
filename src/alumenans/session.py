@@ -30,7 +30,6 @@ from alumenans.media import MediaError
 from alumenans.study.open_interview import OpenInterview
 from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
-from alumenans.study.study import Study
 from alumenans.storage import cipher
 from alumenans.storage.study_store import StudyError
 from alumenans.transcription.core import TranscriptionError
@@ -68,14 +67,9 @@ class Preparing:
 
 @dataclass(frozen=True)
 class Unlocked:
-    """The study is unlocked, and no recording or interview is chosen.
-
-    In this state and in the ones that follow, `study` is the handle of
-    the unlocked study, and `contents` is the study as it was when its
-    folder was last looked at: what the frontend shows of it."""
+    """The study is unlocked, and no recording or interview is chosen."""
 
     study: OpenStudy
-    contents: Study
     # Set when an action on an interview in the list failed (for example,
     # transcribing it again): the reason, to show to the user.
     problem: str = ""
@@ -86,7 +80,6 @@ class Chosen:
     """A recording is chosen for transcription. No interview is open."""
 
     study: OpenStudy
-    contents: Study
     recording: Recording
     # Set when transcription did not produce an interview: the reason.
     problem: str = ""
@@ -102,7 +95,6 @@ class Transcribing:
     the name of the recording."""
 
     study: OpenStudy
-    contents: Study
     recording: Recording
     # The transcription.
     job: Job
@@ -115,7 +107,6 @@ class Open:
     not available."""
 
     study: OpenStudy
-    contents: Study
     interview: OpenInterview
     recording: Recording | None
 

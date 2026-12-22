@@ -70,7 +70,7 @@ class AudioEndpointTests(unittest.TestCase):
 
     def setUp(self):
         # The server asks the session for nothing but its recording.
-        self.session.enter(Chosen(None, None, Recording.of([self.media])))
+        self.session.enter(Chosen(None, Recording.of([self.media])))
 
     def request(self, headers=None):
         request = urllib.request.Request(
