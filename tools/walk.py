@@ -68,6 +68,7 @@ const exporting = await import("/page/export.js");
 const {app} = await import("/page/client.js");
 const player = await import("/page/player.js");
 const turns = await import("/page/turn.js");
+const searching = await import("/page/search.js");
 const password = async text => {
   await until("the password dialog", () => $("studyPassword").open);
   $("studyPassFirst").value = $("studyPassAgain").value = text;
@@ -107,6 +108,14 @@ note("the bar is the study's, and has no interview yet", [$("tabStudy").textCont
 const inList = name => [...$("studyList").querySelectorAll(".study-item")]
   .find(row => row.querySelector(".row-name").textContent.startsWith(name));
 const hints = () => [...$("hintKeys").children].map(hint => hint.textContent);
+/* The search field: typing in it, and a key in it. */
+const searchFor = async text => {
+  $("searchField").focus();
+  $("searchField").value = text;
+  $("searchField").dispatchEvent(new Event("input", {bubbles: true}));
+  await until("the search", () => searching.SEARCH.query === text && (!text || searching.SEARCH.matches.length));
+};
+const inField = key => $("searchField").dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true}));
 /* The menu of an interview's line, and one of its entries. */
 const fromMenu = (name, what) => {
   inList(name).querySelector("[data-more]").click();
@@ -247,6 +256,12 @@ note("the group is called what the person typed", anonymization.ANON.view.groups
 document.querySelector("#key [data-out]").click();
 await until("the place moved out", () => groups().length === 2);
 note("moved out, words marked by hand are a masked group of their own again", groups());
+
+// The text search finds the original words, so the masked "name" too.
+await searchFor("name");
+note("a search finds the original words, a masked one too", searching.SEARCH.matches);
+await searchFor("");
+inField("Escape");
 }
 
 // A step made in proofreading is not taken back from anonymization unseen: the
@@ -404,6 +419,19 @@ await until("the undo", () => !transcript.PROOF.turns[1].text.startsWith("Well, 
 note("undo in the text is the application's, and the turn with the caret is rewritten",
      [transcript.PROOF.turns[1].text, box.textContent, document.activeElement === box]);
 
+// Enter in the search field takes the position, and the audio, to a match:
+// "morning" starts at 1 s and at 11 s. Last of the steps with `box`: a turn
+// the caret leaves is drawn anew.
+await searchFor("morning");
+inField("Enter");
+note("Enter moves the position and the audio to the match, which stays paused",
+     [player.playerTime() === [1, 11][searching.SEARCH.current], $("proofAudio").paused]);
+inField("Escape");
+note("Esc leaves the field, takes the marks away and plays nothing",
+     [document.activeElement === $("searchField"), CSS.highlights.get("match").size + CSS.highlights.get("match-current").size, $("proofAudio").paused]);
+await searchFor("");
+inField("Escape");
+
 // Transcribed again, from the menu of its line: the page asks first, and the work is replaced.
 await transcript.sendEdit(revision => app.interview_retext(revision, transcript.PROOF.turns[0].id, "Changed."));
 $("tabStudy").click();
@@ -497,6 +525,7 @@ EXPECTED = {
     "dropped, the two are one group, which is selected": [2, True],
     "the group is called what the person typed": "The guest",
     "moved out, words marked by hand are a masked group of their own again": [["masked", ["w3-3"]], ["masked", ["w9-10"]]],
+    "a search finds the original words, a masked one too": [[0, 13, 17], [1, 3, 7]],
     "undo wears the number of the tab its step was made in": [False, "1", True],
     "the first press goes there, says so and undoes nothing": [True, True, True],
     "the next press undoes, and what comes next is the other tab's again": ["2", True],
@@ -537,6 +566,8 @@ EXPECTED = {
     "undo in the text is the application's, and the turn with the caret is rewritten": [
         "Good morning to you.", "Good morning to you.", True,
     ],
+    "Enter moves the position and the audio to the match, which stays paused": [True, True],
+    "Esc leaves the field, takes the marks away and plays nothing": [False, 0, True],
     "it asks first, and how many speakers to listen for": ["Transcribe “The second” again", True],
     "a no leaves the work": ["open", "Changed."],
     "a yes replaces the work, and the interview keeps its name": [["Good morning.", "Good morning to you."], "The second"],
