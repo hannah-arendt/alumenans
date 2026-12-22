@@ -165,7 +165,35 @@ const reply = await app.interview_merge(revision, turn.id);
 
 Nothing else is needed to add an operation: `api.py` gives pywebview an object with one method for every decorated function. A test (`tests/test_page.py`) reads every `app.<name>(` call in the frontend and checks that the operation exists and takes that many arguments.
 
-One rule holds across the whole backend: **only `operations/` builds a dictionary for the frontend.** The handles, and everything they use, take and return types. For example, `OpenInterview.merge` returns an `Update`: a frozen dataclass with the interview before and after the step. A function in `operations/interview_view.py` turns an `Update` into the reply.
+One rule holds across the whole backend: **only `operations/` builds a dictionary for the frontend.** The handles, and everything they use, take and return types.
+
+Editing the interview shows how this works. After each step, the frontend must be told what to redraw: which turns changed, what the groups of personal data are now, and whether there is a step to undo. `OpenInterview` does not build that reply. Each of its methods that makes a step returns an `Update`:
+
+```python
+@dataclass(frozen=True)
+class Update:
+    # The interview before and after the step.
+    before: Interview
+    after: Interview
+
+    # The undo history after the step: the tabs in which the step that undo
+    # would take back, and the step that redo would make again, were made.
+    undo_tab: Tab | None
+    redo_tab: Tab | None
+
+    # The groups of personal data after the step, and the key of the group
+    # that the step made or changed.
+    groups: tuple[Group, ...] | None
+    changed_group: str | None
+```
+
+The function `report` in `operations/interview_view.py` translates an `Update` into the reply. It compares `before` with `after` and sends only the turns that differ. All operations that update the interview use the `@update` decorator, which is syntactic sugar for `@operation(Open)` plus translating the `Update` and exceptions they can throw (`StaleRevision`, `EditError`) into a reply dictionary.
+
+```python
+@update
+def interview_merge(state: Open, revision: int, turn_id: int) -> Update:
+    return state.interview.merge(revision, turn_id)
+```
 
 ### What happens during a call
 
@@ -177,10 +205,7 @@ Here's a worked example for when the frontend wants to merge two turns in a tran
 4. The session converts the arguments to the annotated types and runs the operation.
 5. If the operation returned a `Moved`, the session enters the new state. Anything that the old state had open and the new state does not have, such as an interview file, is closed.
 6. If the operation raised an exception, the session turns it into a reply (see the table below).
-7. If the state changed, the session adds a description of itself to the reply, so that the frontend can redraw.
-8. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
-
-The description of the session in step 7 says which state the session is in, and little else. It does not contain the study's list of interviews or the open interview. The frontend asks for those itself (`study_view`, `interview_view`) when it sees a state that has them, and an operation that changes one of them returns what changed in its own reply.
+7. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
 
 Every reply has an `ok` field. A reply that is not ok also has a `kind`, which tells the frontend what to do about it:
 
@@ -202,7 +227,7 @@ There is one exception. A transition that opens a system dialog, to choose a fol
 Two things take long and end on their own: downloading models and transcribing a recording. Each one is a [**job**](#job): work that the backend starts in a child process when it is needed.
 
 - The [**transcriber**](#transcriber) turns one recording into text. It loads the speech models, sends the finished transcript back to the backend, and exits. Running it as a separate process means that the memory the speech models use is returned to the system before the models for finding personal data are loaded.
-- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. It is the only part of the app that uses the internet. The backend and the transcriber never open a connection to another computer.
+- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. Doing this in a separate process also helps the security argument: the downloader is the only process that connects to the internet, and it knows nothing about the study: its only argument is the code of a language, and it never receives the key or the path of a file. The backend holds the key and the decrypted interviews, and it never opens an internet connection. So no process can both read a study and reach the internet.
 
 A job reports its progress and its result on its standard output, in [JSON Lines](https://jsonlines.org/): one JSON object per line.
 

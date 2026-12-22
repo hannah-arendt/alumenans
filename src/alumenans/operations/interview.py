@@ -103,16 +103,13 @@ def interview_set_speaker(state: Open, revision: int, turn_id: int, speaker: int
 
 
 @update
-def interview_undo(state: Open, tab: str | None = None) -> Update:
-    """`tab` is the tab the person is in. If the step to take back was
-    made in the other one, nothing changes and the reply says `switch`."""
-
-    return state.interview.undo(tab)
+def interview_undo(state: Open) -> Update:
+    return state.interview.undo()
 
 
 @update
-def interview_redo(state: Open, tab: str | None = None) -> Update:
-    return state.interview.redo(tab)
+def interview_redo(state: Open) -> Update:
+    return state.interview.redo()
 
 
 @update

@@ -440,11 +440,11 @@ class OpenInterviewTests(unittest.TestCase):
             [("Зарема", False), ("The town", True)],
         )
         # Undo names the group the undone step was about, as it is now.
-        self.assertEqual(interview.undo("anonymization")["about"], "e2")
-        self.assertEqual(interview.undo("anonymization")["about"], "w5-5")
-        undone = interview.undo("anonymization")
+        self.assertEqual(interview.undo()["about"], "e2")
+        self.assertEqual(interview.undo()["about"], "w5-5")
+        undone = interview.undo()
         self.assertEqual((undone["about"], self.decisions(undone)[0][0]), ("w3-3", "w3-3"))
-        self.assertEqual(interview.redo("anonymization")["about"], "e1")
+        self.assertEqual(interview.redo()["about"], "e1")
         self.assert_saved()
 
     def test_a_speakers_name_is_a_place_of_the_key(self):
@@ -466,23 +466,20 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(interview.name_speaker(3, 1, "")["labels"][0], (1, "Спикер 1"))
         self.assert_saved()
 
-    def test_undo_first_shows_the_tab_where_the_step_was_made(self):
+    def test_an_update_names_the_tab_of_the_step_that_undo_would_take_back(self):
         interview = self.anonymizing()
         interview.anonymization()
         interview.set_topic(0, 2, "")
-        interview.mask(1, "w5-5", None)
-        # Asked from proofreading: nothing changes, the reply says where to look.
-        shown = interview.undo("proofreading")
-        self.assertEqual((shown["switch"], shown["revision"]), ("anonymization", 2))
-        undone = interview.undo("anonymization")
-        self.assertEqual((undone.get("switch"), undone["revision"]), (None, 3))
-        self.assertEqual(interview.undo("anonymization")["switch"], "proofreading")
-        self.assertEqual(interview.redo("proofreading")["switch"], "anonymization")
-        # A change of the text is made in proofreading, and taken back there.
-        revision = interview.retext(3, 2, "Зарема приедет.")["revision"]
-        shown = interview.undo("anonymization")
-        self.assertEqual((shown["switch"], shown["revision"]), ("proofreading", revision))
-        self.assertIsNone(interview.undo("proofreading")["switch"])
+        masked = interview.mask(1, "w5-5", None)
+        self.assertEqual((masked["undo"], masked["redo"]), ("anonymization", None))
+        # Undo takes the step back wherever it was made: which tab the user
+        # is in is the frontend's to know.
+        undone = interview.undo()
+        self.assertEqual((undone["undo"], undone["redo"], undone["revision"]), ("proofreading", "anonymization", 3))
+        undone = interview.undo()
+        self.assertEqual((undone["undo"], undone["redo"]), (None, "proofreading"))
+        # Without a step to take back, nothing changes.
+        self.assertEqual(interview.undo()["revision"], undone["revision"])
         self.assert_saved()
 
     def test_the_anonymized_text_is_had_only_when_no_place_is_free(self):

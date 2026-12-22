@@ -52,8 +52,7 @@ class OpenFindings(Exception):
 class Tab(StrEnum):
     """A tab of an interview. The interview file remembers the tab that
     the interview was left on. Every step is made in the proofreading tab
-    or in the anonymization tab, and undo takes a step back only in the
-    tab where the user can see it."""
+    or in the anonymization tab, and the undo history remembers in which."""
 
     PROOFREADING = "proofreading"
     ANONYMIZATION = "anonymization"
@@ -62,28 +61,33 @@ class Tab(StrEnum):
 
 @dataclass(frozen=True)
 class Update:
-    """What a frontend that shows the interview `before` has to be told
-    to show the open interview as it is.
+    """The result of a step on the open interview: the interview before
+    and after it, the undo history after it, and the groups of personal
+    data after it.
 
-    After a step, `before` is the interview that the step was made on.
-    For a frontend that shows nothing yet, it is an empty interview. It is
-    the same as `after` when the text did not change but something else
-    here is new, such as the groups after a search."""
+    A call that makes no step returns an update too. `before` is then
+    the same as `after`, as after a search for personal data, or an empty
+    interview, when the whole interview is asked for."""
 
+    # -- the interview --
     before: Interview
     after: Interview
-    # The groups of the anonymization key of `after`. None while its text
-    # has not been searched for personal data as it stands.
+
+    # -- the undo history --
+    # The tab in which the step that undo would take back was made, and
+    # the tab of the step that redo would make again. None if there is no
+    # such step. An undo button needs them, to say where its step is.
+    undo_tab: Tab | None
+    redo_tab: Tab | None
+
+    # -- the groups of personal data --
+    # The groups of `after`. None while its text has not been searched for
+    # personal data as it stands.
     groups: tuple[Group, ...] | None
-    # The tab of the step that undo would take back, and of the step that
-    # redo would make again. None if there is no such step.
-    undo: Tab | None
-    redo: Tab | None
-    # The key of the group that the call was about.
-    about: str | None = None
-    # Undo or redo was asked in a tab where its step cannot be seen: the
-    # tab to show. Nothing was changed.
-    switch: Tab | None = None
+    # The key of the group that the step made or changed. A group gets
+    # another key when it is first saved, so this is how the same group
+    # is found again after the step.
+    changed_group: str | None = None
 
 
 class OpenInterview:
@@ -208,20 +212,18 @@ class OpenInterview:
             revision, lambda interview: actions.remove_topic(interview, turn_id), tab=Tab.PROOFREADING
         )
 
-    def undo(self, tab: str | None = None) -> Update:
-        """Takes back the last step. `tab` is the tab that the user is in.
-
-        If the step cannot be seen in that tab, nothing changes, and the
-        update names the tab to show as `switch`; asked again from there,
-        the step is taken back. The update names, as `about`, the first
-        group of the anonymization key that the step changed."""
+    def undo(self) -> Update:
+        """Takes back the last step, if there is one. The update names,
+        as `changed_group`, the first group that differs after it."""
 
         with self._lock:
-            return self._restore(self._undo, self._redo, tab)
+            return self._restore(self._undo, self._redo)
 
-    def redo(self, tab: str | None = None) -> Update:
+    def redo(self) -> Update:
+        """Makes the step that was last taken back again, if there is one."""
+
         with self._lock:
-            return self._restore(self._redo, self._undo, tab)
+            return self._restore(self._redo, self._undo)
 
     # -- anonymization --------------------------------------------------------
 
@@ -366,8 +368,8 @@ class OpenInterview:
         tab: Tab,
     ) -> Update:
         """Makes one step, in `tab`. `edit` returns the interview after
-        the step, and may also return the entity that the step was about:
-        the update then names its group as `about`."""
+        the step, and may also return the entity that the step made or
+        changed: the update then names its group as `changed_group`."""
 
         with self._lock:
             before = self._value
@@ -383,15 +385,13 @@ class OpenInterview:
                 self._undo.append((before, tab))
                 self._redo.clear()
                 self._value = after
-            return self._update(before, about=about and groups.entity_key(about))
+            return self._update(before, None if about is None else groups.entity_key(about))
 
-    def _restore(self, source: list, other: list, tab: str | None) -> Update:
+    def _restore(self, source: list, other: list) -> Update:
         before = self._value
         if not source:
             return self._update(before)
         earlier, where = source[-1]
-        if tab and where != tab:
-            return self._update(before, switch=where)
         # A new revision, so that the frontend can tell this interview from
         # the one that had the same number before.
         after = replace(earlier, revision=before.revision + 1)
@@ -402,7 +402,7 @@ class OpenInterview:
         self._value = after
         now = self._groups()
         changed = None if had is None or now is None else groups.differing(had, now)
-        return self._update(before, about=changed and changed.key)
+        return self._update(before, changed and changed.key)
 
     def _groups(self) -> tuple[Group, ...] | None:
         """The groups of the interview; None while the text has not been
@@ -414,13 +414,12 @@ class OpenInterview:
         still_open = open_findings(interview, self._found[1])
         return tuple(groups.groups(interview, still_open, self._language))
 
-    def _update(self, before: Interview, about: str | None = None, switch: Tab | None = None) -> Update:
+    def _update(self, before: Interview, changed_group: str | None = None) -> Update:
         return Update(
             before,
             self._value,
-            self._groups(),
             self._undo[-1][1] if self._undo else None,
             self._redo[-1][1] if self._redo else None,
-            about,
-            switch,
+            self._groups(),
+            changed_group,
         )

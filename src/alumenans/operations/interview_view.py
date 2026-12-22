@@ -42,12 +42,10 @@ def report(update: Update, language: Language) -> dict:
         ),
         "anonymization": None if found is None else _key(interview, found, language),
         # The tab of the step that undo, and redo, would take next.
-        "undo": update.undo,
-        "redo": update.redo,
-        # The key of the group that the call was about, for the frontend to show.
-        "about": update.about,
-        # The tab to show, if undo or redo was asked where its step cannot be seen.
-        "switch": update.switch,
+        "undo": update.undo_tab,
+        "redo": update.redo_tab,
+        # The key of the group that the step made or changed, for the frontend to select.
+        "about": update.changed_group,
     }
 
 
