@@ -4,7 +4,7 @@ import {$, esc, escAttr, formatClock} from "./dom.js";
 import {app} from "./client.js";
 import {EDITS, PROOF, knownSpeakers, sendEdit, speakerName} from "./transcript.js";
 import {followCaret, indexWords, keepingScroll} from "./player.js";
-import {drawFlags, pointAt, wordAt, wordSpans, wordsBetween} from "./marks.js";
+import {drawFlags, pointAt, watchTurns, wordAt, wordSpans, wordsBetween} from "./marks.js";
 import {renderProof} from "./proofreading.js";
 
 /* A turn is a text box. The person types in it freely; what they typed is
@@ -264,5 +264,6 @@ export function renderProofTurns(){
   }
   indexWords();
   drawFlags();
+  watchTurns();
   followCaret();
 }

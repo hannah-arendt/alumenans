@@ -2,6 +2,7 @@
 
 import {$} from "./dom.js";
 import {app} from "./client.js";
+import {drawMatches} from "./marks.js";
 
 /* Each match is its turn's index and its start and end in the turn's text.
    `asked` numbers the searches: only the reply to the last one is taken,
@@ -23,6 +24,7 @@ export async function search(){
   if (asked !== SEARCH.asked) return;
   SEARCH.matches = matches;
   renderSearch();
+  drawMatches();
 }
 
 export function renderSearch(){

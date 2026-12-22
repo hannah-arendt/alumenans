@@ -349,6 +349,8 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
    highlight but not its thickness. */
 ::highlight(flag-faint){text-decoration:underline dotted var(--contact)}
 ::highlight(flag-plain){text-decoration:underline solid var(--contact)}
+/* What the search field found. */
+::highlight(match){background:#F2C94C99}
 .proof-menu-suggestion{font-family:var(--serif) !important; font-size:15px !important; font-weight:600}
 
 /* Player: one thin line. Everything that could be moved from here to the right
