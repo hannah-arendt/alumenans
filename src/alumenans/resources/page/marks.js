@@ -3,11 +3,13 @@
    and the engine paints them, so nothing happens to the caret of a person
    who is typing. */
 
+import {$} from "./dom.js";
 import {PROOF} from "./transcript.js";
 import {editorOfTurn} from "./turn.js";
 import {SEARCH} from "./search.js";
 import {turnIndexOf} from "./proofreading.js";
 import {anonRange} from "./anonymization.js";
+import {currentMode} from "./tabs.js";
 
 /* Where the words of a text are: the start and the end of each run between
    spaces. The text of a turn is its words with a space between them, so
@@ -66,12 +68,23 @@ function wordRange(turn, first, last){
 function paint(name, ranges){
   // An engine without highlights shows the text without the marks.
   if (!globalThis.CSS || !CSS.highlights) return;
-  // The highlight is changed, never replaced: WebKit draws the words a
-  // highlight leaves again only when they are taken out of it.
-  if (!CSS.highlights.has(name)) CSS.highlights.set(name, new Highlight());
-  const highlight = CSS.highlights.get(name);
-  highlight.clear();
-  for (const range of ranges) highlight.add(range);
+  /* WebKit paints a mark from the line above to the line below, but when
+     the mark changes it draws again only the words' own boxes, and the rest
+     stays on screen. A highlight without a style over the whole of each turn
+     on screen makes it draw the turns again. */
+  const turns = [...SHOWN].filter(text => text.isConnected).map(text => {
+    const range = document.createRange();
+    range.selectNode(text);
+    return range;
+  });
+  for (const [each, itsRanges] of [[name, ranges], ["repaint", turns]]){
+    // The highlight is changed, never replaced: WebKit draws the words a
+    // highlight leaves again only when they are taken out of it.
+    if (!CSS.highlights.has(each)) CSS.highlights.set(each, new Highlight());
+    const highlight = CSS.highlights.get(each);
+    highlight.clear();
+    for (const range of itsRanges) highlight.add(range);
+  }
 }
 
 /* How a flag looks says how sure the program is that the words are wrong:
@@ -140,20 +153,45 @@ export function watchTurns(){
   }
 }
 
-export function drawMatches(){
-  const ranges = [];
-  for (const text of SHOWN){
-    // A turn of the anonymized text is read-only: it has no data-proof-turn.
-    const anonymized = text.closest("#anonTurns");
-    const index = anonymized
-      ? [...anonymized.children].indexOf(text.closest(".proof-turn")) : turnIndexOf(text);
-    for (const [at, from, to] of SEARCH.matches){
-      if (at !== index) continue;
-      const range = anonymized ? anonRange(text, PROOF.turns[index], from, to) : textRange(text, from, to);
-      if (range) ranges.push(range);
-    }
+/* The number of a turn on screen. A turn of the anonymized text is
+   read-only: it has no data-proof-turn. */
+function turnNumber(text){
+  const anonymized = text.closest("#anonTurns");
+  return anonymized ? [...anonymized.children].indexOf(text.closest(".proof-turn")) : turnIndexOf(text);
+}
+
+/* The numbers of the turns on the screen. */
+export function shownTurns(){
+  return new Set([...SHOWN].map(turnNumber));
+}
+
+/* The first turn on the screen; the first of all when none is. */
+export function firstShown(){
+  const numbers = [...shownTurns()];
+  return numbers.length ? Math.min(...numbers) : 0;
+}
+
+/* The range of a match on the open tab; null if its turn is not drawn. */
+export function matchRange([index, from, to]){
+  const turn = PROOF.turns[index];
+  if (!turn) return null;
+  if (currentMode() === "anonymizer"){
+    const article = $("anonTurns").children[index];
+    return article ? anonRange(article.querySelector(".proof-turn-text"), turn, from, to) : null;
   }
+  const editor = editorOfTurn(turn.id);
+  return editor ? textRange(editor, from, to) : null;
+}
+
+export function drawMatches(){
+  const shown = shownTurns();
+  const ranges = [], current = [];
+  SEARCH.matches.forEach((match, index) => {
+    const range = shown.has(match[0]) ? matchRange(match) : null;
+    if (range) (index === SEARCH.current ? current : ranges).push(range);
+  });
   paint("match", ranges);
+  paint("match-current", current);
 }
 
 /* Marks the word the person is at, or none; gives the range marked. */

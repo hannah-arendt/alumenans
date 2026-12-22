@@ -351,6 +351,7 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 ::highlight(flag-plain){text-decoration:underline solid var(--contact)}
 /* What the search field found. */
 ::highlight(match){background:#F2C94C99}
+::highlight(match-current){background:#F08A24BB}
 .proof-menu-suggestion{font-family:var(--serif) !important; font-size:15px !important; font-weight:600}
 
 /* Player: one thin line. Everything that could be moved from here to the right

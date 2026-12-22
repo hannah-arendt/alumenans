@@ -169,15 +169,19 @@ export function centerInProof(node){
   container.scrollTop += offset - container.clientHeight / 2;
 }
 
-/* The position mark follows the audio only when it has left the screen:
-   otherwise the text jerks under the eyes of a person who is reading. */
-function keepInView(range){
-  const container = proofScroller();
-  if (!container || !range) return;
+/* Whether a range is on the screen of `container`, away from its edges. */
+export function inView(range, container = proofScroller()){
   const bounds = range.getBoundingClientRect();
   const frame = container.getBoundingClientRect();
-  if (bounds.top >= frame.top + 70 && bounds.bottom <= frame.bottom - 70) return;
-  container.scrollTop += bounds.top - frame.top - container.clientHeight / 2;
+  return bounds.top >= frame.top + 70 && bounds.bottom <= frame.bottom - 70;
+}
+
+/* Scrolls `container` to a range only when the range has left the screen:
+   otherwise the text jerks under the eyes of a person who is reading. */
+export function keepInView(range, container = proofScroller()){
+  if (!container || !range || inView(range, container)) return;
+  const offset = range.getBoundingClientRect().top - container.getBoundingClientRect().top;
+  container.scrollTop += offset - container.clientHeight / 2;
 }
 
 /* Marks the word of the position, and its turn. Gives the range marked. */
@@ -296,9 +300,9 @@ export function togglePlayback(){
   if (proofAudio().paused) play(); else pause();
 }
 
-/* The person drags the track: the position is the word that sounds
-   there. The caret follows when they let go (`settled`), not while the
-   track is in their hand. */
+/* The person drags the track, or goes to a match of the search: the
+   position is the word that sounds there. The caret follows when they let
+   go of the track (`settled`), not while it is in their hand. */
 export function moveAlongTrack(seconds, settled){
   proofAudio().pause();
   seekPlayer(seconds);

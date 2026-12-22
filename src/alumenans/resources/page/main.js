@@ -64,7 +64,7 @@ import {
   undoAnon
 } from "./anonymization.js";
 import {forgetEditedFlags} from "./marks.js";
-import {search} from "./search.js";
+import {search, stepMatch} from "./search.js";
 import {renderLanguageSwitch, switchUiLanguage} from "./language.js";
 
 window.addEventListener("error", event => reportError("page", event.error || event.message));
@@ -111,8 +111,11 @@ $("exportGate").addEventListener("click", event => {
 
 /* The search field. Its keys are its own: on the page Esc plays the audio,
    and Tab goes to the next undecided group. */
-$("searchField").addEventListener("input", () => void search());
-$("searchField").addEventListener("keydown", event => event.stopPropagation());
+$("searchField").addEventListener("input", () => void search(true));
+$("searchField").addEventListener("keydown", event => {
+  event.stopPropagation();
+  if (event.key === "Enter") stepMatch(event.shiftKey);
+});
 
 /* Undo and redo in the bar do what the shortcuts do. Like the play
    button, they do not take the caret out of the text. */
