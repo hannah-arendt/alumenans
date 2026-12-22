@@ -93,6 +93,7 @@ export function drawHints(){
   const hints = hintsFor({
     tab,
     menu: !$(mode === "proofreading" ? "proofMenu" : "anonMenu").hidden,
+    search: active === $("searchField"),
     caret: !!active && !!active.closest("#proofTurns .proof-turn-text"),
     selection: !!PLAYER.loop,
     mac: /Mac/.test(navigator.platform),

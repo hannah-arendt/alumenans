@@ -2,7 +2,7 @@
    of it needs no window.
 
    `where` describes the place: the tab ("proofreading" or "anonymization");
-   whether a menu is open; in proofreading, whether the caret is in a turn,
+   whether a menu is open; whether the caret is in the search field; in proofreading, whether the caret is in a turn,
    whether words are selected there, whether there is a recording to play,
    and whether the keyboard is a Mac's, where the keys that delete are
    written otherwise; in anonymization, whether a field of the key is being typed in,
@@ -18,6 +18,7 @@
 export function hintsFor(where){
   const hint = (say, n) => n === undefined ? {say} : {say, n};
   if (where.menu) return [hint("hint.menu.close")];
+  if (where.search) return [hint("hint.search.step"), hint("hint.search.leave")];
   if (where.tab === "proofreading"){
     /* Over selected words Enter, Backspace and Delete are the editor's. */
     if (where.caret && where.selection) return where.audio ? [hint("hint.proof.loop")] : [];

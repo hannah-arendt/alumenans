@@ -73,3 +73,9 @@ test("the other tabs have no hints", () => {
   assert.deepEqual(hintsFor({tab: "study"}), []);
   assert.deepEqual(hintsFor({tab: "export"}), []);
 });
+
+test("in the search field: stepping through the matches, and leaving the field, on either tab", () => {
+  // Not the audio's Esc: in the field Esc only leaves it.
+  assert.deepEqual(says({tab: "proofreading", audio: true, search: true}), ["search.step", "search.leave"]);
+  assert.deepEqual(says({tab: "anonymization", more: true, search: true}), ["search.step", "search.leave"]);
+});

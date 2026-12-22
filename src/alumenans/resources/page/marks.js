@@ -183,8 +183,9 @@ export function matchRange([index, from, to]){
   return editor ? textRange(editor, from, to) : null;
 }
 
+/* The matches are shown while the caret is in the search field. */
 export function drawMatches(){
-  const shown = shownTurns();
+  const shown = document.activeElement === $("searchField") ? shownTurns() : new Set();
   const ranges = [], current = [];
   SEARCH.matches.forEach((match, index) => {
     const range = shown.has(match[0]) ? matchRange(match) : null;
