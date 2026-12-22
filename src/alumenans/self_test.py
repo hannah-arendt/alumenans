@@ -165,20 +165,17 @@ def _check_http() -> str:
 
 
 def _check_worker_process() -> str:
-    from alumenans.paths import child_environment, worker_python
-    from alumenans.transcription.service import WORKER_MODULE
-
-    from alumenans import languages
+    from alumenans import jobs, languages
 
     answer = subprocess.run(
-        [str(worker_python()), "-m", WORKER_MODULE, "--language", languages.codes()[0], "check"],
-        env=child_environment(),
+        [str(jobs.python()), "-m", "alumenans.transcription.worker", "--language", languages.codes()[0], "check"],
+        env=jobs.environment(),
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         timeout=300,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        creationflags=jobs.CREATE_NO_WINDOW,
     )
     # `check` exits 1 when the models are not downloaded yet; that is
     # expected here. What matters is that the child started and answered.
@@ -189,11 +186,13 @@ def _check_worker_process() -> str:
             f"worker exited {answer.returncode}: {(answer.stderr or answer.stdout)[-600:]}"
         )
     ready = next(e for e in events if e.get("type") == "check")["ready"]
-    return f"{worker_python()} (models {'ready' if ready else 'not downloaded'})"
+    return f"{jobs.python()} (models {'ready' if ready else 'not downloaded'})"
 
 
 def _check_ffmpeg() -> str:
     import imageio_ffmpeg
+
+    from alumenans import jobs
 
     executable = imageio_ffmpeg.get_ffmpeg_exe()
     answer = subprocess.run(
@@ -202,7 +201,7 @@ def _check_ffmpeg() -> str:
         text=True,
         errors="replace",
         timeout=60,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        creationflags=jobs.CREATE_NO_WINDOW,
     )
     if answer.returncode != 0:
         raise AssertionError(f"{executable} -version exited {answer.returncode}")

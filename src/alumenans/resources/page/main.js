@@ -7,7 +7,6 @@ import {
   LAST_STUDY,
   SESSION,
   addPart,
-  cancelTranscription,
   chooseRecording,
   hear,
   hideRowMenu,
@@ -78,7 +77,6 @@ $("tabExport").onclick = openExport;
 $("btnChooseMedia").onclick = chooseRecording;
 $("btnAddPart").onclick = addPart;
 $("btnTranscribe").onclick = startTranscription;
-$("btnCancelTranscription").onclick = cancelTranscription;
 
 $("btnStudyFolder").onclick = $("btnOtherStudy").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);

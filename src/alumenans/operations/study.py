@@ -3,12 +3,12 @@ list of its interviews."""
 
 import logging
 import re
-import threading
 from dataclasses import replace
 from pathlib import Path
 
 from alumenans import languages, models
 from alumenans.i18n import t
+from alumenans.jobs import Ended, Job
 from alumenans.operations.view import detectors
 from alumenans.paths import state_file
 from alumenans.session import (
@@ -88,26 +88,54 @@ def study_create(state: Locked, password: str = "", language: str = "", *, sessi
     return _prepare(Study.open(state.folder, StudySecret.create(password), language), session)
 
 
+def _downloader(language) -> Job:
+    """Makes the job that downloads the models of `language` that are
+    missing."""
+
+    return Job(["-m", "alumenans.models", language.code])
+
+
 def _prepare(study: Study, session: Session) -> Moved:
-    """The way from a study whose password was right to the unlocked one:
-    through the download of the models of its language, if they are
-    missing, on a thread. It is the only time that the
-    program reaches the network, and no interview file is read before it
-    is over. A study whose models did not come is locked again."""
+    """Leads from a study whose password was right to the unlocked study.
 
-    preparing = Preparing(study)
+    If models of the study's language are missing, the session is
+    `Preparing` while a job downloads them. This is the only time that
+    the app uses the network, and no interview file is read before it is
+    over. If the download fails or the user stops it, the study is locked
+    again."""
 
-    def download() -> None:
+    wanted = models.of(study.language)
+    if not models.missing(wanted):
         try:
-            problem = models.prepare(study.language)
-            if not problem:
-                listed(study)
+            listed(study)
+        except BaseException:
+            # The session does not hold the study yet, so nothing else
+            # would close it.
+            study.close()
+            raise
+        return Moved(Unlocked(study))
+
+    job = _downloader(study.language)
+    preparing = Preparing(study, job)
+
+    def after(end: Ended) -> State:
+        if end.status == "stopped":
+            return Locked(study.folder)
+        if end.status == "failed" or models.missing(wanted):
+            return Locked(study.folder, (end.error or t("models.failed"))[:400])
+        try:
+            listed(study)
         except Exception as failure:
             log.exception("the study was not opened")
-            problem = str(failure)[:400] or type(failure).__name__
-        session.move(preparing, lambda: Locked(study.folder, problem) if problem else Unlocked(study))
+            return Locked(study.folder, str(failure)[:400] or type(failure).__name__)
+        return Unlocked(study)
 
-    return Moved(preparing, then=threading.Thread(target=download, daemon=True, name="models").start)
+    def ended(end: Ended) -> None:
+        """Runs on the job's thread, when the downloader has exited."""
+
+        session.move(preparing, lambda: after(end))
+
+    return Moved(preparing, then=lambda: job.start(ended))
 
 
 @operation()

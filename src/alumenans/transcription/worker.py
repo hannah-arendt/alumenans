@@ -2,11 +2,12 @@
 # -*- coding: utf-8 -*-
 """Separate process for local transcription of interviews.
 
-The stdout protocol consists of JSON lines, the finished transcript
-included: it goes to the app as one "result" message, never through a file,
-so no plaintext copy of the interview is left on disk (a crash or a kill
-would leave a temporary file behind). Everything else, including what
-libraries print, goes to stderr; see open_protocol_channel.
+It reports to the app as a job does (see `alumenans.jobs`): JSON lines on
+stdout, the finished transcript included. The transcript goes to the app as
+one "result" message, never through a file, so no plaintext copy of the
+interview is left on disk (a crash or a kill would leave a temporary file
+behind). Everything else, including what libraries print, goes to stderr;
+see `jobs.open_channel`.
 
 For use from the command line, --output still writes the result to a file.
 """
@@ -25,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
-from alumenans import languages, models
+from alumenans import jobs, languages, models
 from alumenans.models import Speech
 from alumenans.transcription.core import (
     MAX_SPEAKERS,
@@ -63,7 +64,17 @@ ASR_BOUNDARY_PADDING_SECONDS = 0.3
 DIARIZATION_MINIMUM_WINDOW_SECONDS = 0.8
 DIARIZATION_MINIMUM_SILENCE_MS = 600
 
-CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# The share of the whole job that each stage takes: where it starts and
+# where it ends, as fractions of the whole.
+PROGRESS_RANGES = {
+    "audio": (0.02, 0.10),
+    # Recognition and voice separation run at the same time and report as
+    # one stage, "listening". Each also reports under its own name when it
+    # runs alone.
+    "listening": (0.10, 1.0),
+    "speakers": (0.10, 0.42),
+    "speech": (0.42, 1.0),
+}
 
 
 def _configure_stdio() -> None:
@@ -96,40 +107,20 @@ class ModelPaths:
         return not models.missing((*models.SHARED, self.speech.model))
 
 
-def open_protocol_channel():
-    """Keeps the real stdout for the protocol and sends file descriptor 1 to stderr.
-
-    Libraries write to stdout too: onnxruntime and sherpa-onnx warnings,
-    sometimes from their own threads and straight to the descriptor. A line
-    of theirs landing inside the transcript's JSON would lose the whole
-    result. So the protocol gets a private copy of the descriptor, and
-    descriptor 1 (with Python's sys.stdout on it) becomes stderr. Call only
-    in the worker process itself: it rewires the whole process."""
-
-    sys.stdout.flush()
-    try:
-        private = os.dup(1)
-        os.dup2(2, 1)
-    except OSError:
-        # No usable stderr (a detached run): keep the plain stdout.
-        return sys.stdout
-    return os.fdopen(private, "w", encoding="utf-8", errors="replace", buffering=1)
-
-
 class JsonProgress:
+    """Reports the transcription to the app.
+
+    The code of the transcription reports each stage on its own: the
+    stage, a sentence for the user, and how far that stage is. This class
+    turns that into a job's report: the sentence, and the fraction of the
+    whole job."""
+
     def __init__(self, stream=None) -> None:
         _configure_stdio()
-        self._stream = stream
-        # Stages run in parallel threads; one message must never cut into another.
-        self._lock = threading.Lock()
+        self._reporter = jobs.Reporter(stream)
 
     def send(self, event: dict) -> None:
-        # Compact: the transcript is one long line, and no one reads it but the app.
-        line = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
-        with self._lock:
-            stream = self._stream or sys.stdout
-            stream.write(line + "\n")
-            stream.flush()
+        self._reporter.send(event)
 
     def emit(
         self,
@@ -138,31 +129,36 @@ class JsonProgress:
         fraction: float | None = None,
         **details,
     ) -> None:
-        event = {"type": "progress", "stage": stage, "message": message}
+        """Reports that `stage` has come as far as `fraction` of itself.
+        `details` are for the classes that wrap this one, and are not sent."""
+
+        overall = None
         if fraction is not None:
-            event["fraction"] = max(0.0, min(1.0, float(fraction)))
-        event.update({key: value for key, value in details.items() if value is not None})
-        self.send(event)
+            start, end = PROGRESS_RANGES[stage]
+            overall = start + (end - start) * max(0.0, min(1.0, float(fraction)))
+        self._reporter.progress(message, overall)
 
     def result(self, result: TranscriptResult, output: Path | None = None) -> None:
-        """The finished transcript, in the message itself unless it went to a file."""
+        """Reports the finished transcript: in the message itself, unless
+        it went to a file."""
 
-        event = {
-            "type": "result",
+        fields = {
             "duration": result.duration,
             "speakers": len({turn.speaker for turn in result.turns}),
             "turns": len(result.turns),
         }
         if output is None:
-            event["transcript"] = result.to_dict()
+            fields["transcript"] = result.to_dict()
         else:
-            event["output"] = str(output)
-        self.send(event)
+            fields["output"] = str(output)
+        self._reporter.result(**fields)
 
     def error(self, message: str) -> None:
-        self.send({"type": "error", "message": message})
+        self._reporter.error(message)
 
 
+# Says whether a stage should stop, because the stage that runs beside it
+# has failed.
 CancelCallback = Callable[[], bool]
 
 
@@ -250,7 +246,6 @@ def decode_media(
     *,
     duration: float | None,
     progress: JsonProgress,
-    cancel: CancelCallback | None = None,
 ) -> None:
     """Decodes one file into the buffer: 16 kHz, mono, 16-bit, via a pipe."""
 
@@ -286,7 +281,7 @@ def decode_media(
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        creationflags=CREATE_NO_WINDOW,
+        creationflags=jobs.CREATE_NO_WINDOW,
     )
     errors: list[str] = []
     before = target.seconds
@@ -326,9 +321,6 @@ def decode_media(
     try:
         assert process.stdout is not None
         while True:
-            if _cancelled(cancel):
-                process.kill()
-                raise TranscriptionCancelled(t("transcription.cancelled"))
             chunk = process.stdout.read1(_PCM_CHUNK)
             if not chunk:
                 break
@@ -357,7 +349,6 @@ def decode_media_parts(
     *,
     duration: float | None,
     progress: JsonProgress,
-    cancel: CancelCallback | None = None,
 ):
     """Prepares the parts of one recording as a single continuous sound.
 
@@ -376,7 +367,7 @@ def decode_media_parts(
         raise TranscriptionError(t("transcription.no_files"))
     target = PcmBuffer(duration)
     if len(parts) == 1:
-        decode_media(parts[0], target, duration=duration, progress=progress, cancel=cancel)
+        decode_media(parts[0], target, duration=duration, progress=progress)
         return target.samples(), [0.0]
 
     lengths = [probe_media_duration(part) or 0.0 for part in parts]
@@ -389,7 +380,6 @@ def decode_media_parts(
             target,
             duration=lengths[index] or None,
             progress=_PartProgress(progress, sum(lengths[:index]), total),
-            cancel=cancel,
         )
     progress.emit("audio", t("transcription.parts_joined"), 1.0)
     return target.samples(), offsets
@@ -982,29 +972,28 @@ class MergedProgress:
         return getattr(self._progress, name)
 
 
-def _run_together(jobs: dict, cancel: CancelCallback | None):
-    """Runs independent stages at the same time, preserving failure behaviour.
+def _run_together(stages: dict):
+    """Runs independent stages at the same time and returns what each
+    returned, by name.
 
-    If one stage fails or the person pressed «остановить» ("stop"), the
-    other must finish on its own, and the first real error must surface."""
+    Each stage is a function that takes a guard, which says whether the
+    stage should stop. If one stage fails, the guard tells the other to
+    stop, and the error of the stage that failed is raised."""
 
     results: dict = {}
     failures: dict = {}
     stopped = threading.Event()
 
-    def guard() -> bool:
-        return stopped.is_set() or _cancelled(cancel)
-
     def worker(name, action):
         try:
-            results[name] = action(guard)
+            results[name] = action(stopped.is_set)
         except BaseException as error:  # noqa: BLE001 — re-raised further up
             failures[name] = error
             stopped.set()
 
     threads = [
         threading.Thread(target=worker, args=(name, action), name=f"stage-{name}")
-        for name, action in jobs.items()
+        for name, action in stages.items()
     ]
     for thread in threads:
         thread.start()
@@ -1012,11 +1001,9 @@ def _run_together(jobs: dict, cancel: CancelCallback | None):
         thread.join()
 
     if failures:
-        # A user stop matters more than any other error: it is not a breakage.
-        for error in failures.values():
-            if isinstance(error, TranscriptionCancelled):
-                raise error
-        raise next(iter(failures.values()))
+        # A stage that stopped because the other failed is not the reason.
+        real = [error for error in failures.values() if not isinstance(error, TranscriptionCancelled)]
+        raise (real or list(failures.values()))[0]
     return results
 
 
@@ -1027,7 +1014,6 @@ def transcribe(
     speaker_count: int,
     speaker_label: str,
     progress: JsonProgress,
-    cancel: CancelCallback | None = None,
 ) -> TranscriptResult:
     # An interrupted interview arrives as several files, but the
     # conversation in them is one, and there must be a single transcript.
@@ -1047,7 +1033,6 @@ def transcribe(
         sources,
         duration=duration_hint,
         progress=progress,
-        cancel=cancel,
     )
     duration = len(samples) / TARGET_SAMPLE_RATE
 
@@ -1079,10 +1064,7 @@ def transcribe(
         finally:
             merged.finished("speech")
 
-    done = _run_together(
-        {"speakers": run_diarization, "speech": run_recognition},
-        cancel,
-    )
+    done = _run_together({"speakers": run_diarization, "speech": run_recognition})
     spans = done["speakers"]
     turns = build_turns(
         samples,
@@ -1134,18 +1116,13 @@ def build_parser() -> argparse.ArgumentParser:
         choices=range(MIN_SPEAKERS, MAX_SPEAKERS + 1),
         help="how many people speak in the recording",
     )
-    run.add_argument(
-        "--cancel-file",
-        type=Path,
-        help="stop when this file appears",
-    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
     arguments = build_parser().parse_args(argv)
-    progress = JsonProgress(open_protocol_channel())
+    progress = JsonProgress(jobs.open_channel())
     try:
         language = languages.get(arguments.language)
         if language.speech is None:
@@ -1155,19 +1132,12 @@ def main(argv: list[str] | None = None) -> int:
             progress.send({"type": "check", "ready": paths.ready()})
             return 0 if paths.ready() else 1
 
-        cancel_file = (
-            arguments.cancel_file.expanduser().resolve()
-            if arguments.cancel_file
-            else None
-        )
-        cancel = (lambda: cancel_file.is_file()) if cancel_file else None
         result = transcribe(
             arguments.source,
             paths,
             speaker_count=arguments.speakers,
             speaker_label=language.default_pseudonyms["speaker"],
             progress=progress,
-            cancel=cancel,
         )
         if arguments.output is None:
             progress.result(result)
@@ -1178,10 +1148,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except KeyboardInterrupt:
         progress.error(t("transcription.cancelled"))
-        return 2
-    except TranscriptionCancelled as error:
-        progress.error(str(error))
-        return 2
+        return 1
     except TranscriptionError as error:
         progress.error(str(error))
         return 1

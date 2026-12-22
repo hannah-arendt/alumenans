@@ -9,6 +9,7 @@ import {renderProof, resetProofreading, runProofreading} from "./proofreading.js
 import {openAnonymizer, renderSetup, searchPersonalData} from "./anonymization.js";
 import {openExport} from "./export.js";
 import {ask, askStudyPassword} from "./dialogs.js";
+import {drawJob} from "./job.js";
 
 /* Where the person is in the program: no study, a locked one, an unlocked
    one, a recording chosen, a recording being transcribed, an interview
@@ -24,29 +25,21 @@ export const SESSION = {
   bridge:false
 };
 
-/* What changes without the page asking, as last heard: the transcription
-   and the loading of the detectors. */
+/* What changes without the page asking, as last heard: the running job
+   (a download or a transcription) and the loading of the detectors. */
 export const PROGRESS = {
-  transcription:{status:"idle"},
+  // The job's snapshot, or null when no job runs.
+  job:null,
   detectors:{stage:"idle", error:null},
   watching:false,
-  clock:null,
-  shown:0
+  clock:null
 };
 
-const TRANSCRIPTION_STAGES = ["audio", "listening", "assembling"];
-/* Recognition and voice separation are computed at the same time, so in
-   the interface they are one step: showing two lit up at once would lie
-   about the order of work. */
-const STAGE_ALIAS = {speakers:"listening", speech:"listening"};
-const STAGE_RANGE = {
-  starting:[0, .02],
-  audio:[.02, .10],
-  listening:[.10, 1],
-  speakers:[.10, .42],
-  speech:[.42, 1],
-  assembling:[1, 1],
-  done:[1, 1]
+/* The states in which a job runs. For each: the element that shows the
+   job, and the key of its heading. */
+const JOB_PLACE = {
+  preparing:["downloadProgress", "media.downloading"],
+  transcribing:["transcriptionProgress", "transcribe.running"]
 };
 
 /* Takes the session as the application tells it, and draws it. The client
@@ -66,9 +59,10 @@ export function applySession(view){
     switchMode("study");
   }
   if (view.state !== before.state || view.problem) sayProblem(view.problem || "");
+  // The clock of a job ticks between the reports of its progress.
   clearInterval(PROGRESS.clock);
-  PROGRESS.clock = view.state === "transcribing" ? setInterval(updateTranscriptionClock, 1000) : null;
-  if (view.state !== "transcribing") PROGRESS.shown = 0;
+  PROGRESS.clock = view.state in JOB_PLACE ? setInterval(renderJob, 1000) : null;
+  if (view.state !== before.state) PROGRESS.job = null;
   renderSession();
   watch();
 }
@@ -126,7 +120,7 @@ export async function hear(){
     return;
   }
   const loading = PROGRESS.detectors.stage;
-  PROGRESS.transcription = reply.transcription;
+  PROGRESS.job = reply.job;
   PROGRESS.detectors = reply.detectors;
   renderSession();
   renderSetup();
@@ -136,35 +130,14 @@ export async function hear(){
   if (loading !== PROGRESS.detectors.stage && settled && searching) void searchPersonalData();
 }
 
-function overallTranscriptionProgress(status){
-  let candidate;
-  if (Number.isFinite(status.overall_fraction)){
-    candidate = Math.max(0, Math.min(1, status.overall_fraction));
-  } else {
-    const range = STAGE_RANGE[status.stage] || STAGE_RANGE.starting;
-    const local = Number.isFinite(status.fraction)
-      ? Math.max(0, Math.min(1, status.fraction))
-      : 0;
-    candidate = range[0] + (range[1] - range[0]) * local;
+/* Draws the running job in the place of its state, and hides the place
+   of the other. */
+function renderJob(){
+  for (const [state, [id, heading]] of Object.entries(JOB_PLACE)){
+    const running = SESSION.view.state === state;
+    $(id).hidden = !running;
+    if (running) drawJob($(id), PROGRESS.job, tr(heading), stopJob);
   }
-  PROGRESS.shown = Math.max(PROGRESS.shown, candidate);
-  return PROGRESS.shown;
-}
-
-function renderTranscriptionStages(status){
-  const stage = STAGE_ALIAS[status.stage] || status.stage;
-  const current = TRANSCRIPTION_STAGES.indexOf(stage);
-  document.querySelectorAll(".transcription-stage").forEach((element, index) => {
-    element.classList.toggle("done", current >= 0 && index < current);
-    element.classList.toggle("active", index === current);
-  });
-}
-
-function updateTranscriptionClock(){
-  const started = Number(PROGRESS.transcription.started_at);
-  $("transcriptionElapsed").textContent = started
-    ? formatClock(Date.now() / 1000 - started)
-    : "00:00";
 }
 
 /* ---------- the list of interviews ---------- */
@@ -266,22 +239,6 @@ function renderStudy(view){
   $("choiceFiles").textContent = recording.parts
     .map(part => part.duration ? `${part.name} (${formatClock(part.duration)})` : part.name).join(" · ");
   $("btnTranscribe").disabled = !SESSION.bridge;
-  renderTranscription(transcribing);
-}
-
-function renderTranscription(transcribing){
-  const status = PROGRESS.transcription;
-  $("transcriptionProgress").hidden = !transcribing;
-  if (!transcribing) return;
-  $("btnCancelTranscription").disabled = status.status === "cancelling";
-  $("transcriptionHeading").textContent =
-    tr(status.status === "cancelling" ? "transcribe.cancelling" : "transcribe.running");
-  $("transcriptionMessage").textContent = status.message || "";
-  const overall = overallTranscriptionProgress(status);
-  $("transcriptionFill").style.width = `${Math.round(overall * 100)}%`;
-  $("transcriptionFill").parentElement.setAttribute("aria-valuenow", String(Math.round(overall * 100)));
-  renderTranscriptionStages(status);
-  updateTranscriptionClock();
 }
 
 /* Draws the study tab from the session and the progress last heard:
@@ -294,15 +251,17 @@ export function renderSession(){
     renderStudy(view);
   } else {
     /* The first time a language is used its models are downloaded, and
-       that takes a while: the window says so meanwhile. */
+       that takes a while: the window shows the download meanwhile, in
+       place of the ways into a study. */
     const preparing = view.state === "preparing";
-    $("studyWelcomeNote").textContent = tr(preparing ? "media.downloading" : "study.choose_hint");
-    $("btnStudyFolder").disabled = !SESSION.bridge || preparing;
+    $("studyWelcomeNote").hidden = $("studyWelcomeWays").hidden = preparing;
+    $("btnStudyFolder").disabled = !SESSION.bridge;
     $("choicePanel").hidden = true;
     LIST.drawn = LIST.chosen = "";
     $("studyList").innerHTML = "";
     renderLastStudy();
   }
+  renderJob();
   renderBar();
 }
 
@@ -391,9 +350,10 @@ export function startTranscription(){
   });
 }
 
-export function cancelTranscription(){
+/* Stops the running job, a download or a transcription. */
+export function stopJob(){
   return asking(async () => {
-    await app.cancel_transcription();
+    await app.stop_job();
     await hear();
   });
 }

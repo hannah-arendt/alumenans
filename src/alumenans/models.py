@@ -7,25 +7,25 @@ have nothing to do with language. Two languages that name the same record
 share one copy. Every model lies in its own folder under the program's
 models folder, and is ready when its files are there.
 
-Downloading runs in a process of its own (`python -m alumenans.models`)
-and loads nothing: the processes that load models never touch the network.
+Downloading runs in a process of its own (`python -m alumenans.models`),
+which the app starts as a job (see `alumenans.jobs`). It loads nothing: the
+processes that load models never touch the network.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
-import shutil
-import subprocess
 import sys
+import threading
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping
 
+from alumenans import jobs
 from alumenans.i18n import t
-from alumenans.paths import child_environment, models_home, worker_python
+from alumenans.paths import models_home
 
 
 log = logging.getLogger(__name__)
@@ -97,23 +97,76 @@ def missing(models: Iterable[Model]) -> list[Model]:
     return [model for model in models if not model.ready()]
 
 
-def download(model: Model, report: Callable[[str], None] = lambda message: None) -> None:
-    """Downloads the model's files. The only place that reaches the
-    network, and it loads nothing."""
+class _Counter:
+    """Counts the bytes that downloads have fetched so far."""
+
+    def __init__(self) -> None:
+        self._copied = 0
+        # The progress bars of each download that `huggingface_hub` made.
+        self._bars: list[list] = []
+
+    def add(self, size: int) -> None:
+        self._copied += size
+
+    def bars(self) -> type:
+        """Returns a class of progress bar for one download by
+        `huggingface_hub`. The bars draw nothing and are only counted."""
+
+        from huggingface_hub.utils import tqdm
+
+        mine: list = []
+        self._bars.append(mine)
+
+        class Bar(tqdm):
+            def __init__(self, *arguments, **options) -> None:
+                # A bar that is disabled does not count, and without a
+                # terminal the library disables it.
+                options["disable"] = False
+                options["file"] = _Nowhere()
+                super().__init__(*arguments, **options)
+                if options.get("unit") == "B":
+                    mine.append(self)
+
+        return Bar
+
+    def fetched(self) -> int:
+        # The library keeps two bars of bytes for a download: what came
+        # over the network, and what was written to the file. A large file
+        # is written only at the end, and a small one may not be counted
+        # on the network. The one that is further is how far the download
+        # is.
+        return self._copied + sum(max((bar.n for bar in bars), default=0) for bars in self._bars)
+
+
+class _Nowhere:
+    """A stream that drops what is written to it."""
+
+    def write(self, text: str) -> None:
+        pass
+
+    def flush(self) -> None:
+        pass
+
+
+def download(model: Model, counter: _Counter | None = None) -> None:
+    """Downloads the model's files. This and `_download_size` are the only
+    code that reaches the network, and neither loads anything."""
 
     from huggingface_hub import snapshot_download
 
-    report(t("models.downloading", name=model.name))
+    counter = counter or _Counter()
     model.folder.mkdir(parents=True, exist_ok=True)
     for repository, files in model.repositories.items():
-        snapshot_download(repository, allow_patterns=list(files), local_dir=model.folder)
+        snapshot_download(repository, allow_patterns=list(files), local_dir=model.folder, tqdm_class=counter.bars())
     for file, address in model.addresses.items():
         destination = model.folder / file
         partial = destination.with_suffix(destination.suffix + ".part")
         request = urllib.request.Request(address, headers={"User-Agent": "ALumenans"})
         try:
             with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:
-                shutil.copyfileobj(response, out, 1024 * 1024)
+                while piece := response.read(1024 * 1024):
+                    out.write(piece)
+                    counter.add(len(piece))
                 expected = int(response.headers.get("Content-Length") or 0)
             # A connection that closes early ends the copy without an error,
             # and a file that is there counts as downloaded for good.
@@ -127,44 +180,95 @@ def download(model: Model, report: Callable[[str], None] = lambda message: None)
         raise RuntimeError(t("models.incomplete", name=model.name))
 
 
-def prepare(language) -> str | None:
-    """Makes sure that the models of a language are there. Models that are
-    missing are downloaded in a process of its own. Returns a message that
-    says what went wrong, or None."""
+def _clear_partial_files(model: Model) -> None:
+    """Deletes the partial files that an interrupted download of the model
+    left behind.
 
-    models = of(language)
+    `huggingface_hub` downloads each file under a temporary name that is
+    unique to the process, and deletes it if the download fails. A process
+    that is terminated deletes nothing, and no later download uses the
+    file again, so it would stay for ever."""
+
+    for partial in (model.folder / ".cache" / "huggingface" / "download").rglob("*.incomplete"):
+        partial.unlink(missing_ok=True)
+
+
+def _download_size(models: Iterable[Model]) -> int | None:
+    """Returns how many bytes a download of the models will fetch, or None
+    if that cannot be found out."""
+
+    from huggingface_hub import snapshot_download
+
+    total = 0
     try:
-        if not missing(models):
-            return None
-        log.info("downloading the models that are missing: %s", ", ".join(model.name for model in missing(models)))
-        process = subprocess.Popen(
-            [str(worker_python()), "-m", "alumenans.models", language.code],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env={**child_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        assert process.stdout is not None
-        error = None
-        for line in process.stdout:
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            error = event.get("error") or error
-        if process.wait() or missing(models):
-            return str(error or t("models.failed"))[:400]
-    except Exception as failure:
-        return str(failure)[:400]
-    return None
+        for model in models:
+            for repository, files in model.repositories.items():
+                listed = snapshot_download(
+                    repository,
+                    allow_patterns=list(files),
+                    local_dir=model.folder,
+                    dry_run=True,
+                    # Without this the library draws a bar on standard error.
+                    tqdm_class=_Counter().bars(),
+                )
+                total += sum(file.file_size for file in listed if file.will_download)
+            for address in model.addresses.values():
+                request = urllib.request.Request(address, method="HEAD", headers={"User-Agent": "ALumenans"})
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    total += int(response.headers["Content-Length"])
+    except Exception:
+        log.exception("the size of the download is not known")
+        return None
+    return total or None
+
+
+def _megabytes(size: int) -> str:
+    return t("models.megabytes", n=round(size / 1_000_000))
+
+
+def download_missing(models: Iterable[Model], report: Callable[[str, float | None], None]) -> None:
+    """Downloads those of the models that are missing.
+
+    While it downloads, it calls `report` twice a second with a sentence
+    for the user and the fraction of the download that has arrived. The
+    fraction is None if the size of the download is not known."""
+
+    wanted = missing(models)
+    for model in wanted:
+        _clear_partial_files(model)
+    total = _download_size(wanted)
+    counter = _Counter()
+    over = threading.Event()
+
+    def say() -> None:
+        if total is None:
+            report(_megabytes(counter.fetched()), None)
+            return
+        arrived = min(total, counter.fetched())
+        report(t("models.downloading_part", arrived=_megabytes(arrived), total=_megabytes(total)), arrived / total)
+
+    def watch() -> None:
+        while not over.wait(0.5):
+            say()
+
+    watcher = threading.Thread(target=watch, daemon=True, name="download-progress")
+    try:
+        for model in wanted:
+            # For the log: the app logs what a job writes to standard error.
+            print(f"downloading the model {model.name}", file=sys.stderr, flush=True)
+            say()
+            if not watcher.is_alive():
+                watcher.start()
+            download(model, counter)
+            say()
+    finally:
+        over.set()
 
 
 def main(arguments: list[str]) -> int:
-    """Downloads the missing models of the language whose code is given.
-    Reports its progress in JSON Lines.
+    """Downloads the missing models of the language whose code is given,
+    or, with no code, the shared ones. Reports as a job does (see
+    `alumenans.jobs`).
 
     The app runs this as a child process (`python -m alumenans.models ru`).
     A developer can run the same command to get the models without the
@@ -172,15 +276,11 @@ def main(arguments: list[str]) -> int:
 
     from alumenans import languages
 
-    def say(**event):
-        print(json.dumps(event, ensure_ascii=False), flush=True)
-
+    reporter = jobs.Reporter(jobs.open_channel())
     try:
-        wanted = of(languages.get(arguments[0]))
-        for model in missing(wanted):
-            download(model, lambda message: say(progress=message))
+        download_missing(of(languages.get(arguments[0])) if arguments else SHARED, reporter.progress)
     except Exception as failure:
-        say(error=str(failure)[:400] or type(failure).__name__)
+        reporter.error(str(failure)[:400] or type(failure).__name__)
         return 1
     return 0
 

@@ -29,6 +29,7 @@ from alumenans import languages
 from alumenans.detection.detectors import Loading
 from alumenans.document.editing import EditError
 from alumenans.i18n import t
+from alumenans.jobs import Job
 from alumenans.languages import Language
 from alumenans.open_interview import OpenInterview, StaleRevision
 from alumenans.storage import cipher
@@ -158,6 +159,8 @@ class Preparing:
     being downloaded. No interview file is read before that is over."""
 
     study: Study
+    # The download.
+    job: Job
 
 
 @dataclass(frozen=True)
@@ -191,6 +194,8 @@ class Transcribing:
 
     study: Study
     recording: Recording
+    # The transcription.
+    job: Job
     name: str = ""
 
 
@@ -215,7 +220,7 @@ def _held(state: State) -> list:
     """Returns the things that a state keeps open, in the order in which
     they must be closed."""
 
-    held = [getattr(state, "interview", None), getattr(state, "study", None)]
+    held = [getattr(state, "job", None), getattr(state, "interview", None), getattr(state, "study", None)]
     return [thing for thing in held if thing is not None]
 
 
@@ -275,8 +280,8 @@ class Operation:
     # and its default value (`inspect.Parameter.empty` if it is required).
     arguments: tuple[tuple[str, object, object], ...]
     # The extra objects that the operation asks for, by name: "window" (to
-    # open a system dialog), "transcriber" (the transcription manager) and
-    # "session" (to change the state later, from a thread).
+    # open a system dialog) and "session" (to change the state later, from
+    # a thread).
     wants: tuple[str, ...]
 
     def converted(self, given: tuple) -> list:
@@ -366,9 +371,9 @@ def operation(*needs: type) -> Callable:
     given, it may run in any state. The function's first argument is the
     current state. Its other positional arguments come from the frontend
     and are converted to their annotated types (see `_as`). It may also
-    declare keyword-only arguments named `window`, `transcriber` or
-    `session`, and receives the corresponding object in each. It returns
-    the reply as a dict, or raises."""
+    declare keyword-only arguments named `window` or `session`, and
+    receives the corresponding object in each. It returns the reply as a
+    dict, or raises."""
 
     return _register(needs, moves=False)
 
@@ -406,10 +411,9 @@ def failed(error: BaseException) -> dict:
 class Session:
     """Holds the current state, and is the one place that runs operations."""
 
-    def __init__(self, window=None, transcriber=None, view: Callable[[Session], dict] | None = None) -> None:
+    def __init__(self, window=None, view: Callable[[Session], dict] | None = None) -> None:
         self._state: State = NoStudy()
         self._window = window
-        self._transcriber = transcriber
         # A function that describes the session for the frontend (`operations.view`).
         self._view = view
         # The number of state changes so far. The frontend sends the last
@@ -470,7 +474,7 @@ class Session:
         state = self._state
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
-        given = {"window": self._window, "transcriber": self._transcriber, "session": self}
+        given = {"window": self._window, "session": self}
         try:
             result = found.run(state, *found.converted(arguments), **{name: given[name] for name in found.wants})
             while isinstance(result, Moved):
@@ -497,6 +501,6 @@ class Session:
             result = {**result, "session": self.view()}
         if result.get("ok", True):
             return {"ok": True, **result}
-        # The transcription manager and similar code return a dict with
-        # "ok": False instead of raising.
+        # An operation may return a refusal as a reply instead of raising
+        # it, when it has to change the state as well.
         return {"kind": "refused", **result}

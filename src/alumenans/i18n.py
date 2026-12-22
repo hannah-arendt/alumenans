@@ -13,7 +13,7 @@ has the same keys (tests/test_i18n.py checks this). Strings use
 
 The choice is kept in the `.ui-language` state file. A child process
 (the transcription worker) gets it through ALUMENANS_UI_LANGUAGE, which
-`paths.child_environment()` sets.
+`jobs.environment()` sets.
 """
 
 from __future__ import annotations
