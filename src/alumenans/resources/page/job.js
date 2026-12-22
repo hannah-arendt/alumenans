@@ -2,7 +2,7 @@
    what the job says it is doing, a bar, the time since the job started, and
    a button that stops it. It looks the same wherever it is shown. */
 
-import {esc, formatClock} from "./dom.js";
+import {formatClock} from "./dom.js";
 
 /* Draws a job into the element `box`.
 
@@ -18,13 +18,16 @@ export function drawJob(box, job, heading, stop){
           <p class="progress-message"></p>
         </div>
         <div class="elapsed"></div>
-        <button class="job-stop">${esc(tr("job.stop"))}</button>
+        <button class="job-stop"></button>
       </div>
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div class="progress-fill"></div>
       </div>`;
   }
   const part = name => box.querySelector("." + name);
+  // The texts are set on every draw: the interface language can change
+  // while a job runs.
+  part("job-stop").textContent = tr("job.stop");
   part("job-stop").onclick = stop;
   part("job-heading").textContent = heading;
   part("progress-message").textContent = job?.message || "";

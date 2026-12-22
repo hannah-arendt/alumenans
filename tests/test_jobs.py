@@ -177,6 +177,13 @@ class JobTests(unittest.TestCase):
 
         self.assertEqual(end, Ended("failed", error=t("jobs.files_unavailable")))
 
+    def test_a_job_that_cannot_be_followed_still_ends(self):
+        with patch.object(Job, "_follow", side_effect=RuntimeError("no thread can be started")):
+            with self.assertLogs("alumenans.jobs", "ERROR"):
+                _, end = self.run_to_the_end("well")
+
+        self.assertEqual(end, Ended("failed"))
+
     def test_a_callback_that_raises_is_logged(self):
         job = Job([str(self.child), "silent"])
         called = queue.Queue()

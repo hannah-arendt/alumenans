@@ -157,7 +157,14 @@ class Job:
             _terminate(process)
 
     def _run(self, ended: Callable[[Ended], None]) -> None:
-        end = self._follow()
+        try:
+            end = self._follow()
+        except Exception:
+            # The child may still be running: stop it, and still tell the
+            # owner. The owner has a sentence for a failure without a reason.
+            log.exception("a job was not followed to its end")
+            self.close()
+            end = Ended("failed")
         try:
             ended(end)
         except Exception:
