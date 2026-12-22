@@ -1,5 +1,5 @@
-"""The open interview as the frontend is told it: the turns to draw, the
-anonymization key, and what was saved of the interview for others."""
+"""Builds the frontend's dictionaries about the open interview: the turns, the
+groups of personal data, and the export."""
 
 from typing import Sequence
 
@@ -14,21 +14,21 @@ from alumenans.text import bare
 
 
 def report(update: Update, language: Language) -> dict:
-    """Describes an update for the frontend.
+    """Translates an update into the reply for the frontend.
 
-    The reply holds the turns to draw again, and the order of all turns,
-    which also says which turns are gone. What is small is sent whole: the
-    topic marks as (turn, title), the names that the user gave the
-    speakers as (speaker, name), and what stands in front of each
-    speaker's turns in the anonymized text as (speaker, label).
-    `anonymization` is what the anonymization tab shows, or None while
-    the text has not been searched as it stands."""
+    The reply holds the turns that differ between `before` and `after`,
+    and the ids of all turns in order. From the order the frontend also
+    learns which turns are gone. The smaller parts are sent whole: the
+    topic marks as (turn, title), the real names of the speakers as
+    (speaker, name), and the label of each speaker in the anonymized text
+    as (speaker, label). `anonymization` describes the groups of personal
+    data. It is None if the text has not been searched as it stands."""
 
     interview = update.after
     transcript = interview.transcript
     changed, _ = changed_turns(update.before.transcript, transcript)
     found = update.groups
-    # Before the search the pseudonyms are those of the entities alone.
+    # Without a search, the pseudonyms are worked out from the saved entities alone.
     masks = groups.masks(groups.groups(interview, (), language) if found is None else found)
     return {
         "revision": interview.revision,
@@ -41,7 +41,8 @@ def report(update: Update, language: Language) -> dict:
             for speaker in {turn.speaker for turn in transcript.turns}
         ),
         "anonymization": None if found is None else _key(interview, found, language),
-        # The tab of the step that undo, and redo, would take next.
+        # The tab of the step that undo would take back, and the tab of
+        # the step that redo would make again.
         "undo": update.undo_tab,
         "redo": update.redo_tab,
         # The key of the group that the step made or changed, for the frontend to select.
@@ -50,11 +51,11 @@ def report(update: Update, language: Language) -> dict:
 
 
 def export(interview: OpenInterview) -> dict:
-    """Describes what was saved of the interview for others: the name
-    that the saved files carry, the words of that name that would give
-    away what the interview masks, and when and as which file the
-    anonymized text was last saved, with whether the interview is still
-    as it was then."""
+    """Describes the export of the interview: the name that its exported
+    files carry, the words of that name that are masked in the interview
+    (`leaks`), and the anonymized text that was last saved (`saved`). For
+    the saved text it says when it was saved, as which file, and whether
+    the interview is still as it was then."""
 
     details = interview.details()
     return {
@@ -69,9 +70,9 @@ def export(interview: OpenInterview) -> dict:
 
 
 def _key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
-    """Describes the anonymization key: the groups in the order of the
-    text, each with its places, and what the user said is not personal
-    data, by wording. Spans are (first word, last word)."""
+    """Describes the groups of personal data, in the order of the text,
+    each with its places. Also lists the spans that the user dismissed as
+    not personal data, by their wording. A span is (first word, last word)."""
 
     transcript = interview.transcript
     shown = rendering.replacements(interview, groups.masks(found), language)
@@ -89,11 +90,12 @@ def _key(interview: Interview, found: Sequence[Group], language: Language) -> di
                 "at": group.at,
                 "category": group.category,
                 "name": groups.name(group, language),
-                # Whether the person gave the name.
+                # Whether the user chose the name.
                 "named": bool(group.entity and group.entity.name),
-                # None for a group nobody saved.
+                # None for a group that is not saved.
                 "decision": None if group.entity is None else "masked" if group.masked else "visible",
-                # What it is masked under, or would be, and whether the person typed it.
+                # The pseudonym that the group is masked under, or would
+                # be, and whether the user typed it.
                 "pseudonym": group.pseudonym,
                 "typed": bool(group.masked and group.entity.decision.pseudonym),
                 "wordings": group.wordings,
@@ -104,7 +106,8 @@ def _key(interview: Interview, found: Sequence[Group], language: Language) -> di
                         "speaker": place.speaker,
                         "text": place.text,
                         "fixed": place.fixed,
-                        # What stands in the text in its place, if it is masked.
+                        # The text that replaces the place in the anonymized
+                        # text, if the place is masked.
                         "shown": (
                             (shown.get(place.span) if place.span else group.pseudonym)
                             if place.fixed and group.masked
@@ -122,6 +125,8 @@ def _key(interview: Interview, found: Sequence[Group], language: Language) -> di
 
 
 def _turn(turn: Turn) -> dict:
+    """Describes a turn with its words."""
+
     return {
         "id": turn.id,
         "speaker": turn.speaker,

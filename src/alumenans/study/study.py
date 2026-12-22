@@ -18,7 +18,8 @@ from alumenans.storage.study_store import StudyError
 
 @dataclass(frozen=True)
 class Export:
-    """What was saved of an interview for others."""
+    """The export of an interview: the name that its exported files carry,
+    and the anonymized text that was last saved."""
 
     # The name that the saved files carry. It is empty until the export
     # tab is first opened.
@@ -52,6 +53,9 @@ class Worked:
 
     @property
     def key(self) -> str:
+        """The key of the entry. Every entry of a study has a key, and no
+        two entries have the same."""
+
         return str(self.file)
 
 
@@ -73,8 +77,8 @@ class Unstarted:
 
 @dataclass(frozen=True)
 class Forgotten:
-    """What is left of an interview whose anonymized text was saved and
-    whose file was then deleted. `name` is the name of the saved file."""
+    """A record of an interview that was deleted after its anonymized
+    text had been saved. `name` is the name of the saved file."""
 
     id: int
     name: str
@@ -91,12 +95,14 @@ Entry = Worked | Unstarted | Forgotten
 
 @dataclass(frozen=True)
 class Study:
+    """A study as it was at one look at its folder."""
+
     folder: Path
     title: str
     language: Language
     # The interviews that have a file and the recordings that have none,
-    # in the order of their names. After them, the lines that are left of
-    # deleted interviews.
+    # in the order of their names. After them, the records of deleted
+    # interviews.
     entries: tuple[Entry, ...] = ()
     # One message for each interview file that could not be read. Such a
     # file may be a whole interview, so it must not vanish silently.

@@ -31,8 +31,8 @@ class OpenStudy:
 
     It holds the study's folder, the secret that decrypts its files, the
     open study file, and the language of its recordings. Every change to
-    the study's files goes through it. It keeps no copy of what is on
-    disk: `look` reads it."""
+    the study's files goes through it. It keeps no copy of the study's
+    contents: `look` reads them from disk."""
 
     def __init__(self, folder: Path, secret: StudySecret, store: StudyStore, language: Language) -> None:
         self.folder = folder
@@ -53,7 +53,8 @@ class OpenStudy:
         if not target.is_file():
             raise StudyError(t("study.no_study_file"))
         secret = StudySecret.for_file(target, password)
-        # A trial open: a wrong password must not leave the study half-unlocked.
+        # Open the file once and close it. This checks the password before
+        # anything else is set up.
         cipher.connect(target, secret).close()
         return cls.open(folder, secret)
 
@@ -94,13 +95,15 @@ class OpenStudy:
             raise
 
     def close(self) -> None:
+        """Closes the study file."""
+
         with self._lock:
             try:
                 self._store.close()
             except Exception:
                 pass
 
-    # -- what is on disk ----------------------------------------------------------
+    # -- reading the study ---------------------------------------------------------
 
     def look(self) -> Study:
         """Reads the study as it is on disk now: the study file, the
@@ -144,15 +147,17 @@ class OpenStudy:
         )
 
     def rename(self, title: str) -> None:
+        """Changes the title of the study."""
+
         with self._lock:
             self._store.set_title(title)
 
     # -- the interviews -------------------------------------------------------------
 
     def open_interview(self, entry: Worked, recording: Recording | None) -> OpenInterview | None:
-        """Opens an interview of the study to be worked on. Returns None
-        if its file holds no interview. If `recording` is given, the
-        interview file is told that this is where its recording is."""
+        """Opens an interview of the study for work. Returns None if its
+        file holds no interview. If `recording` is given, the interview
+        file stores these files as the place of its recording."""
 
         store = InterviewStore(entry.file, self._secret)
         try:
@@ -173,16 +178,18 @@ class OpenStudy:
     def create_interview(
         self, recording: Recording, result: dict, name: str, instead_of: Worked | None
     ) -> OpenInterview:
-        """Makes the interview of a finished transcription of `recording`,
-        and opens it. `result` is the transcription's result.
+        """Creates the interview of a finished transcription of
+        `recording`, and opens it. `result` is the result of the
+        transcription.
 
-        If `instead_of` is given, the new interview replaces the work on
-        that one, in the same file. It keeps that interview's name, unless
-        `name` is given, and its name for export. It also keeps the fact
-        that an anonymized text was saved, as a text of an interview that
-        is not this one any more. Otherwise the interview gets a file of
-        its own in the study's folder, and without a name it is called
-        after the recording."""
+        If `instead_of` is given, the new interview replaces that
+        interview, in the same file. It keeps that interview's name,
+        unless `name` is given, and its name for export. If an anonymized
+        text of the old interview was saved, the file still records that,
+        but as a text that is out of date.
+
+        Otherwise the interview gets a new file in the study's folder. If
+        `name` is empty, the interview is named after the recording."""
 
         path = instead_of.file if instead_of else new_interview_path(recording.first, self.folder)
         store = InterviewStore(path, self._secret)
@@ -197,7 +204,8 @@ class OpenStudy:
                     language=self.language.code,
                     name=name or (instead_of.name if instead_of else recording.first.stem),
                     export_name=was.export_name,
-                    # No revision of the new interview is the one that was saved.
+                    # -1 is not a revision of the new interview, so a text
+                    # that was saved earlier counts as out of date.
                     exported_revision=None if was.exported_at is None else -1,
                     exported_at=was.exported_at,
                     exported_file=was.exported_file,
@@ -210,7 +218,8 @@ class OpenStudy:
         return OpenInterview(store, Interview(transcript=machine), self.language)
 
     def rename_interview(self, entry: Worked, name: str) -> None:
-        """Gives an interview another name. Its files keep theirs."""
+        """Changes the name of an interview. The names of its files do not
+        change."""
 
         store = InterviewStore(entry.file, self._secret)
         try:
@@ -219,7 +228,8 @@ class OpenStudy:
             store.close()
 
     def attach_recording(self, entry: Worked, paths: Sequence[Path]) -> None:
-        """Tells an interview that these files are its recording."""
+        """Stores these files in an interview file as the place of its
+        recording."""
 
         store = InterviewStore(entry.file, self._secret)
         try:
@@ -229,14 +239,16 @@ class OpenStudy:
 
     def delete_interview(self, entry: Worked, with_recording: bool) -> None:
         """Deletes the file of an interview, and the files of its recording
-        if `with_recording`. They are really deleted, not moved to a bin.
-        If the anonymized text of the interview was saved, the study keeps
-        a line about it, under the name of the file that it was saved as:
-        the name for export may have been changed since."""
+        if `with_recording` is true. The files are deleted for good, not
+        moved to a bin.
+
+        If the anonymized text of the interview was saved, the study file
+        keeps a record of that, under the name of the saved file. (The
+        name for export may have changed since the text was saved.)"""
 
         for path in entry.recording if with_recording else ():
             path.unlink(missing_ok=True)
-        # With the files that the database keeps beside its own.
+        # The database keeps two more files beside the interview file.
         for suffix in ("", "-wal", "-shm"):
             entry.file.with_name(entry.file.name + suffix).unlink(missing_ok=True)
         if entry.export.at:
@@ -258,5 +270,7 @@ class OpenStudy:
             return self._store.add_word(word)
 
     def remove_word(self, word: str) -> None:
+        """Removes a word from the vocabulary."""
+
         with self._lock:
             self._store.remove_word(word)

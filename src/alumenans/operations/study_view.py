@@ -1,5 +1,5 @@
-"""A study as the frontend is told it: its title and the list of its
-interviews."""
+"""Builds the frontend's dictionary about a study: its title and the list of
+its interviews."""
 
 from pathlib import Path
 
@@ -20,24 +20,27 @@ def listed(study: Study) -> dict:
 
 
 def _line(entry: Worked | Unstarted | Forgotten) -> dict:
+    """Describes one entry of the list. Every line has the same keys, and
+    a key that does not apply to the entry has an empty value."""
+
     line = {
         "key": entry.key,
         "name": entry.name,
         # The interview file, if the interview has one.
         "project": "",
-        # The files of the recording, if they are there to be heard.
+        # The files of the recording, if all of them exist.
         "paths": [],
         "size": 0,
         # The tab that the interview was left on. Empty before it is transcribed.
         "stage": "",
-        # Whether the anonymized text was saved of the interview as it
-        # stands, when it was last saved, and what its file is called.
+        # Whether the saved anonymized text is of the interview as it is
+        # now, when the text was last saved, and the name of the saved file.
         "exported": False,
         "exported_at": None,
         "exported_file": None,
         "export_name": "",
-        # When the interview's file was deleted, for the line that is left
-        # of an interview that was saved for others.
+        # When the interview was deleted. Only the record of a deleted
+        # interview has it.
         "forgotten_at": None,
     }
     if isinstance(entry, Worked):

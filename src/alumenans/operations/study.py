@@ -39,11 +39,13 @@ log = logging.getLogger(__name__)
 
 @transition(NoStudy, Locked, Preparing, *AT_REST)
 def study_open(state: State, folder: str = "", *, window):
-    """Chooses the study folder. Without a path, opens the folder picker.
+    """Chooses the study folder. If `folder` is empty, the user chooses
+    one in a dialog.
 
-    Nothing is read or written yet: the study opens with its password,
-    through study_unlock, or is started with a new one, through
-    study_create. The session's view says which of the two the folder needs."""
+    Nothing is read or written yet. The study is then opened with its
+    password (`study_unlock`), or created with a new password
+    (`study_create`). The session's view says whether the folder already
+    holds a study."""
 
     if not folder:
         folder = window.ask("folder")
@@ -65,8 +67,8 @@ def study_unlock(state: Locked, password: str = "", *, session):
 @transition(Locked)
 def study_create(state: Locked, password: str = "", language: str = "", *, session):
     """Starts a new study in the chosen folder, protected by a new
-    password. `language` is the code of the language its interviews are
-    recorded in; it is not changed afterwards."""
+    password. `language` is the code of the language that its interviews
+    are recorded in. It cannot be changed later."""
 
     return _prepare(OpenStudy.create(state.folder, password, language), session)
 
@@ -127,7 +129,9 @@ def _prepare(study: OpenStudy, session: Session) -> Moved:
 
 
 def named(name: str) -> str:
-    """A name the person typed, for a study or an interview."""
+    """Returns a name that the user typed for a study or an interview,
+    with single spaces between its words. Raises Refused if the name is
+    empty or too long."""
 
     name = " ".join(name.split())
     if not name or len(name) > NAME_LENGTH:
@@ -152,13 +156,16 @@ def study_view(state: Unlocked | Chosen | Transcribing | Open):
 
 @operation(*AT_REST)
 def study_rename(state: Unlocked | Chosen | Open, title: str):
+    """Changes the title of the study."""
+
     state.study.rename(named(title))
     return looked(state.study)
 
 
 @operation(*AT_REST)
 def rename_interview(state: Unlocked | Chosen | Open, id: str, name: str):
-    """Gives an interview of the list another name. Its files keep theirs."""
+    """Changes the name of an interview. The names of its files do not
+    change."""
 
     state.study.rename_interview(state.study.look().worked(id), named(name))
     return looked(state.study)
@@ -166,8 +173,8 @@ def rename_interview(state: Unlocked | Chosen | Open, id: str, name: str):
 
 @transition(*AT_REST)
 def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: bool = False):
-    """Deletes an interview of the list: its file, and its recording too if
-    asked. The window asks the person first."""
+    """Deletes an interview: its file, and the files of its recording if
+    `with_recording` is true."""
 
     study = state.study
     entry = study.look().worked(id)
@@ -175,7 +182,9 @@ def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: b
     about_it = (isinstance(state, Open) and state.interview.path == entry.file) or (
         recording is not None and not set(recording.paths).isdisjoint(entry.recording)
     )
-    # What the session holds of the interview is let go of first.
+    # If the interview is open, or its recording is chosen, the session
+    # leaves that state first, so that the files are closed before they
+    # are deleted.
     after = Unlocked(study) if about_it else state
 
     def delete() -> Moved:
@@ -183,7 +192,7 @@ def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: b
             study.delete_interview(entry, with_recording)
             return Moved(after, looked(study))
         except Exception as error:
-            # Whatever went wrong, the window is told where the session is now.
+            # The reply is a refusal, and it still carries the session's view.
             log.exception("an interview was not deleted")
             return Moved(after, refused(t("api.delete_failed", error=error)))
 
@@ -191,7 +200,8 @@ def delete_interview(state: Unlocked | Chosen | Open, id: str, with_recording: b
 
 
 def _remember_folder(folder) -> None:
-    """The study folder is chosen once, not on every launch."""
+    """Stores the folder of the study that was opened last, so that it
+    can be offered at the next launch."""
 
     try:
         LAST_FOLDER.parent.mkdir(parents=True, exist_ok=True)
@@ -202,10 +212,8 @@ def _remember_folder(folder) -> None:
 
 @operation()
 def last_study_folder(state: State):
-    """The study opened last time, offered again at the next launch.
-
-    Only a folder that still holds a study: an empty or vanished one is
-    nothing to reopen."""
+    """Returns the folder of the study that was opened last, to offer it
+    again. The folder is empty in the reply if it no longer holds a study."""
 
     try:
         path = LAST_FOLDER.read_text(encoding="utf-8").strip()
@@ -216,8 +224,7 @@ def last_study_folder(state: State):
     return {"folder": path, "name": Path(path).name}
 
 
-# -- the words the study remembers: they silence a proofreading flag, and
-# have nothing to do with anonymization ---------------------------------------
+# -- the vocabulary: words that proofreading does not flag ---------------------
 
 
 @operation(*WITH_STUDY)

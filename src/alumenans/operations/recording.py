@@ -1,5 +1,5 @@
-"""Operations on a recording and on what becomes of it: opening an
-interview of the study, choosing a recording, and its transcription."""
+"""Operations on recordings: opening an interview of the study, choosing a
+recording, and transcribing it."""
 
 import logging
 from dataclasses import replace
@@ -32,9 +32,10 @@ log = logging.getLogger(__name__)
 
 @transition(*AT_REST)
 def open_interview(state: Unlocked | Chosen | Open, id: str):
-    """Opens one of the study's interviews, by its key in the list: the
-    work on it if there is any, with the recording if it is there, and
-    otherwise the recording, to be transcribed."""
+    """Opens an entry of the study's list, by its key. An interview that
+    was transcribed is opened for work, with its recording if the files
+    exist. A recording that was not transcribed is chosen for
+    transcription."""
 
     entry = state.study.look().entry(id)
     if isinstance(entry, Forgotten):
@@ -46,9 +47,10 @@ def open_interview(state: Unlocked | Chosen | Open, id: str):
 
 @transition(*AT_REST)
 def choose_recording(state: Unlocked | Chosen | Open, *, window):
-    """Asks for a recording in a dialog, for one that is not in the study's
-    folder. If an interview of the study names the file as part of its
-    recording, that interview opens."""
+    """Asks the user for a media file in a dialog. This is the way to a
+    recording that is not in the study's folder. If the file belongs to
+    the recording of an interview, that interview is opened. Otherwise
+    the file is chosen for transcription."""
 
     chosen = _asked_for_media(state.study, window)
     if chosen is None:
@@ -61,9 +63,10 @@ def choose_recording(state: Unlocked | Chosen | Open, *, window):
 
 @transition(Chosen)
 def add_part(state: Chosen, *, window):
-    """Asks for one more file of the chosen recording: an interview that
-    was interrupted lies in several, and is transcribed as one conversation,
-    so that "Speaker 1" is one person throughout."""
+    """Asks the user for one more file of the chosen recording. An
+    interview that was interrupted is recorded in several files. They are
+    transcribed as one conversation, so that "Speaker 1" is the same
+    person in all of them."""
 
     chosen = _asked_for_media(state.study, window)
     if chosen is None or chosen in state.recording.paths:
@@ -75,21 +78,24 @@ def add_part(state: Chosen, *, window):
 
 @transition(*AT_REST)
 def find_recording(state: Unlocked | Chosen | Open, id: str, *, window):
-    """Asks where the recording of an interview of the list is now, for one
-    that was moved or renamed, and gives it to the interview. Of a
-    recording in several files the person points at one, and the others
-    are looked for beside it under the names the interview remembers.
+    """Asks the user where the recording of an interview is now, and
+    stores that in the interview. This is for a recording that was moved
+    or renamed. If the recording has several files, the user points at
+    one of them, and the others are looked for in the same folder, under
+    the names that the interview remembers.
 
-    Nothing ties an interview to its sound but the person's word. A
-    recording that is not as long as the one that was transcribed is not
-    given at once: the reply names the files and both lengths, for the
-    window to ask, and `attach_recording` gives them."""
+    Nothing ties an interview to its audio except the user's word. So if
+    the files are not as long as the recording that was transcribed, they
+    are not attached at once. The reply names the files and both
+    durations, so that the user can be asked, and `attach_recording`
+    attaches them."""
 
     entry = state.study.look().worked(id)
     chosen = _asked_for_media(state.study, window)
     if chosen is None:
         return {"cancelled": True}
-    # The other parts, under the names they had, beside the one pointed at.
+    # Look for every file of the recording in the folder of the chosen
+    # file, under the name that the interview remembers.
     paths = located(chosen.parent / PureWindowsPath(file).name for file in entry.remembered)
     if chosen not in paths:
         paths = (chosen,)
@@ -102,19 +108,22 @@ def find_recording(state: Unlocked | Chosen | Open, id: str, *, window):
 
 @transition(*AT_REST)
 def attach_recording(state: Unlocked | Chosen | Open, id: str, files: list[str]):
-    """Gives an interview of the list these files as its recording: what
-    `find_recording` found, after the person agreed to the difference."""
+    """Stores these files as the recording of an interview. `files` are
+    the files that `find_recording` returned, once the user has agreed
+    to the difference in duration."""
 
     paths = tuple(media.validate(file).resolve() for file in files)
     return _attached(state, state.study.look().worked(id), paths)
 
 
-# How far, in seconds, two readings of one recording's length may lie apart.
+# The largest difference, in seconds, between two durations that still count
+# as the same recording.
 LENGTH_TOLERANCE = 1.0
 
 
 def _free(study: Study, paths, but: Worked | None = None) -> None:
-    """Refuses files that are the recording of an interview besides `but`."""
+    """Raises Refused if one of these files belongs to the recording of
+    an interview other than `but`."""
 
     other = study.owner(paths, but)
     if other is not None:
@@ -122,11 +131,15 @@ def _free(study: Study, paths, but: Worked | None = None) -> None:
 
 
 def _attached(state: Unlocked | Chosen | Open, entry: Worked, paths: tuple[Path, ...]) -> Moved:
+    """Stores `paths` as the recording of the interview `entry`, and
+    replies with the study's list as it is afterwards."""
+
     study = state.study
     _free(study.look(), paths, entry)
-    # What the session holds of the interview is let go of: it opens again
-    # with its sound, and a chosen recording that is now its own is no
-    # longer one without work.
+    # If the interview is open, the session closes it: it must be opened
+    # again to get its audio. If one of the files is the chosen recording,
+    # the session lets go of that too, because it is no longer a recording
+    # without an interview.
     recording = getattr(state, "recording", None)
     about_it = (isinstance(state, Open) and state.interview.path == entry.file) or (
         recording is not None and not set(recording.paths).isdisjoint(paths)
@@ -145,6 +158,9 @@ def _attached(state: Unlocked | Chosen | Open, entry: Worked, paths: tuple[Path,
 
 
 def _asked_for_media(study: OpenStudy, window) -> Path | None:
+    """Asks the user for a media file in a dialog. Returns its resolved
+    path, or None if the user cancelled."""
+
     selected = window.ask(
         "open",
         directory=str(study.folder),
@@ -171,10 +187,10 @@ def _enter(state: Unlocked | Chosen | Open, paths, entry: Worked | None) -> Move
 
 @transition(Chosen)
 def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, session):
-    """Starts the transcription of the chosen recording. When it is over,
-    the interview is made from it, under this name, and is the open one.
-    Not of a recording an interview has: that would replace the work on it,
-    which `transcribe_again` does, and the window asks first."""
+    """Starts the transcription of the chosen recording. When it ends, an
+    interview is created from the result, under the name `name`, and
+    opened. Refuses a recording that already has an interview, because
+    that would replace the work on it; `transcribe_again` does that."""
 
     if state.study.look().started_from(state.recording.first) is not None:
         raise Refused(t("api.recording_has_work"))
@@ -191,11 +207,11 @@ def transcribe(state: Chosen, speakers: int = 2, name: str = "", *, session):
 
 @transition(*AT_REST)
 def transcribe_again(state: Unlocked | Chosen | Open, id: str, speakers: int = 2, *, session):
-    """Transcribes the recording of an interview of the list anew, say with
-    another number of speakers. The work on the interview is thrown away
-    when the transcription is over; the window says so first. If it is
-    stopped or fails, the work stays, and nothing is chosen: the recording
-    is not one to be transcribed by the way."""
+    """Transcribes the recording of an interview again, for example with
+    another number of speakers. When the transcription ends, the new
+    interview replaces the work on the old one. If the transcription is
+    stopped or fails, the old interview stays, and the session returns to
+    `Unlocked`."""
 
     entry = state.study.look().entry(id)
     if not isinstance(entry, Worked) or not entry.recording:
@@ -246,6 +262,8 @@ def _transcribe(
     transcribing = Transcribing(study, recording, job, name)
 
     def after(end: Ended) -> State:
+        """Returns the state that follows the end of the job."""
+
         if end.status == "stopped":
             return back("")
         if end.status == "failed":

@@ -1,5 +1,5 @@
-"""The session as the frontend is told it: the state by name and the
-chosen recording."""
+"""Builds the frontend's dictionary about the session: the name of the state,
+and the chosen recording."""
 
 from alumenans import languages
 from alumenans.session import (
@@ -28,19 +28,21 @@ NAMES = {
 
 
 def view(session: Session) -> dict:
-    """Describes the session for the frontend: the state by name, and
-    what the state holds apart from the study's list and the interview.
-    The frontend asks for those two itself (`study_view`,
-    `interview_view`)."""
+    """Describes the session for the frontend: the name of the state, and
+    the fields of the state that are shown, such as the folder and the
+    recording. The study's list and the interview are not included. They
+    have operations of their own (`study_view`, `interview_view`)."""
 
-    # The number first: a view older than its number would never be sent again.
+    # The version is read before the state. If the state changes in
+    # between, the view is newer than its version says, and the frontend
+    # simply asks again. The other order could leave it with an old view.
     shown = {"version": session.version}
     state = session.state
     shown["state"] = NAMES[type(state)]
     if isinstance(state, Locked):
         shown["folder"] = str(state.folder)
-        # Whether the folder holds a study to unlock, or one is to be started,
-        # and what a new study may be recorded in.
+        # Whether the folder already holds a study, and the languages that
+        # a new study can be recorded in.
         shown["exists"] = study_path_for(state.folder).is_file()
         shown["languages"] = languages.codes()
         shown["problem"] = state.problem
@@ -69,7 +71,8 @@ def _described(recording: Recording) -> dict:
         parts.append({"index": index, "name": path.name, "start": round(start, 3), "duration": round(duration, 3)})
         start += duration
     return {
-        # The first file: what the list calls a recording without work by.
+        # The first file. It is the key of the recording's entry in the
+        # study's list, if the recording has no interview yet.
         "key": str(recording.first),
         "size": sum(path.stat().st_size for path in recording.paths if path.is_file()),
         "duration": sum(part["duration"] for part in parts),

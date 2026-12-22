@@ -27,6 +27,9 @@ class Recording:
 
     @classmethod
     def of(cls, paths) -> Recording:
+        """Makes the recording that consists of these files, and reads
+        the duration of each."""
+
         # Paths are resolved so that the same file always compares equal,
         # whichever way it was reached.
         paths = tuple(Path(path).resolve() for path in paths)
@@ -34,4 +37,6 @@ class Recording:
 
     @property
     def first(self) -> Path:
+        """The first file of the recording."""
+
         return self.paths[0]

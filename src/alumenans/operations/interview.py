@@ -1,5 +1,5 @@
-"""Operations on an interview: every edit to it, the proofreading check,
-the decisions about personal data, and what is saved of it for others."""
+"""Operations on the open interview: the edits to its text, the proofreading
+check, the decisions about personal data, and the export."""
 
 import functools
 import logging
@@ -49,8 +49,8 @@ def update(run: Callable[..., Update]) -> Callable[..., dict]:
 
 @operation(Open)
 def interview_view(state: Open):
-    """The whole open interview, and the tab it was left on. The window
-    asks when it sees an interview open that it does not hold."""
+    """Returns the whole open interview, with the tab that it was left on
+    and the duration of its recording."""
 
     details = state.interview.details()
     whole = report(state.interview.whole(), state.study.language)
@@ -59,19 +59,17 @@ def interview_view(state: Open):
 
 @operation(Open)
 def interview_set_stage(state: Open, stage: str):
-    """The tab the person is on now: the interview opens there next time,
-    and the list of interviews says so."""
+    """Stores the tab that the user is on. The interview opens on that tab
+    next time, and the study's list of interviews shows it."""
 
     state.interview.set_stage(Tab(stage))
     return {}
 
 
-# -- editing the transcript ----------------------------------------------------
+# -- editing the text ----------------------------------------------------------
 #
-# Each returns an update (see `update` above): the reply says what the
-# frontend has to redraw. If the frontend was showing an older interview
-# than the one held here, the reply is `stale` and carries the whole
-# current one.
+# The operations from here to the export return an `Update` (see `update`
+# above). Each is documented at the method of `OpenInterview` that it calls.
 
 
 @update
@@ -86,8 +84,9 @@ def interview_split(state: Open, revision: int, turn_id: int, before: str, after
 
 @update
 def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]) -> Update:
-    """Each replacement is a span, as its first and last word, and the
-    text to put in its place. All of them are one step."""
+    """Replaces the words of each span with new text, as one step. A
+    replacement is a span, given as its first and its last word, and the
+    text to put in its place."""
 
     return state.interview.replace(revision, replacements)
 
@@ -114,7 +113,7 @@ def interview_redo(state: Open) -> Update:
 
 @update
 def interview_set_topic(state: Open, revision: int, turn_id: int, title: str = "") -> Update:
-    """A new topic begins at a turn; the title may be empty."""
+    """Marks a turn as the beginning of a topic. The title may be empty."""
 
     return state.interview.set_topic(revision, turn_id, title)
 
@@ -129,9 +128,9 @@ def interview_remove_topic(state: Open, revision: int, turn_id: int) -> Update:
 
 @operation(Open)
 def interview_check(state: Open):
-    """Runs the proofreading checks on the transcript as it stands. The
-    reply names the revision that was checked: the window may have moved
-    on while the checks ran."""
+    """Runs the proofreading checks on the current text, and returns the
+    flags. The reply names the revision that was checked, because the
+    interview may change while the checks run."""
 
     study = state.study
     value = state.interview.value
@@ -142,27 +141,29 @@ def interview_check(state: Open):
 
 @update
 def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str) -> Update:
-    """The person's "no" to what the program said about each of these
-    runs of words: a kind of proofreading flag, or "personal_data"."""
+    """Records that the user disagrees with a hint about each span. `kind`
+    is the kind of hint: a kind of proofreading flag, or "personal_data"."""
 
     return state.interview.dismiss(revision, spans, kind)
 
 
-# -- anonymization: every reply carries what the tab shows ---------------------
+# -- anonymization -------------------------------------------------------------
 
 
 @update
 def interview_anonymization(state: Open, fresh: bool = False) -> Update:
-    """What the anonymization tab shows. Searches the text for personal
-    data first if it has changed since the last search, or if `fresh`."""
+    """Searches the text for personal data, and returns the groups. The
+    search is skipped if the text has not changed since the last search,
+    unless `fresh` is true."""
 
     return state.interview.anonymization(fresh)
 
 
 @update
 def interview_mask(state: Open, revision: int, group: str, pseudonym: str | None = None) -> Update:
-    """Masks a group of the key: under the pseudonym the person typed, or
-    with none under the one it had or the one that is worked out."""
+    """Masks a group. If `pseudonym` is given, the group is masked under
+    it. Otherwise the group keeps the pseudonym that it had, or gets the
+    one that is worked out for it."""
 
     return state.interview.mask(revision, group, pseudonym)
 
@@ -174,7 +175,7 @@ def interview_leave_visible(state: Open, revision: int, group: str) -> Update:
 
 @update
 def interview_take_in(state: Open, revision: int, group: str) -> Update:
-    """Fixes the new places a saved group shows in it."""
+    """Fixes every free place of a group in the group's entity."""
 
     return state.interview.take_in(revision, group)
 
@@ -186,30 +187,31 @@ def interview_set_category(state: Open, revision: int, group: str, category: str
 
 @update
 def interview_join_entities(state: Open, revision: int, group: str, into: str) -> Update:
-    """Two groups are one; `into` keeps its category and its decision."""
+    """Merges the group `group` into the group `into`, which keeps its
+    category and its decision."""
 
     return state.interview.join(revision, group, into)
 
 
 @update
 def interview_rename(state: Open, revision: int, group: str, name: str = "") -> Update:
-    """The person's own name for a group; a blank one gives it back the
-    name taken from the text."""
+    """Gives a group a name that the user chose. An empty name gives the
+    group back the name that is taken from the text."""
 
     return state.interview.rename(revision, group, name)
 
 
 @update
 def interview_move_out(state: Open, revision: int, place: str) -> Update:
-    """Moves a place out of its group. It is free again: the reply's key
-    says where it shows now."""
+    """Moves a place out of its group. The place is free again, and the
+    groups in the reply show which group it is in now."""
 
     return state.interview.move_out(revision, place)
 
 
 @update
 def interview_move_place(state: Open, revision: int, place: str, into: str) -> Update:
-    """Puts a place into the group `into`."""
+    """Moves a place into the group `into`."""
 
     return state.interview.move_place(revision, place, into)
 
@@ -221,7 +223,7 @@ def interview_mark(state: Open, revision: int, span: Span, category: str) -> Upd
 
 @update
 def interview_restore(state: Open, revision: int, spans: list[Span]) -> Update:
-    """Takes back the "not personal data" said about these runs of words."""
+    """Takes back the user's "this is not personal data" for each span."""
 
     return state.interview.restore(revision, spans)
 
@@ -231,19 +233,18 @@ def interview_name_speaker(state: Open, revision: int, speaker: int, name: str =
     return state.interview.name_speaker(revision, speaker, name)
 
 
-# -- export: what is saved of the interview for others -------------------------
+# -- export --------------------------------------------------------------------
 #
-# Each replies with `export`: the name the saved files carry, the words of
-# that name that the interview masks (`leaks`), and what was saved, if
-# anything (`saved`: when, under what file name, and whether the interview
-# is still as it was then).
+# Each of these operations replies with `export`, which
+# `interview_view.export` describes.
 
 
 @operation(Open)
 def interview_export(state: Open):
-    """What the export tab shows. An interview that has no name for export
-    yet gets one the program makes up, and never the name it is worked on
-    under: that one may well be the respondent's."""
+    """Returns the export of the interview. If the interview has no name
+    for export yet, it gets a generated one, such as "Interview 3". The
+    name that the interview is worked on under is never used for export,
+    because it may be the respondent's name."""
 
     interview = state.interview
     if not interview.details().export_name:
@@ -259,14 +260,17 @@ def interview_export(state: Open):
 
 @operation(Open)
 def interview_set_export_name(state: Open, name: str):
+    """Changes the name that the exported files of the interview carry."""
+
     state.interview.set_export_name(named(name))
     return {"export": export(state.interview)}
 
 
 @operation(Open)
 def interview_save_text(state: Open, *, window):
-    """Saves the anonymized interview as plain text, where the person says.
-    Refused while a place the search found is undecided."""
+    """Saves the anonymized interview as plain text, in a file that the
+    user chooses in a dialog. Refuses while the user has not decided about
+    every place that the search found."""
 
     interview = state.interview
     name = interview.details().export_name
