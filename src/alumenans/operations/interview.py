@@ -194,16 +194,9 @@ def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
 @operation(Open)
 def interview_find(state: Open, query: str):
     """Where the words of the query stand in the transcript: each place as
-    its turn's index and the indexes of its first and last word."""
+    its turn's index and its start and end in the turn's text."""
 
-    transcript = state.interview.value.transcript
-    positions = transcript.positions
-    return {
-        "matches": [
-            [*positions[first], positions[last][1]]
-            for first, last in find_words(transcript, query, state.study.language)
-        ]
-    }
+    return {"matches": find_words(state.interview.value.transcript, query, state.study.language)}
 
 
 # -- anonymization: every reply carries what the tab shows ---------------------

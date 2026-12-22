@@ -707,12 +707,12 @@ class AppApiTests(unittest.TestCase):
         after = self.api.interview_check()
         self.assertEqual((after["revision"], after["flags"]), (2, []))
 
-    def test_a_search_names_each_place_by_its_turn_and_words(self):
+    def test_a_search_names_each_place_by_its_turn_and_characters(self):
         self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."), (1, "А сестру Алёна?"))
 
-        self.assertEqual(self.api.interview_find("зовут анна")["matches"], [[1, 1, 2]])
+        self.assertEqual(self.api.interview_find("зовут анна")["matches"], [(1, 5, 15)])
         # The words are compared as the study's language compares them.
-        self.assertEqual(self.api.interview_find("алена")["matches"], [[2, 2, 2]])
+        self.assertEqual(self.api.interview_find("алена")["matches"], [(2, 9, 14)])
 
     def test_a_word_the_study_remembers_is_no_longer_flagged_in_any_form(self):
         self.transcribed((1, "Она задонатила фонду."))
