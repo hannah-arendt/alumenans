@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # For a branch that has no pull request yet:
+  #   gh workflow run ci.yml --ref my-branch
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +19,57 @@ concurrency:
 jobs:
   build:
     uses: ./.github/workflows/build.yml
+
+  # Copies both builds to the public bucket that infra/builds.tf describes,
+  # once every build job has succeeded. A build is stored twice: under its
+  # commit, and as the newest build of its branch, which is where
+  # Install-ALumenans on the Windows test machine and the links given to
+  # testers point. This job is not part of the required check below.
+  publish:
+    name: Publish builds
+    needs: [build]
+    # A pull request from a fork gets no identity in Google Cloud.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+    env:
+      BUCKET: al-alumenans-builds
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      # For a pull request this is the commit that was pushed. The build is of
+      # that commit merged into the base branch.
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      # A composite upload would need permission to read the bucket's settings.
+      CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED: "false"
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      # The token that GitHub issues to this job is exchanged for access to the
+      # bucket (workload identity federation), so no key is stored anywhere.
+      # `terraform -chdir=infra output` prints the provider's name.
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: al-alumenans
+          workload_identity_provider: projects/447098475832/locations/global/workloadIdentityPools/github/providers/github-actions
+
+      - name: Upload
+        run: |
+          set -euo pipefail
+          url="https://storage.googleapis.com/$BUCKET"
+          # publish <file> <name>: the names carry no version, so that the
+          # address of a branch's newest build never changes.
+          publish() {
+            for folder in "commits/$COMMIT" "branches/$BRANCH"; do
+              gcloud storage cp "$1" "gs://$BUCKET/$folder/$2" \
+                --cache-control=no-store --custom-metadata="commit=$COMMIT"
+            done
+            echo "- $2: [newest of \`$BRANCH\`]($url/branches/$BRANCH/$2), [this commit]($url/commits/$COMMIT/$2)" >> "$GITHUB_STEP_SUMMARY"
+          }
+          publish artifacts/windows-installer/ALumenans-Setup-*.exe ALumenans-Setup.exe
+          publish artifacts/macos-app/ALumenans-*-mac.zip ALumenans-mac.zip
 
   # The one check the main ruleset requires, so jobs added to build.yml are
   # covered without touching the ruleset. always() matters: a skipped required
