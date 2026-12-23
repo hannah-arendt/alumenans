@@ -111,7 +111,7 @@ $("exportGate").addEventListener("click", event => {
 
 /* The search field keeps its keys from the page, where Esc plays the audio
    and Tab goes to the next undecided group. In the field, Esc only leaves it. */
-$("searchField").addEventListener("input", () => void search(true));
+$("searchField").addEventListener("input", () => search(true));
 $("searchField").addEventListener("keydown", event => {
   event.stopPropagation();
   if (event.key === "Enter") stepMatch(event.shiftKey);

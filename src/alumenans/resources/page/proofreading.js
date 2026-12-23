@@ -43,7 +43,7 @@ export function resetProofreading(){
   hideFlagMenu();
   // A query, perhaps a respondent's name, is not taken to the next interview.
   $("searchField").value = "";
-  void search();
+  search();
 }
 
 export function renderProofStatus(){

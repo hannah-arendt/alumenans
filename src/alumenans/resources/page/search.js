@@ -1,18 +1,71 @@
 /* The search field in the bar: what is searched for, and where it is found. */
 
 import {$} from "./dom.js";
-import {app} from "./client.js";
 import {PROOF} from "./transcript.js";
 import {drawMatches, firstShown, matchRange, shownTurns, wordAt, wordSpans} from "./marks.js";
 import {PLAYER, inView, keepInView, moveAlongTrack, proofAudio, wordIndexAt} from "./player.js";
 import {currentMode} from "./tabs.js";
 
 /* Each match is its turn's index and its start and end in the turn's text.
-   `current` is the index of the current match, -1 when there is none.
-   `asked` numbers the searches: only the reply to the last one is taken,
-   as the query or the transcript may have changed since an earlier one was
-   sent. */
-export const SEARCH = {query:"", matches:[], current:-1, asked:0};
+   `current` is the index of the current match, -1 when there is none. */
+export const SEARCH = {query:"", matches:[], current:-1};
+
+/* `bare` and `key` are copies of the functions in text.py: a change to one is
+   a change to both, and tests/test_page_logic.py compares them. They agree on
+   the letters of the languages that have packs; on a few others, such as
+   "ß", toLowerCase and Python's casefold differ. */
+export function bare(text){
+  return text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
+export function key(word, sameLetters){
+  word = word.toLowerCase();
+  for (const [letter, same] of Object.entries(sameLetters)) word = word.replaceAll(letter, same);
+  return word;
+}
+
+/* Every place where the words of the query stand in a row inside one turn.
+   The query may begin and end in the middle of a word. Places do not
+   overlap. */
+export function findWords(turns, query, sameLetters){
+  const wanted = query.split(/\s+/).map(word => key(bare(word), sameLetters)).filter(Boolean).join(" ");
+  const found = [];
+  if (!wanted) return found;
+  turns.forEach((turn, index) => {
+    const [compared, origin] = comparedForm(turn.text, sameLetters);
+    let at = compared.indexOf(wanted);
+    while (at >= 0){
+      const end = at + wanted.length;
+      found.push([index, origin[at], origin[end - 1] + 1]);
+      at = compared.indexOf(wanted, end);
+    }
+  });
+  return found;
+}
+
+/* A text in the form in which it is compared, its words with a space between
+   them, and for each character of that form its place in the text. */
+function comparedForm(text, sameLetters){
+  let compared = "";
+  const origin = [];
+  for (const [start, end] of wordSpans(text)){
+    const word = text.slice(start, end);
+    const core = bare(word);
+    if (!core) continue;   // a dash: the words on either side are still in a row
+    if (compared){
+      compared += " ";
+      origin.push(start - 1);
+    }
+    const first = start + word.indexOf(core);
+    for (let place = 0; place < core.length; place++){
+      const letters = key(core[place], sameLetters);
+      compared += letters;
+      // A letter may become two.
+      for (let n = 0; n < letters.length; n++) origin.push(first + place);
+    }
+  }
+  return [compared, origin];
+}
 
 /* The first match at or after a place, a turn and a character in it, else
    the first; -1 when there are none. */
@@ -65,24 +118,16 @@ function chooseMatch(matches, before, [turn, at]){
   return first >= 0 ? first : matchFrom(matches, turn, at);
 }
 
-/* Searches for what is in the field, in the transcript as the application
-   holds it. A search that fails finds nothing: the application logs why.
-   After typing it picks the match the person sees and shows it; after an
-   edit it starts at the current match, and nothing moves. */
-export async function search(typed){
-  SEARCH.query = $("searchField").value;
-  const asked = ++SEARCH.asked;
+/* Searches the turns for what is in the field. After typing it picks the
+   match the person sees and shows it; after an edit it starts at the
+   current match, and nothing moves. */
+export function search(typed){
   const before = SEARCH.matches[SEARCH.current];
-  const [turn, at] = typed ? whereThePersonIs() : before || [0, 0];
-  let matches = [];
-  if (SEARCH.query.trim()){
-    try {
-      matches = (await app.interview_find(SEARCH.query)).matches;
-    } catch (_error){}
-  }
-  if (asked !== SEARCH.asked) return;
-  SEARCH.matches = matches;
-  SEARCH.current = typed ? chooseMatch(matches, before, [turn, at]) : matchFrom(matches, turn, at);
+  SEARCH.query = $("searchField").value;
+  SEARCH.matches = findWords(PROOF.turns, SEARCH.query, PROOF.sameLetters);
+  SEARCH.current = typed
+    ? chooseMatch(SEARCH.matches, before, whereThePersonIs())
+    : matchFrom(SEARCH.matches, ...(before || [0, 0]));
   renderSearch();
   drawMatches();
   // While the audio plays, the text stays with what is heard.

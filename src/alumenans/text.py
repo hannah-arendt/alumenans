@@ -37,7 +37,11 @@ def letters(text: str) -> str:
 
 
 def bare(text: str) -> str:
-    """The word without the punctuation at its edges: "Hello," → "Hello"."""
+    """The word without the punctuation at its edges: "Hello," → "Hello".
+
+    The page's search.js has a copy of this function and of `key`: a change
+    to one is a change to both, and tests/test_page_logic.py compares them.
+    They agree on the letters of the languages that have packs."""
 
     first = 0
     last = len(text)
@@ -50,7 +54,11 @@ def bare(text: str) -> str:
 
 def key(word: str, language: Language) -> str:
     """The form in which two words are compared: without case, and with
-    the letters the language writes two ways made one."""
+    the letters the language writes two ways made one.
+
+    The page's search.js has a copy, as of `bare`. On a few letters of
+    other languages, such as "ß", the two differ: `casefold` makes it "ss",
+    and the page's toLowerCase leaves it."""
 
     word = word.casefold()
     for letter, same in language.same_letters.items():

@@ -83,6 +83,7 @@ async function showInterview(view){
     resetProofreading();
     PROOF.duration = state.duration;
     PROOF.stage = state.stage;
+    PROOF.sameLetters = state.same_letters;
     takeTranscript(state.transcript);
     renderProof();
     if (state.stage === "anonymization") await openAnonymizer();

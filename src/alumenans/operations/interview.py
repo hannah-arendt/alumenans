@@ -1,5 +1,5 @@
 """Operations on an interview: opening it, every edit to it, the
-proofreading check, the search, and the decisions about personal data."""
+proofreading check, and the decisions about personal data."""
 
 from pathlib import Path
 
@@ -10,7 +10,6 @@ from alumenans.lexicon import study_lexicon
 from alumenans.open_interview import STAGES, OpenFindings, OpenInterview
 from alumenans.operations.study import interview_of, listed, named
 from alumenans.proofreading import check, shown
-from alumenans.search import find_words
 from alumenans.session import Open, Recording, Refused, Study, operation
 from alumenans.storage.interview_store import (
     Details,
@@ -81,11 +80,17 @@ def created(study: Study, recording: Recording, result: dict, name: str) -> Open
 
 @operation(Open)
 def interview_view(state: Open):
-    """The whole open interview, and the tab it was left on. The window
-    asks when it sees an interview open that it does not hold."""
+    """The whole open interview, the tab it was left on, and the letters
+    its language compares as one. The window asks when it sees an interview
+    open that it does not hold."""
 
     details = state.interview.details()
-    return {"stage": details.stage, "duration": details.duration, "transcript": state.interview.view()}
+    return {
+        "stage": details.stage,
+        "duration": details.duration,
+        "same_letters": state.study.language.same_letters,
+        "transcript": state.interview.view(),
+    }
 
 
 @operation(Open)
@@ -186,17 +191,6 @@ def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str):
     runs of words: a kind of proofreading flag, or "personal_data"."""
 
     return state.interview.dismiss(revision, spans, kind)
-
-
-# -- search --------------------------------------------------------------------
-
-
-@operation(Open)
-def interview_find(state: Open, query: str):
-    """Where the words of the query stand in the transcript: each place as
-    its turn's index and its start and end in the turn's text."""
-
-    return {"matches": find_words(state.interview.value.transcript, query, state.study.language)}
 
 
 # -- anonymization: every reply carries what the tab shows ---------------------

@@ -16,6 +16,8 @@ export const PROOF = {
   // The tab of the interview the application was last told of.
   stage:"",
   turns:[],
+  // The letters the study's language compares as one, each with the one it is taken for.
+  sameLetters:{},
   labels:new Map(),
   // The name the person gave each speaker.
   names:new Map(),
@@ -54,7 +56,7 @@ export function takeTranscript(change){
   // Null when the text has changed since it was searched for personal data.
   ANON.view = change.anonymization;
   placeFlags();
-  if (SEARCH.query) void search();
+  if (SEARCH.query) search();
   renderBar();   // undo and redo follow what can be taken back
 }
 

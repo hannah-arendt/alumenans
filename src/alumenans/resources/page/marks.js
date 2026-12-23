@@ -174,7 +174,6 @@ export function firstShown(){
 /* The range of a match on the open tab; null if its turn is not drawn. */
 export function matchRange([index, from, to]){
   const turn = PROOF.turns[index];
-  if (!turn) return null;
   if (currentMode() === "anonymizer"){
     const article = $("anonTurns").children[index];
     return article ? anonRange(article.querySelector(".proof-turn-text"), turn, from, to) : null;

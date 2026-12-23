@@ -160,17 +160,16 @@ function renderAnonText(){
 }
 
 /* A match in the anonymized text; a closed masked chip is marked whole.
-   Null if the turn has changed since the search. */
+   Null if the turn has changed and is not drawn again yet. */
 export function anonRange(text, turn, from, to){
   const spans = wordSpans(turn.text);
-  const words = wordsBetween(spans, from, to);
-  if (!words || from < spans[words[0]][0] || to > spans[words[1]][1]) return null;
-  const [first, last] = words;
-  const range = document.createRange();
+  const [first, last] = wordsBetween(spans, from, to);
   const start = wordElement(text, turn, first);
+  const end = wordElement(text, turn, last);
+  if (!start || !end) return null;
+  const range = document.createRange();
   if (start.dataset.first) range.setStartBefore(start);
   else range.setStart(start.firstChild, from - spans[first][0]);
-  const end = wordElement(text, turn, last);
   if (end.dataset.first) range.setEndAfter(end);
   else range.setEnd(end.firstChild, to - spans[last][0]);
   return range;
