@@ -37,6 +37,8 @@ Install-ALumenans my-branch -Interactive
 
 The command downloads the installer, runs it silently and starts the app. With `-Interactive` it shows the installer's own pages and starts nothing. The installer installs for your Windows account only, so one developer's build does not replace another's.
 
+The first `Install-ALumenans` in a Windows account also adds the Russian keyboard layout to that account. Win+Space switches between the layouts.
+
 A branch has a build once CI has run for it. For a branch that has no pull request yet, start CI by hand: `gh workflow run ci.yml --ref my-branch`.
 
 Windows does not show its warning about a file from the internet for a build that was downloaded this way. To see what a tester sees, download the installer in Edge from the address below.

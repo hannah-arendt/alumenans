@@ -105,7 +105,7 @@ class ModelTests(unittest.TestCase):
 
         self.assertTrue(absent.ready())
 
-    def test_a_failed_download_tells_the_user_only_that_it_failed(self):
+    def test_a_failed_download_tells_the_user_that_it_failed_and_then_why(self):
         reports = io.StringIO()
         with (
             patch("alumenans.models.jobs.open_channel", return_value=reports),
@@ -114,7 +114,8 @@ class ModelTests(unittest.TestCase):
         ):
             self.assertEqual(models.main([]), 1)
 
-        self.assertEqual(json.loads(reports.getvalue()), {"type": "error", "message": i18n.t("models.failed")})
+        message = i18n.t("models.failed") + " certificate verify failed"
+        self.assertEqual(json.loads(reports.getvalue()), {"type": "error", "message": message})
         self.assertIn("certificate verify failed", logged.output[0])
 
 

@@ -245,11 +245,12 @@ def main(arguments: list[str]) -> int:
     reporter = jobs.Reporter(jobs.open_channel())
     try:
         download_missing(of(languages.get(arguments[0])) if arguments else SHARED, reporter.progress)
-    except Exception:
-        # The user is told only that the download failed. The exception goes
-        # to standard error, which the app logs.
+    except Exception as failure:
+        # The user is shown the technical text after the sentence for them:
+        # an installed program has no console, so its log is not kept, and
+        # this text is all that tells a developer what went wrong.
         log.exception("the models were not downloaded")
-        reporter.error(t("models.failed"))
+        reporter.error(f"{t('models.failed')} {str(failure)[:300] or type(failure).__name__}")
         return 1
     return 0
 

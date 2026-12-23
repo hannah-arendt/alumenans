@@ -22,7 +22,7 @@ function Get-InstanceAttribute([string]$Name) {
 function Install-ALumenans {
     <#
     .SYNOPSIS
-    Downloads a build of ALumenans that CI published, and installs it for the current user.
+    Downloads a build of ALumenans that CI published, and installs it for the current user. Also adds the Russian keyboard layout to the user's account, if it is not there.
     .PARAMETER Branch
     The branch whose newest build is installed.
     .PARAMETER Commit
@@ -37,6 +37,14 @@ function Install-ALumenans {
     )
     $ErrorActionPreference = "Stop"
     $ProgressPreference = "SilentlyContinue"
+
+    # The team tests with Russian recordings, so an account gets the Russian
+    # keyboard layout when it first installs a build.
+    $languages = Get-WinUserLanguageList
+    if (-not ($languages.LanguageTag -match "^ru")) {
+        $languages.Add("ru-RU")
+        Set-WinUserLanguageList $languages -Force
+    }
 
     $builds = Get-InstanceAttribute "builds-url"
     $folder = if ($Commit) { "commits/$Commit" } else { "branches/$Branch" }

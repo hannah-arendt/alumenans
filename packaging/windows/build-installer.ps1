@@ -42,6 +42,27 @@ if ($LASTEXITCODE -ne 0) {
     throw "pip could not install the bundled dependencies (exit code $LASTEXITCODE)"
 }
 
+# onnxruntime needs the C++ standard library of Microsoft's Visual C++
+# runtime. The bundled Python does not contain it, and neither does a Windows
+# on which nobody has installed the Visual C++ Redistributable. So the two
+# libraries are copied from this machine to the folder of python.exe, which is
+# the first place where Windows looks for them. They stay private to the
+# program: nothing is installed into the user's Windows.
+if (-not [Environment]::Is64BitProcess) {
+    throw "Run this script in a 64-bit PowerShell: a 32-bit one is shown the 32-bit libraries in System32"
+}
+foreach ($name in "msvcp140.dll", "msvcp140_1.dll") {
+    $library = Join-Path $env:SystemRoot "System32\$name"
+    if (-not (Test-Path -LiteralPath $library)) {
+        throw "$library was not found. Install the Microsoft Visual C++ Redistributable (x64) on this machine."
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $library
+    if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "O=Microsoft Corporation") {
+        throw "$library does not carry a valid signature of Microsoft"
+    }
+    Copy-Item -LiteralPath $library -Destination $runtime
+}
+
 # Check that every required module is in the build, with a real
 # import: a missing DLL in onnxruntime only shows up that way.
 $env:PYTHONPATH = Join-Path $repo "src"
