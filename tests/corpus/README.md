@@ -185,20 +185,22 @@ case is committed.
 ```
 make corpus-pull    # the buckets' files into the folders
 make corpus-push    # the folders' files into the buckets
+make corpus-status  # which files a push or a pull would copy, and what to run
 ```
 
-Both need `gcloud`. Without more, they do the public part only: `pull` gets
-the recordings, which is needed only to transcribe again, and `push` sends
-the recordings and needs the right to write to that bucket.
+All three need `gcloud`. For the public part, `pull` gets the recordings,
+which is needed only to transcribe again, and `push` sends the recordings and
+needs the right to write to that bucket.
 
-For the private part, name its bucket:
+The commands do the private part too if `gcloud` can read the private
+bucket, whose address is in the `Makefile`. If it cannot, they say that they
+skip the private cases. `push` copies the private folders that have a
+`case.toml`, without `out/`, and the files directly in `private/`, such as a
+README; any other folder stays on the machine. No command deletes anything.
+Of two copies of a file the newer one stays, so pull before changing a
+reference and push after.
 
-```
-export ALUMENANS_CORPUS_BUCKET=gs://my-bucket   # in the shell profile; no trailing slash
-```
-
-`push` then also copies the private folders that have a `case.toml`, without
-`out/`, and the files directly in `private/`, such as a README; any other
-folder stays on the machine. Neither command deletes anything. Of two copies
-of a file the newer one stays, so pull before changing a reference and push
-after.
+A private case is in no repository, so a change that was not pushed exists on
+one machine only. The commands of `tools/corpus.py` that change a private
+case end with a reminder to push, and `make corpus-status` lists the files
+that a push or a pull would copy.

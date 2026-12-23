@@ -96,7 +96,7 @@ resource "google_compute_instance" "windows" {
     windows-startup-script-ps1 = file("${path.module}/startup.ps1")
     # The commands that startup.ps1 puts on the instance download from these two.
     builds-url    = local.builds_url
-    corpus-bucket = var.corpus_bucket
+    corpus-bucket = google_storage_bucket.corpus_public.name
   }
 
   resource_policies         = [google_compute_resource_policy.daily_stop.id]

@@ -811,6 +811,19 @@ def _state(case: Case) -> str:
     )
 
 
+def remind_to_push(cases: list[Case]) -> None:
+    """Prints the command that copies the private cases to their bucket, if
+    one of `cases` is private. In a terminal the line is yellow.
+
+    A private case is in no repository, so a change to it reaches the other
+    developers only through the bucket."""
+
+    if not any(case.folder.parent.name == "private" for case in cases):
+        return
+    line = "The private cases changed on this machine only. To copy them to the bucket, run: make corpus-push"
+    print(f"\033[33m{line}\033[0m" if sys.stdout.isatty() else line)
+
+
 def command_list(arguments) -> int:
     cases = discover()
     if not cases:
@@ -843,6 +856,7 @@ def command_transcribe(arguments) -> int:
 
 
 def command_draft(arguments) -> int:
+    written = []
     for case in select(arguments.cases):
         if case.reference_path.exists() or case.draft_path.exists():
             print(f"{case.name}: there is a reference already, left as it is")
@@ -854,6 +868,8 @@ def command_draft(arguments) -> int:
             continue
         case.draft_path.write_text(text, encoding="utf-8")
         print(f"{case.name}: wrote {case.draft_path}. Correct it and rename it to reference.txt.")
+        written.append(case)
+    remind_to_push(written)
     return 0
 
 
@@ -864,6 +880,7 @@ def command_reference(arguments) -> int:
         study_reference(case, arguments.study, password), encoding="utf-8"
     )
     print(f"{case.name}: wrote {case.reference_path}")
+    remind_to_push([case])
     return 0
 
 
@@ -883,11 +900,15 @@ def command_run(arguments) -> int:
 
 
 def command_accept(arguments) -> int:
+    changed = []
     for case in select(arguments.cases):
         done = accept(case)
         print(f"{case.name}: " + ("accepted " + ", ".join(done) if done else "nothing waits"))
         if "transcript" in done:
             print("  The flags were made on the transcript before this one: run again.")
+        if done:
+            changed.append(case)
+    remind_to_push(changed)
     return 0
 
 

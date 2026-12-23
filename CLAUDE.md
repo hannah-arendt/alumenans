@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ALumenans is a desktop app for sociologists that turns interview recordings (Russian; English is a first sketch) into transcripts, then supports proofreading and anonymization of personal data. Everything runs locally. The only network use is the download of models, the first time a study in a language is created or opened, before any interview file is read: that language's own, and with them the ones no language is in. All Python packages ship inside the builds; the app never runs pip. The app runs on Windows (Inno Setup installer with bundled Python) and macOS (an app bundle that is also built on Windows).
 
-Layout: the `alumenans` package is in `src/alumenans/`, with `tests/` and `tools/` at the repo root. `packaging/windows/` holds the Windows installer and `packaging/macos/` the macOS build. `infra/` holds the team's infrastructure in Google Cloud as Terraform: a Windows machine for testing the app over remote desktop, and the public bucket that CI publishes builds to (`infra/README.md`). Dependencies and metadata are in `pyproject.toml`.
+Layout: the `alumenans` package is in `src/alumenans/`, with `tests/` and `tools/` at the repo root. `packaging/windows/` holds the Windows installer and `packaging/macos/` the macOS build. `infra/` holds the team's infrastructure in Google Cloud as Terraform: a Windows machine for testing the app over remote desktop, the public bucket that CI publishes builds to, and the two buckets of the test corpus (`infra/README.md`). Dependencies and metadata are in `pyproject.toml`.
 
 ## Commands
 
@@ -31,7 +31,7 @@ python tools/migrate_data.py                                      # once, on a M
 python tools/version.py set 0.4.0                                  # set the version in .iss, pyproject.toml and __init__.py (or: make set-version V=0.4.0)
 ```
 
-The root `Makefile` wraps these with uv and `.venv`: `make install`, `make test`, `make test T=tests.test_proofreading`, `make run`, `make self-test`; `make corpus A="run"` (the pipeline on the recordings under `tests/corpus/`, stage by stage; `tests/corpus/README.md`); `make winvm-connect`, `make winvm-stop` and the other `winvm-*` and `tf-*` targets (the Windows test machine and the Terraform in `infra/`; `infra/README.md`); `make help` lists all targets. On Linux, `make run` also needs `make linux-gui` (the optional `linux-gui` extra: Qt for pywebview's window; Linux is a dev platform only, not shipped).
+The root `Makefile` wraps these with uv and `.venv`: `make install`, `make test`, `make test T=tests.test_proofreading`, `make run`, `make self-test`; `make corpus A="run"` (the pipeline on the recordings under `tests/corpus/`, stage by stage; `tests/corpus/README.md`); `make corpus-pull`, `make corpus-push` and `make corpus-status` (the recordings and the private cases, to and from their buckets); `make winvm-connect`, `make winvm-stop` and the other `winvm-*` and `tf-*` targets (the Windows test machine and the Terraform in `infra/`; `infra/README.md`); `make help` lists all targets. On Linux, `make run` also needs `make linux-gui` (the optional `linux-gui` extra: Qt for pywebview's window; Linux is a dev platform only, not shipped).
 
 Tests are written with `unittest`; pytest runs them as well. Some tests fail with `ModuleNotFoundError` unless the heavy runtime packages are installed (`natasha`, `pymorphy3`, `numpy`, …). `pip install -e .` installs them. The exact pins live only in `pyproject.toml`.
 

@@ -1,9 +1,10 @@
 # Infrastructure for the developers
 
-This folder describes, as Terraform, what the team keeps in the Google Cloud project `al-alumenans` besides the corpus buckets:
+This folder describes, as Terraform, what the team keeps in the Google Cloud project `al-alumenans`:
 
 - **A Windows test machine** (`windows_vm.tf`, `startup.ps1`). Developers connect to it by remote desktop to test the app on Windows by hand. It is stopped when nobody uses it.
 - **A public bucket of builds** (`builds.tf`). The `publish` job of CI copies the Windows installer and the macOS app there after every run in which all build jobs succeeded. A published build is deleted after 30 days.
+- **The two buckets of the test corpus** (`corpus.tf`). `tests/corpus/README.md` says what they hold and how to copy to and from them. Terraform refuses to delete them.
 
 Every command below is a target of the root `Makefile`, which also holds the project, the zone and the names.
 

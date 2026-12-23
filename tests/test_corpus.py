@@ -5,10 +5,12 @@ has none of them, such as CI today, skips the end-to-end part.
 """
 
 import importlib.util
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
 
@@ -87,6 +89,16 @@ class DiscoveryTests(TemporaryCorpus):
     def test_the_private_part_of_the_corpus_is_not_committed(self):
         ignored = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn("tests/corpus/private/", ignored)
+
+    def test_a_change_to_a_private_case_ends_with_the_command_that_pushes_it(self):
+        private = make_case(self.root / "private", "one")
+        public = make_case(self.root / "public", "two")
+        with redirect_stdout(io.StringIO()) as said:
+            corpus.remind_to_push([public])
+        self.assertEqual(said.getvalue(), "")
+        with redirect_stdout(io.StringIO()) as said:
+            corpus.remind_to_push([public, private])
+        self.assertTrue(said.getvalue().endswith("run: make corpus-push\n"))
 
 
 class OutputTests(TemporaryCorpus):

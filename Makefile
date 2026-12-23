@@ -13,7 +13,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk modules corpus corpus-push corpus-pull corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private tf-services tf-state-bucket tf-init tf-validate tf-plan tf-apply winvm-start winvm-password winvm-connect winvm-stop winvm-fresh worker-help set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test walk modules corpus corpus-push corpus-pull corpus-status corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private tf-services tf-state-bucket tf-init tf-validate tf-plan tf-apply winvm-start winvm-password winvm-connect winvm-stop winvm-fresh worker-help set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -57,11 +57,11 @@ corpus: $(PY) ## Test corpus of real recordings (A="list" | "transcribe" | "run"
 
 # Recordings are in no repository: they are too big. Those of the public
 # cases are in a Google Cloud Storage bucket that anyone can read. The private
-# cases are whole in another bucket, which whoever keeps them names in
-# ALUMENANS_CORPUS_BUCKET (gs://name, no trailing slash); without it the
-# private part is left alone. The two targets below need gcloud. Neither
-# deletes anything, and of two copies of a file the newer one stays.
-CORPUS_PUBLIC_BUCKET := gs://al-alumenans-corpus-public
+# cases are whole in another bucket, which only the people who work on them
+# can read. The targets below need gcloud. None of them deletes anything, and
+# of two copies of a file the newer one stays.
+CORPUS_PUBLIC_BUCKET  := gs://al-alumenans-corpus-public
+CORPUS_PRIVATE_BUCKET := gs://al-alumenans-corpus
 CORPUS_PUBLIC  := tests/corpus/public
 CORPUS_PRIVATE := tests/corpus/private
 CORPUS_RSYNC   := gcloud storage rsync --skip-if-dest-has-newer-mtime
@@ -69,11 +69,28 @@ CORPUS_RSYNC   := gcloud storage rsync --skip-if-dest-has-newer-mtime
 # public case everything but the recording.
 CORPUS_WHOLE   := --exclude='(^|/)out/|\.DS_Store$$'
 CORPUS_AUDIO   := --exclude='^(?!.*\.(m4a|mp3|wav|ogg|mp4)$$)'
-CORPUS_BUCKETS := public $(if $(ALUMENANS_CORPUS_BUCKET),private)
+# A private target begins with this check. Without access to the private
+# bucket, the target says so and does nothing.
+CORPUS_PRIVATE_ACCESS := gcloud storage ls $(CORPUS_PRIVATE_BUCKET) >/dev/null 2>&1 || \
+	{ echo "The private cases are skipped: gcloud cannot read $(CORPUS_PRIVATE_BUCKET)."; exit 0; }
 
-corpus-push: $(CORPUS_BUCKETS:%=corpus-push-%) ## Copy the public recordings, and the private cases, to their buckets
+corpus-push: corpus-push-public corpus-push-private ## Copy the public recordings, and the private cases, to their buckets
 
-corpus-pull: $(CORPUS_BUCKETS:%=corpus-pull-%) ## Copy the public recordings, and the private cases, from their buckets
+corpus-pull: corpus-pull-public corpus-pull-private ## Copy the public recordings, and the private cases, from their buckets
+
+# A dry run of both directions. For each file that a push or a pull would
+# copy, gcloud prints "Would copy <source> to <destination>".
+corpus-status: ## Show which corpus files a push or a pull would copy, and what to run
+	@for way in push pull; do \
+		files=$$($(MAKE) -s corpus-$$way CORPUS_RSYNC='$(CORPUS_RSYNC) --dry-run' 2>&1 \
+			| sed -n -e 's/^Would copy \(.*\) to [a-z]*:\/\/.*/  \1/p' | sed -e 's/file:\/\///' -e 's/#[0-9]*$$//'); \
+		if [ -n "$$files" ]; then \
+			echo "A $$way would copy these files:"; echo "$$files"; \
+			printf '\033[33mRun: make corpus-%s\033[0m\n' $$way; \
+		else \
+			echo "A $$way would copy nothing."; \
+		fi; \
+	done
 
 corpus-push-public:
 	@for manifest in $(wildcard $(CORPUS_PUBLIC)/*/case.toml); do \
@@ -82,18 +99,20 @@ corpus-push-public:
 	done
 
 corpus-push-private:
-	@for manifest in $(wildcard $(CORPUS_PRIVATE)/*/case.toml); do \
+	@$(CORPUS_PRIVATE_ACCESS); \
+	for manifest in $(wildcard $(CORPUS_PRIVATE)/*/case.toml); do \
 		name=$$(basename $$(dirname $$manifest)); \
-		$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(CORPUS_PRIVATE)/$$name $(ALUMENANS_CORPUS_BUCKET)/$$name || exit 1; \
-	done
-	@$(CORPUS_RSYNC) $(CORPUS_WHOLE) $(CORPUS_PRIVATE) $(ALUMENANS_CORPUS_BUCKET)
+		$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(CORPUS_PRIVATE)/$$name $(CORPUS_PRIVATE_BUCKET)/$$name || exit 1; \
+	done; \
+	$(CORPUS_RSYNC) $(CORPUS_WHOLE) $(CORPUS_PRIVATE) $(CORPUS_PRIVATE_BUCKET)
 
 corpus-pull-public:
 	@$(CORPUS_RSYNC) --recursive $(CORPUS_PUBLIC_BUCKET) $(CORPUS_PUBLIC)
 
 corpus-pull-private:
-	@mkdir -p $(CORPUS_PRIVATE)
-	@$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(ALUMENANS_CORPUS_BUCKET) $(CORPUS_PRIVATE)
+	@$(CORPUS_PRIVATE_ACCESS); \
+	mkdir -p $(CORPUS_PRIVATE); \
+	$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(CORPUS_PRIVATE_BUCKET) $(CORPUS_PRIVATE)
 
 # The team's infrastructure in Google Cloud, which infra/ describes and
 # infra/README.md explains: a Windows machine for testing the app over remote
@@ -108,7 +127,7 @@ TF_STATE_BUCKET  := $(GCP_PROJECT)-tfstate
 TF               := terraform -chdir=infra
 TF_ARGS          := -var project_id=$(GCP_PROJECT) -var region=$(GCP_REGION) -var zone=$(WINVM_ZONE) -var vm_name=$(WINVM) \
                     -var developers_group=$(DEVELOPERS_GROUP) -var github_repository=$(GITHUB_REPO) \
-                    -var corpus_bucket=$(CORPUS_PUBLIC_BUCKET:gs://%=%)
+                    -var corpus_public_bucket=$(CORPUS_PUBLIC_BUCKET:gs://%=%) -var corpus_private_bucket=$(CORPUS_PRIVATE_BUCKET:gs://%=%)
 WINVM_GCLOUD     := --project=$(GCP_PROJECT) --zone=$(WINVM_ZONE)
 
 tf-services: ## Once per project: enable the Google Cloud APIs that infra/ needs
