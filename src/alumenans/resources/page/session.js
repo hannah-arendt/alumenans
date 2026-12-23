@@ -252,14 +252,17 @@ function renderStudy(view){
 }
 
 /* Draws the study tab from the session and the progress last heard:
-   without a study the ways into one, with a study its interviews. */
+   without a study the ways into one, with a study its interviews. Until
+   the list of an unlocked study has arrived, the welcome screen stays: if
+   the list cannot be read, the screen says why, and the user can choose
+   another folder there. */
 export function renderSession(){
   const view = SESSION.view;
-  $("studyWelcome").hidden = hasStudy(view);
+  $("studyWelcome").hidden = !!SESSION.study;
   $("studyHome").hidden = !SESSION.study;
   if (SESSION.study){
     renderStudy(view);
-  } else if (!hasStudy(view)){
+  } else {
     /* The first time a language is used its models are downloaded, and
        that takes a while: the window shows the download meanwhile, in
        place of the ways into a study. */
@@ -324,8 +327,11 @@ export function openStudyFolder(folder = ""){
    when the list comes into view. The client applies the reply. */
 export async function refreshStudy(){
   if (!hasStudy(SESSION.view)) return;
+  const first = !SESSION.study;
   try {
     await app.study_view();
+    // An earlier attempt to read the list may have left its error on the welcome screen.
+    if (first) sayProblem("");
   } catch (error){
     sayProblem(error.message || String(error));
   }

@@ -609,7 +609,8 @@ def summaries(
     the error. An interview in another language is one of those.
 
     An unreadable file is reported and not left out: it may be someone's
-    whole interview."""
+    whole interview. A file that was deleted while the folder was being
+    read is left out."""
 
     home = Path(folder).expanduser()
     found = []
@@ -621,8 +622,9 @@ def summaries(
             summary = summarize(item, secret)
             if summary is not None and summary.details.language != language:
                 raise InterviewFileError(t("project.other_language"))
-        except (cipher.CipherError, InterviewFileError) as error:
-            unreadable.append((item.name, str(error)))
+        except (cipher.CipherError, InterviewFileError, OSError, sqlite3.Error) as error:
+            if item.exists():
+                unreadable.append((item.name, str(error)))
             continue
         if summary is not None:
             found.append(summary)
@@ -635,7 +637,8 @@ def summarize(path: str | Path, secret: StudySecret) -> Summary | None:
     converted first; nothing else is changed.
 
     Raises cipher.CipherError for a file this study's password does not
-    open, and InterviewFileError for one made by a newer version."""
+    open, InterviewFileError for one made by a newer version, and
+    FileNotFoundError for one that is no longer there."""
 
     with closing(cipher.connect(path, secret, read_only=True)) as connection:
         version = _schema_version(connection)

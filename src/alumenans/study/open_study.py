@@ -32,15 +32,18 @@ class OpenStudy:
     It holds the study's folder, the secret that decrypts its files, the
     open study file, and the language of its recordings. Every change to
     the study's files goes through it. It keeps no copy of the study's
-    contents: `look` reads them from disk."""
+    contents: `look` reads them from disk. Its methods run one at a time."""
 
     def __init__(self, folder: Path, secret: StudySecret, store: StudyStore, language: Language) -> None:
         self.folder = folder
         self.language = language
         self._secret = secret
         self._store = store
-        # pywebview runs every call from the frontend on a new thread, but the
-        # study file is a single connection, so a lock guards it.
+        # pywebview runs every call from the frontend on a new thread. The
+        # lock lets one method at a time read or change the study's files.
+        # The study file is a single connection, and a method that reads
+        # the folder must not run while another method converts or deletes
+        # one of its files.
         self._lock = threading.Lock()
 
     @classmethod
@@ -116,35 +119,35 @@ class OpenStudy:
         with self._lock:
             title = self._store.load_study()["title"]
             forgotten = self._store.forgotten()
-        found, unreadable = summaries(self.folder, self._secret, self.language.code)
-        entries: list[Worked | Unstarted] = []
-        claimed: set[Path] = set()
-        for summary in found:
-            details = summary.details
-            recording = located(summary.recording_files)
-            claimed.update(recording)
-            entries.append(
-                Worked(
-                    summary.path,
-                    details.name,
-                    summary.recording_files,
-                    recording,
-                    details.duration,
-                    details.stage,
-                    Export(details.export_name, details.exported_at, details.exported_file, summary.exported),
+            found, unreadable = summaries(self.folder, self._secret, self.language.code)
+            entries: list[Worked | Unstarted] = []
+            claimed: set[Path] = set()
+            for summary in found:
+                details = summary.details
+                recording = located(summary.recording_files)
+                claimed.update(recording)
+                entries.append(
+                    Worked(
+                        summary.path,
+                        details.name,
+                        summary.recording_files,
+                        recording,
+                        details.duration,
+                        details.stage,
+                        Export(details.export_name, details.exported_at, details.exported_file, summary.exported),
+                    )
                 )
+            for item in sorted(self.folder.iterdir()):
+                if item.suffix.lower() in media.SUFFIXES and item.resolve() not in claimed:
+                    entries.append(Unstarted(item.resolve()))
+            entries.sort(key=lambda entry: name_order(entry.name))
+            return Study(
+                self.folder,
+                title or self.folder.name,
+                self.language,
+                (*entries, *(Forgotten(**line) for line in forgotten)),
+                tuple(t("api.unreadable_interview", name=name, error=error) for name, error in unreadable),
             )
-        for item in sorted(self.folder.iterdir()):
-            if item.suffix.lower() in media.SUFFIXES and item.resolve() not in claimed:
-                entries.append(Unstarted(item.resolve()))
-        entries.sort(key=lambda entry: name_order(entry.name))
-        return Study(
-            self.folder,
-            title or self.folder.name,
-            self.language,
-            (*entries, *(Forgotten(**line) for line in forgotten)),
-            tuple(t("api.unreadable_interview", name=name, error=error) for name, error in unreadable),
-        )
 
     def rename(self, title: str) -> None:
         """Changes the title of the study."""
@@ -159,21 +162,22 @@ class OpenStudy:
         file holds no interview. If `recording` is given, the interview
         file stores these files as the place of its recording."""
 
-        store = InterviewStore(entry.file, self._secret)
-        try:
-            interview = store.load()
-            details = store.details()
-            if details is not None and details.language != self.language.code:
-                raise InterviewFileError(t("project.other_language"))
-            if interview is None:
+        with self._lock:
+            store = InterviewStore(entry.file, self._secret)
+            try:
+                interview = store.load()
+                details = store.details()
+                if details is not None and details.language != self.language.code:
+                    raise InterviewFileError(t("project.other_language"))
+                if interview is None:
+                    store.close()
+                    return None
+                if recording is not None:
+                    store.remember_recording(recording.paths)
+            except BaseException:
                 store.close()
-                return None
-            if recording is not None:
-                store.remember_recording(recording.paths)
-        except BaseException:
-            store.close()
-            raise
-        return OpenInterview(store, interview, self.language)
+                raise
+            return OpenInterview(store, interview, self.language)
 
     def create_interview(
         self, recording: Recording, result: dict, name: str, instead_of: Worked | None
@@ -191,51 +195,54 @@ class OpenStudy:
         Otherwise the interview gets a new file in the study's folder. If
         `name` is empty, the interview is named after the recording."""
 
-        path = instead_of.file if instead_of else new_interview_path(recording.first, self.folder)
-        store = InterviewStore(path, self._secret)
-        try:
-            was = (store.details() if instead_of else None) or Details()
-            machine = from_machine_turns(result.get("turns") or [])
-            store.create(
-                machine,
-                Details(
-                    recording=str(result.get("source_name") or ""),
-                    duration=float(result.get("duration") or 0.0),
-                    language=self.language.code,
-                    name=name or (instead_of.name if instead_of else recording.first.stem),
-                    export_name=was.export_name,
-                    # -1 is not a revision of the new interview, so a text
-                    # that was saved earlier counts as out of date.
-                    exported_revision=None if was.exported_at is None else -1,
-                    exported_at=was.exported_at,
-                    exported_file=was.exported_file,
-                ),
-            )
-            store.remember_recording(recording.paths)
-        except BaseException:
-            store.close()
-            raise
-        return OpenInterview(store, Interview(transcript=machine), self.language)
+        with self._lock:
+            path = instead_of.file if instead_of else new_interview_path(recording.first, self.folder)
+            store = InterviewStore(path, self._secret)
+            try:
+                was = (store.details() if instead_of else None) or Details()
+                machine = from_machine_turns(result.get("turns") or [])
+                store.create(
+                    machine,
+                    Details(
+                        recording=str(result.get("source_name") or ""),
+                        duration=float(result.get("duration") or 0.0),
+                        language=self.language.code,
+                        name=name or (instead_of.name if instead_of else recording.first.stem),
+                        export_name=was.export_name,
+                        # -1 is not a revision of the new interview, so a text
+                        # that was saved earlier counts as out of date.
+                        exported_revision=None if was.exported_at is None else -1,
+                        exported_at=was.exported_at,
+                        exported_file=was.exported_file,
+                    ),
+                )
+                store.remember_recording(recording.paths)
+            except BaseException:
+                store.close()
+                raise
+            return OpenInterview(store, Interview(transcript=machine), self.language)
 
     def rename_interview(self, entry: Worked, name: str) -> None:
         """Changes the name of an interview. The names of its files do not
         change."""
 
-        store = InterviewStore(entry.file, self._secret)
-        try:
-            store.set_name(name)
-        finally:
-            store.close()
+        with self._lock:
+            store = InterviewStore(entry.file, self._secret)
+            try:
+                store.set_name(name)
+            finally:
+                store.close()
 
     def attach_recording(self, entry: Worked, paths: Sequence[Path]) -> None:
         """Stores these files in an interview file as the place of its
         recording."""
 
-        store = InterviewStore(entry.file, self._secret)
-        try:
-            store.remember_recording(paths)
-        finally:
-            store.close()
+        with self._lock:
+            store = InterviewStore(entry.file, self._secret)
+            try:
+                store.remember_recording(paths)
+            finally:
+                store.close()
 
     def delete_interview(self, entry: Worked, with_recording: bool) -> None:
         """Deletes the file of an interview, and the files of its recording
@@ -246,13 +253,13 @@ class OpenStudy:
         keeps a record of that, under the name of the saved file. (The
         name for export may have changed since the text was saved.)"""
 
-        for path in entry.recording if with_recording else ():
-            path.unlink(missing_ok=True)
-        # The database keeps two more files beside the interview file.
-        for suffix in ("", "-wal", "-shm"):
-            entry.file.with_name(entry.file.name + suffix).unlink(missing_ok=True)
-        if entry.export.at:
-            with self._lock:
+        with self._lock:
+            for path in entry.recording if with_recording else ():
+                path.unlink(missing_ok=True)
+            # The database keeps two more files beside the interview file.
+            for suffix in ("", "-wal", "-shm"):
+                entry.file.with_name(entry.file.name + suffix).unlink(missing_ok=True)
+            if entry.export.at:
                 self._store.add_forgotten(entry.export.file or entry.export.name, entry.export.at)
 
     # -- the vocabulary: words that proofreading does not flag ---------------------

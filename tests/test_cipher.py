@@ -168,6 +168,11 @@ class EncryptedFileTests(unittest.TestCase):
         finally:
             again.close()
 
+    def test_a_read_only_connection_does_not_create_a_file(self):
+        with self.assertRaises(FileNotFoundError):
+            cipher.connect(self.path, self.secret, read_only=True)
+        self.assertFalse(self.path.exists())
+
     def test_a_wrong_key_does_not_open_the_file(self):
         with closing(StudyStore(self.path, self.secret)) as store:
             store.ensure_study("ru")

@@ -388,6 +388,31 @@ class FolderTests(unittest.TestCase):
         )
         self.assertTrue(all(error for _, error in unreadable))
 
+    def test_a_damaged_file_is_reported_and_does_not_hide_the_others(self):
+        self.save("mine.mp3", self.secret)
+        self.save("damaged.mp3", self.secret)
+
+        def damaged(path, secret):
+            if path.name.startswith("damaged"):
+                raise dbapi2.DatabaseError("database disk image is malformed")
+            return summarize(path, secret)
+
+        with patch("alumenans.storage.interview_store.summarize", damaged):
+            found, unreadable = summaries(self.home, self.secret, "ru")
+        self.assertEqual([item.details.recording for item in found], ["mine.mp3"])
+        self.assertEqual(unreadable, [("damaged.interview.alumenans", "database disk image is malformed")])
+
+    def test_a_file_that_was_deleted_meanwhile_is_left_out_and_not_made_again(self):
+        self.save("gone.mp3", self.secret)
+
+        def deleted_first(path, secret):
+            path.unlink()
+            return summarize(path, secret)
+
+        with patch("alumenans.storage.interview_store.summarize", deleted_first):
+            self.assertEqual(summaries(self.home, self.secret, "ru"), ([], []))
+        self.assertEqual(list(self.home.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
