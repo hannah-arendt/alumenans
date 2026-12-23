@@ -94,8 +94,9 @@ resource "google_compute_instance" "windows" {
 
   metadata = {
     windows-startup-script-ps1 = file("${path.module}/startup.ps1")
-    # Install-ALumenans, which startup.ps1 puts on the instance, downloads from here.
-    builds-url = local.builds_url
+    # The commands that startup.ps1 puts on the instance download from these two.
+    builds-url    = local.builds_url
+    corpus-bucket = var.corpus_bucket
   }
 
   resource_policies         = [google_compute_resource_policy.daily_stop.id]

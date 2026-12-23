@@ -27,6 +27,11 @@ variable "github_repository" {
   description = "The GitHub repository, as owner/name, whose workflows may write to the builds bucket."
 }
 
+variable "corpus_bucket" {
+  type        = string
+  description = "Name of the public bucket that holds the test recordings."
+}
+
 variable "machine_type" {
   type    = string
   default = "e2-standard-4"

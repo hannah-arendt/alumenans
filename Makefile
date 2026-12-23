@@ -107,7 +107,8 @@ GITHUB_REPO      := hannah-arendt/alumenans
 TF_STATE_BUCKET  := $(GCP_PROJECT)-tfstate
 TF               := terraform -chdir=infra
 TF_ARGS          := -var project_id=$(GCP_PROJECT) -var region=$(GCP_REGION) -var zone=$(WINVM_ZONE) -var vm_name=$(WINVM) \
-                    -var developers_group=$(DEVELOPERS_GROUP) -var github_repository=$(GITHUB_REPO)
+                    -var developers_group=$(DEVELOPERS_GROUP) -var github_repository=$(GITHUB_REPO) \
+                    -var corpus_bucket=$(CORPUS_PUBLIC_BUCKET:gs://%=%)
 WINVM_GCLOUD     := --project=$(GCP_PROJECT) --zone=$(WINVM_ZONE)
 
 tf-services: ## Once per project: enable the Google Cloud APIs that infra/ needs

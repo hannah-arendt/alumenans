@@ -41,6 +41,10 @@ A branch has a build once CI has run for it. For a branch that has no pull reque
 
 Windows does not show its warning about a file from the internet for a build that was downloaded this way. To see what a tester sees, download the installer in Edge from the address below.
 
+## Test recordings on the machine
+
+In PowerShell on the machine, `Get-ALumenansCorpus` downloads the public test recordings into the folder "ALumenans corpus" in your Documents. The recordings lie directly in that folder, so you can create a study in it.
+
 ## Builds for testers
 
 A published build has a stable address that needs no sign-in:

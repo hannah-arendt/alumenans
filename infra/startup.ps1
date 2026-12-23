@@ -7,12 +7,18 @@ $ErrorActionPreference = "Stop"
 # Windows PowerShell draws a progress bar that makes a large download many times slower.
 $ProgressPreference = "SilentlyContinue"
 
-# Install-ALumenans is a command for every user of the machine. Windows
-# PowerShell loads a module from this folder when one of its commands is first
-# called.
+# Install-ALumenans and Get-ALumenansCorpus are commands for every user of the
+# machine. Windows PowerShell loads a module from this folder when one of its
+# commands is first called.
 $module = Join-Path $env:ProgramFiles "WindowsPowerShell\Modules\ALumenansTest"
 New-Item -ItemType Directory -Path $module -Force | Out-Null
 Set-Content -Path (Join-Path $module "ALumenansTest.psm1") -Value @'
+# Reads a value that Terraform put into the metadata of the instance.
+function Get-InstanceAttribute([string]$Name) {
+    $attributes = "http://metadata.google.internal/computeMetadata/v1/instance/attributes"
+    Invoke-RestMethod -Uri "$attributes/$Name" -Headers @{ "Metadata-Flavor" = "Google" }
+}
+
 function Install-ALumenans {
     <#
     .SYNOPSIS
@@ -32,9 +38,7 @@ function Install-ALumenans {
     $ErrorActionPreference = "Stop"
     $ProgressPreference = "SilentlyContinue"
 
-    # The instance's metadata names the address of the published builds.
-    $metadata = "http://metadata.google.internal/computeMetadata/v1/instance/attributes"
-    $builds = Invoke-RestMethod -Uri "$metadata/builds-url" -Headers @{ "Metadata-Flavor" = "Google" }
+    $builds = Get-InstanceAttribute "builds-url"
     $folder = if ($Commit) { "commits/$Commit" } else { "branches/$Branch" }
     $installer = Join-Path $env:TEMP "ALumenans-Setup.exe"
     $response = Invoke-WebRequest -Uri "$builds/$folder/ALumenans-Setup.exe" -OutFile $installer -PassThru -UseBasicParsing
@@ -48,6 +52,29 @@ function Install-ALumenans {
     if ($setup.ExitCode -ne 0) { throw "The installer exited with code $($setup.ExitCode)." }
     Start-Process -FilePath (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\ALumenans.lnk")
 }
+
+function Get-ALumenansCorpus {
+    <#
+    .SYNOPSIS
+    Downloads the public test recordings into the folder "ALumenans corpus" in the current user's Documents.
+    #>
+    $ErrorActionPreference = "Stop"
+    $ProgressPreference = "SilentlyContinue"
+
+    $bucket = Get-InstanceAttribute "corpus-bucket"
+    # The recordings go into one folder, without the folders of their cases,
+    # so that the folder can be opened as a study.
+    $folder = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "ALumenans corpus"
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    $listing = Invoke-RestMethod -Uri "https://storage.googleapis.com/storage/v1/b/$bucket/o?fields=items(name)"
+    foreach ($object in $listing.items) {
+        $file = Join-Path $folder (Split-Path $object.name -Leaf)
+        Invoke-WebRequest -Uri "https://storage.googleapis.com/$bucket/$($object.name)" -OutFile $file -UseBasicParsing
+    }
+    Write-Host "The recordings are in $folder."
+}
+
+Export-ModuleMember -Function Install-ALumenans, Get-ALumenansCorpus
 '@
 
 # Windows Server leaves the audio service disabled, and the app plays recordings.
