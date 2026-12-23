@@ -32,18 +32,18 @@ class OpenStudy:
     It holds the study's folder, the secret that decrypts its files, the
     open study file, and the language of its recordings. Every change to
     the study's files goes through it. It keeps no copy of the study's
-    contents: `look` reads them from disk. Its methods run one at a time."""
+    contents: `look` reads them from disk. A lock serializes its methods."""
 
     def __init__(self, folder: Path, secret: StudySecret, store: StudyStore, language: Language) -> None:
         self.folder = folder
         self.language = language
         self._secret = secret
         self._store = store
-        # pywebview runs every call from the frontend on a new thread. The
-        # lock lets one method at a time read or change the study's files.
-        # The study file is a single connection, and a method that reads
-        # the folder must not run while another method converts or deletes
-        # one of its files.
+        # pywebview runs every call from the frontend on a new thread, so
+        # this lock serializes the methods. The study file is a single
+        # connection, and a method that reads the folder must not run
+        # concurrently with a method that converts or deletes one of its
+        # files.
         self._lock = threading.Lock()
 
     @classmethod
@@ -157,13 +157,24 @@ class OpenStudy:
 
     # -- the interviews -------------------------------------------------------------
 
+    def _existing(self, entry: Worked) -> InterviewStore:
+        """Returns the store of an interview's file. Raises StudyError if
+        the file is no longer there: a store creates a file that is
+        missing, and a deleted interview must not come back as an empty
+        file."""
+
+        if not entry.file.is_file():
+            raise StudyError(t("api.work_file_not_found"))
+        return InterviewStore(entry.file, self._secret)
+
     def open_interview(self, entry: Worked, recording: Recording | None) -> OpenInterview | None:
         """Opens an interview of the study for work. Returns None if its
         file holds no interview. If `recording` is given, the interview
-        file stores these files as the place of its recording."""
+        file stores these files as the place of its recording. Raises
+        StudyError if the file is no longer there."""
 
         with self._lock:
-            store = InterviewStore(entry.file, self._secret)
+            store = self._existing(entry)
             try:
                 interview = store.load()
                 details = store.details()
@@ -224,10 +235,11 @@ class OpenStudy:
 
     def rename_interview(self, entry: Worked, name: str) -> None:
         """Changes the name of an interview. The names of its files do not
-        change."""
+        change. Raises StudyError if the interview's file is no longer
+        there."""
 
         with self._lock:
-            store = InterviewStore(entry.file, self._secret)
+            store = self._existing(entry)
             try:
                 store.set_name(name)
             finally:
@@ -235,10 +247,11 @@ class OpenStudy:
 
     def attach_recording(self, entry: Worked, paths: Sequence[Path]) -> None:
         """Stores these files in an interview file as the place of its
-        recording."""
+        recording. Raises StudyError if the interview's file is no longer
+        there."""
 
         with self._lock:
-            store = InterviewStore(entry.file, self._secret)
+            store = self._existing(entry)
             try:
                 store.remember_recording(paths)
             finally:

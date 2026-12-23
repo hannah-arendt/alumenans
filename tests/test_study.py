@@ -77,7 +77,7 @@ class HelperTests(unittest.TestCase):
 
 
 class OpenStudyTests(unittest.TestCase):
-    """The methods of the handle run one at a time."""
+    """The lock of the handle serializes its methods."""
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -104,6 +104,18 @@ class OpenStudyTests(unittest.TestCase):
             for look in looks:
                 look.join()
         self.assertEqual(overlapped, [False, False])
+
+    def test_an_interview_whose_file_is_gone_is_refused_and_its_file_is_not_made_again(self):
+        gone = Worked(self.folder / "anna.interview.alumenans", "Anna", (), (), 10.0, "proofreading", Export())
+        for name, act in (
+            ("open", lambda: self.study.open_interview(gone, None)),
+            ("rename", lambda: self.study.rename_interview(gone, "Other")),
+            ("attach", lambda: self.study.attach_recording(gone, [self.folder / "anna.m4a"])),
+        ):
+            with self.subTest(name):
+                with self.assertRaises(StudyError):
+                    act()
+                self.assertFalse(gone.file.exists())
 
     def test_a_deletion_waits_for_a_look_that_is_under_way(self):
         file = self.folder / "anna.interview.alumenans"

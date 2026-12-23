@@ -124,7 +124,7 @@ The `study` and the `interview` in a state are mutable [**handles**](#handle). A
 
 The session closes a handle when it enters a state that does not hold it. Nothing else closes a study or an interview.
 
-`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo. `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (tts method `look()` reads the folder and returns a `Study`).
+`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo. `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (its method `look()` reads the folder and returns a `Study`).
 
 ### Operations
 
@@ -218,9 +218,9 @@ Every reply has an `ok` field. A reply that is not ok also has a `kind`, which t
 
 ### Concurrency
 
-pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. Operations that do not change the state run without the lock. This is acceptable because transitions are short. The two things that take long, downloading models and transcribing, do not run inside a transition (see [jobs](#jobs) below). The slowest transitions are opening and decrypting an interview file, and checking a password.
+pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. This is acceptable because transitions are short. The two things that take long, downloading models and transcribing, do not run inside a transition (see [jobs](#jobs) below). The slowest transitions are opening and decrypting an interview file, and checking a password. There is one exception: a transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
 
-There is one exception. A transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
+Operations that do not change the state run without the lock. To maintain a consistent view of the study files, both handles (the study handle and the interview handle) have their own, separate locks that protect all file operations. For example, `study_view` is a plain operation, and `OpenStudy` ensures that its look at the study's folder does not run concurrently with the deletion of one of its files.
 
 ### Jobs
 
