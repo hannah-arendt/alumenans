@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from typing import Iterable, Sequence
 
 from alumenans.document import editing
-from alumenans.document.editing import Edit, EditError, follow_span
+from alumenans.document.editing import Edit, EditError, MergeTurns, ReplaceWords, SplitTurn, follow_span
 from alumenans.document.transcript import (
     InvalidTranscript,
     Span,
@@ -149,6 +149,49 @@ def retext(interview: Interview, turn_id: TurnId, text: str) -> Interview:
     """Makes a turn read `text`; the decisions follow."""
 
     return follow(interview, *editing.retext(interview.transcript, turn_id, text))
+
+
+def replace_spans(interview: Interview, replacements: Sequence[tuple[Span, str]]) -> Interview:
+    """Puts new text in place of the words of each span, one span after
+    another; the decisions follow. Each span lies inside one turn.
+
+    Text that is only punctuation, a comma say, is not a word by itself:
+    it is attached to the word in front of the span. At the start of a
+    turn there is no such word, and the punctuation is dropped."""
+
+    for span, text in replacements:
+        index, first, last = _place(interview.transcript, span)
+        turn = interview.transcript.turns[index]
+        count = last - first + 1
+        texts = text.split()
+        if texts and not any(letters(word) for word in texts):
+            if first == 0:
+                texts = []
+            else:
+                first -= 1
+                count += 1
+                texts = [turn.words[first].text + "".join(texts)]
+        interview = edit(interview, ReplaceWords(turn.id, first, count, tuple(texts)))
+    return interview
+
+
+def split_at(interview: Interview, turn_id: TurnId, before: str, after: str) -> Interview:
+    """Makes a turn read `before` followed by `after`, and cuts it in
+    two between them; the decisions follow. The cut may be inside what
+    was one word, and the two texts may differ from what the turn read."""
+
+    at = len(before.split())
+    return edit(retext(interview, turn_id, f"{before} {after}"), SplitTurn(turn_id, at))
+
+
+def merge_into_previous(interview: Interview, turn_id: TurnId) -> Interview:
+    """Joins a turn to the one before it, which must be by the same
+    speaker; the decisions follow."""
+
+    index = interview.transcript.turn_indexes.get(turn_id)
+    if not index:
+        raise EditError(f"no turn before turn {turn_id}")
+    return edit(interview, MergeTurns(interview.transcript.turns[index - 1].id))
 
 
 def follow(interview: Interview, transcript: Transcript, mapping: editing.Mapping) -> Interview:

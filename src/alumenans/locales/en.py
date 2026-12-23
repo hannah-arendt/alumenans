@@ -69,6 +69,7 @@ MESSAGES = {
     'study.other_study': 'The file belongs to another study or is protected by another password.',
     'study.password_too_short': 'The password must be at least {n} characters long.',
     'study.wrong_password': 'Wrong password.',
+    'detection.load_failed': 'The models that find personal data could not be loaded: {error}',
     'models.failed': 'Could not download the models.',
     'models.incomplete': 'The model {name} did not download in full.',
     'models.downloading_part': '{arrived} of {total}',

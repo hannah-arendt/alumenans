@@ -74,6 +74,12 @@ class Place:
         return f"s{self.speaker}" if self.span is None else f"w{self.span[0]}-{self.span[1]}"
 
 
+def entity_key(entity: EntityId) -> str:
+    """Returns the key of the group of a saved entity: "e5" for entity 5."""
+
+    return f"e{entity}"
+
+
 @dataclass(frozen=True, slots=True)
 class Group:
     # None for a group nobody saved: all its places are free.
@@ -96,7 +102,7 @@ class Group:
         """What the page calls it by: "e5" for entity 5; a group nobody
         saved is called by its first place."""
 
-        return f"e{self.entity.id}" if self.entity else self.places[0].key
+        return entity_key(self.entity.id) if self.entity else self.places[0].key
 
     @property
     def free(self) -> tuple[Place, ...]:

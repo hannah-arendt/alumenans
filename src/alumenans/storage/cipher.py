@@ -131,13 +131,19 @@ def connect(
     read_only: bool = False,
     timeout: float = 10,
 ) -> sqlite3.Connection:
-    """Opens (or creates) an encrypted database of the study.
+    """Opens an encrypted database of the study, and creates the file if
+    there is none.
+
+    A read-only connection changes nothing on disk, so it does not create
+    the file either: it raises FileNotFoundError if there is none.
 
     A file that already exists is checked first: a plaintext SQLite file, or
     one made with another study's salt, gets its own message instead of the
     generic "wrong password"."""
 
     target = Path(path).expanduser()
+    if read_only and not target.is_file():
+        raise FileNotFoundError(str(target))
     exists = target.is_file() and target.stat().st_size > 0
     if exists and read_salt(target) != secret.salt:
         raise OtherStudy()

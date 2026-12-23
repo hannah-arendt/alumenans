@@ -45,6 +45,7 @@ from alumenans.operations import recording as recording_operations
 from alumenans.operations import study as study_operations
 from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server
 from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
+from alumenans.study.open_study import OpenStudy
 from alumenans.window import Window
 
 PASSWORD = "a long password"
@@ -84,8 +85,9 @@ const thrown = async call => {
 """
 
 # Each stage is the body of an async function in the page; FOLDER and
-# PASSWORD are put in as text. Between the two, Python makes an interview
-# file in the study, of a recording that is not there.
+# PASSWORD are put in as text. After the first, Python makes an interview
+# file in the study, of a recording that is not there, and makes the next
+# look at the study's folder fail.
 NEW_STUDY = r"""
 const opening = session.openStudyFolder(FOLDER);
 await password(PASSWORD);
@@ -96,8 +98,21 @@ note("while models are downloaded, the welcome screen shows the download in plac
      [$("studyWelcomeWays").hidden, download.querySelector(".progress-message").textContent,
       download.querySelector(".progress-fill").style.width, !!download.querySelector(".job-stop")]);
 await opening;
-await until("the study", () => state() === "unlocked");
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
 note("a new study is created and unlocked", [state(), $("transcribeError").textContent]);
+"""
+
+WITHOUT_A_LIST = r"""
+const opening = session.openStudyFolder(FOLDER);
+await password(PASSWORD);
+await opening;
+await until("the complaint", () => state() === "unlocked" && $("welcomeError").textContent !== "");
+note("if the study's list cannot be read, the welcome screen says why and offers another folder",
+     [$("studyWelcome").hidden, $("studyHome").hidden, $("welcomeError").textContent, $("studyWelcomeWays").hidden]);
+$("tabStudy").click();
+await until("the list", () => session.SESSION.study);
+note("the list is shown once it can be read, and the complaint is gone",
+     [$("studyWelcome").hidden, $("studyHome").hidden, $("transcribeError").textContent]);
 """
 
 THE_REST = r"""
@@ -109,8 +124,8 @@ await until("the complaint", () => $("studyPassword").open && !$("studyPassError
 note("a wrong password is asked for again", $("studyPassError").textContent !== "");
 await password(PASSWORD);
 await opening;
-await until("the study", () => state() === "unlocked");
-const listed = () => session.SESSION.view.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
+const listed = () => session.SESSION.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
 note("the study lists its interviews: one has no recording, two have no work", listed());
 note("the bar is the study's, and has no interview yet", [$("tabStudy").textContent, $("barInterview").hidden, $("hints").hidden]);
 const inList = name => [...$("studyList").querySelectorAll(".study-item")]
@@ -295,7 +310,7 @@ naming.value = "Anna, first";
 naming.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
 await until("the name", () => listed()[0][0] === "Anna, first");
 note("renamed in the list, it is called so in the bar too", [$("barName").textContent, !!inList("Anna, first")]);
-await app.open_interview(session.SESSION.view.study.interviews[2].key);
+await app.open_interview(session.SESSION.study.interviews[2].key);
 await until("the other recording", () => state() === "chosen");
 inList("Anna, first").click();
 await until("the interview again", () => state() === "open" && !$("exportView").hidden && exporting.EXPORT.info, 120000);
@@ -463,6 +478,10 @@ EXPECTED = {
         True, "Downloading the models", "50%", True,
     ],
     "a new study is created and unlocked": ["unlocked", ""],
+    "if the study's list cannot be read, the welcome screen says why and offers another folder": [
+        False, True, "the folder cannot be read", False,
+    ],
+    "the list is shown once it can be read, and the complaint is gone": [True, False, ""],
     "choosing the folder again locks the study": True,
     "a wrong password is asked for again": True,
     "the study lists its interviews: one has no recording, two have no work": [
@@ -621,7 +640,8 @@ def make_interview(study) -> None:
         ]
         return {"speaker": speaker, "words": words}
 
-    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study.secret)
+    # Written behind the study's back, as a file that was already there.
+    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study._secret)
     try:
         store.create(
             from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),
@@ -629,6 +649,18 @@ def make_interview(study) -> None:
         )
     finally:
         store.close()
+
+
+def fail_the_next_look() -> None:
+    """Makes the next look at the study's folder fail, and only that one."""
+
+    look = OpenStudy.look
+
+    def fail(study):
+        OpenStudy.look = look
+        raise OSError("the folder cannot be read")
+
+    OpenStudy.look = fail
 
 
 def walk(window, api, folder: Path, failures: list[str]) -> None:
@@ -664,6 +696,8 @@ def walk(window, api, folder: Path, failures: list[str]) -> None:
         stage(NEW_STUDY)
         if not failures:
             make_interview(api._session.state.study)
+            fail_the_next_look()
+            stage(WITHOUT_A_LIST)
             stage(THE_REST)
         for name in EXPECTED:
             if name not in reported:

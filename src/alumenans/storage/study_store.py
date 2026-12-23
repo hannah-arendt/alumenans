@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS forgotten (
 );
 """
 
+# The study of the file, in a query: a study file holds one study.
+_STUDY = "(SELECT id FROM study ORDER BY created_at LIMIT 1)"
+
+
 class StudyError(RuntimeError):
     """A study file error that can be shown to the person."""
 
@@ -126,13 +130,6 @@ class StudyStore:
                 self._connection.close()
             self._connection = None
 
-    def __enter__(self) -> "StudyStore":
-        self.connect()
-        return self
-
-    def __exit__(self, *_exception) -> None:
-        self.close()
-
     # -- the study itself --------------------------------------------------
 
     def ensure_study(self, language: str | None = None) -> str:
@@ -157,16 +154,16 @@ class StudyStore:
             )
         return identifier
 
-    def set_title(self, study_id: str, title: str) -> None:
+    def set_title(self, title: str) -> None:
         connection = self.connect()
         with connection:
             connection.execute(
-                "UPDATE study SET title = ?, updated_at = ? WHERE id = ?", (title, time.time(), study_id)
+                f"UPDATE study SET title = ?, updated_at = ? WHERE id = {_STUDY}", (title, time.time())
             )
 
     # -- study vocabulary --------------------------------------------------
 
-    def add_word(self, study_id: str, word: str, source: str = "proofreading") -> str:
+    def add_word(self, word: str) -> str:
         """A field word: «задонатить» ("to donate"), «отписка»
         ("unsubscribing"). Not a name or a title."""
 
@@ -177,26 +174,25 @@ class StudyStore:
         with connection:
             connection.execute(
                 "INSERT OR IGNORE INTO study_words (study_id, word, source, added_at)"
-                " VALUES (?, ?, ?, ?)",
-                (study_id, clean, str(source or ""), time.time()),
+                f" VALUES ({_STUDY}, ?, 'proofreading', ?)",
+                (clean, time.time()),
             )
         return clean
 
-    def words(self, study_id: str) -> list[str]:
+    def words(self) -> list[str]:
         return [
             line["word"]
             for line in self.connect().execute(
-                "SELECT word FROM study_words WHERE study_id = ? ORDER BY word",
-                (study_id,),
+                f"SELECT word FROM study_words WHERE study_id = {_STUDY} ORDER BY word"
             )
         ]
 
-    def remove_word(self, study_id: str, word: str) -> None:
+    def remove_word(self, word: str) -> None:
         connection = self.connect()
         with connection:
             connection.execute(
-                "DELETE FROM study_words WHERE study_id = ? AND word = ?",
-                (study_id, str(word or "")),
+                f"DELETE FROM study_words WHERE study_id = {_STUDY} AND word = ?",
+                (str(word or ""),),
             )
 
     # -- interviews that were saved for others and deleted ---------------------

@@ -16,7 +16,8 @@ from pathlib import Path
 
 
 from alumenans import server
-from alumenans.session import Chosen, NoStudy, Recording, Session
+from alumenans.session import Chosen, NoStudy, Session
+from alumenans.study.recording import Recording
 from alumenans.server import ByteRange, Unsatisfiable
 
 

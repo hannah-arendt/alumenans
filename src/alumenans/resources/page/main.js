@@ -59,7 +59,6 @@ import {
   placeMarkHint,
   redoAnon,
   renderAnon,
-  renderSetup,
   undoAnon
 } from "./anonymization.js";
 import {forgetEditedFlags} from "./marks.js";
@@ -391,5 +390,4 @@ document.addEventListener("mousedown", event => {
 $("speakerCount").value = "2";
 
 renderAnon();
-renderSetup();
 renderSession();

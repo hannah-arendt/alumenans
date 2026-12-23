@@ -6,7 +6,7 @@ import {app} from "./client.js";
 import {SESSION} from "./session.js";
 import {PROOF} from "./transcript.js";
 import {PLAYER, attachProofAudio, proofAudio} from "./player.js";
-import {ANON, ensureAnonymizerReady} from "./anonymization.js";
+import {ANON} from "./anonymization.js";
 import {hasSpeaker, nextUndecided} from "./groups.js";
 import {hintsFor} from "./hints.js";
 
@@ -40,7 +40,6 @@ export function switchMode(mode){
   } else if (!proofAudio().paused){
     proofAudio().pause();
   }
-  if (mode !== "study") ensureAnonymizerReady();
   /* The interview remembers the tab it is on, and opens there next time. */
   const stage = MODES[mode].stage;
   if (stage && stage !== PROOF.stage){
@@ -57,9 +56,9 @@ export function renderBar(){
   const view = SESSION.view;
   const mode = currentMode();
   const open = view.state === "open" && PROOF.turns.length > 0;
-  $("tabStudy").textContent = view.study ? view.study.title : tr("bar.study");
+  $("tabStudy").textContent = SESSION.study ? SESSION.study.title : tr("bar.study");
   $("barInterview").hidden = $("barSteps").hidden = !open;
-  const line = open && view.study.interviews.find(item => item.project === view.interview);
+  const line = open && SESSION.study && SESSION.study.interviews.find(item => item.project === view.interview);
   $("barName").textContent = $("barName").title = line ? line.name : "";
   /* A step made in the other tab is taken back there: the button wears
      that tab's number, and the first press only goes there. */

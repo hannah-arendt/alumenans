@@ -6,7 +6,7 @@ import {renderBar, switchMode} from "./tabs.js";
 import {PROOF, takeTranscript} from "./transcript.js";
 import {attachProofAudio} from "./player.js";
 import {renderProof, resetProofreading, runProofreading} from "./proofreading.js";
-import {openAnonymizer, renderSetup, searchPersonalData} from "./anonymization.js";
+import {openAnonymizer} from "./anonymization.js";
 import {openExport} from "./export.js";
 import {ask, askStudyPassword} from "./dialogs.js";
 import {drawJob} from "./job.js";
@@ -19,6 +19,10 @@ import {drawJob} from "./job.js";
    nothing about the session itself. */
 export const SESSION = {
   view:{version:-1, state:"none"},
+  /* The unlocked study as the application last told it: its title and the
+     list of its interviews. It is null without a study, and for a moment
+     after one is unlocked, until the page has asked for it. */
+  study:null,
   // The interview file whose transcript the page holds, or is fetching.
   interview:"",
   // Whether the application can be asked yet.
@@ -26,11 +30,10 @@ export const SESSION = {
 };
 
 /* What changes without the page asking, as last heard: the running job
-   (a download or a transcription) and the loading of the detectors. */
+   (a download or a transcription). */
 export const PROGRESS = {
   // The job's snapshot, or null when no job runs.
   job:null,
-  detectors:{stage:"idle", error:null},
   watching:false,
   clock:null
 };
@@ -47,7 +50,11 @@ const JOB_PLACE = {
 export function applySession(view){
   const before = SESSION.view;
   SESSION.view = view;
-  if (view.study && !before.study) void loadStudyWords();
+  if (!hasStudy(view)) SESSION.study = null;
+  if (hasStudy(view) && !hasStudy(before)) void loadStudyWords();
+  /* The list is not part of the view. A change of the state may have
+     changed it (a transcription made an interview, say), so the page asks. */
+  if (hasStudy(view) && view.state !== before.state) void refreshStudy();
   if (view.state === "open"){
     if (view.interview !== SESSION.interview) void showInterview(view);
   } else if (SESSION.interview){
@@ -65,6 +72,17 @@ export function applySession(view){
   if (view.state !== before.state) PROGRESS.job = null;
   renderSession();
   watch();
+}
+
+/* The states in which a study is unlocked. */
+const hasStudy = view => ["unlocked", "chosen", "transcribing", "open"].includes(view.state);
+
+/* Takes the study as the application tells it, and draws it. The client
+   calls this for every reply that carries one. */
+export function applyStudy(study){
+  if (!hasStudy(SESSION.view) || study.folder !== SESSION.view.folder) return;   // the session moved on meanwhile
+  SESSION.study = study;
+  renderSession();
 }
 
 /* Fetches the interview the application has open and shows it on the tab
@@ -99,8 +117,7 @@ function sayProblem(text){
 /* One timer asks the application how far things have come, and only while
    something is under way that ends by itself. */
 export function watch(){
-  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state)
-    || PROGRESS.detectors.stage === "models";
+  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state);
   if (PROGRESS.watching || !underWay) return;
   PROGRESS.watching = true;
   setTimeout(async () => {
@@ -119,15 +136,8 @@ export async function hear(){
   } catch (error){
     return;
   }
-  const loading = PROGRESS.detectors.stage;
   PROGRESS.job = reply.job;
-  PROGRESS.detectors = reply.detectors;
   renderSession();
-  renderSetup();
-  // The detectors have arrived: the text can be searched now.
-  const settled = ["done", "failed"].includes(PROGRESS.detectors.stage);
-  const searching = !$("anonymizerView").hidden || !$("exportView").hidden;
-  if (loading !== PROGRESS.detectors.stage && settled && searching) void searchPersonalData();
 }
 
 /* Draws the running job in the place of its state, and hides the place
@@ -150,7 +160,7 @@ const stem = name => name.replace(/\.[^.]+$/, "");
    chosen recording if it lies outside the study's folder: the list of the
    folder does not have it. */
 function listedInterviews(view){
-  const items = view.study.interviews;
+  const items = SESSION.study.interviews;
   const recording = view.state === "open" ? null : view.recording;
   if (!recording || items.some(item => item.paths[0] === recording.key)) return items;
   return [...items, {
@@ -181,7 +191,7 @@ function recordingOf(item){
 const LIST = {drawn:"", chosen:""};
 
 function renderStudy(view){
-  const study = view.study;
+  const study = SESSION.study;
   const transcribing = view.state === "transcribing";
   const recording = view.state === "open" ? null : view.recording;
   const items = listedInterviews(view);
@@ -242,12 +252,15 @@ function renderStudy(view){
 }
 
 /* Draws the study tab from the session and the progress last heard:
-   without a study the ways into one, with a study its interviews. */
+   without a study the ways into one, with a study its interviews. Until
+   the list of an unlocked study has arrived, the welcome screen stays: if
+   the list cannot be read, the screen says why, and the user can choose
+   another folder there. */
 export function renderSession(){
   const view = SESSION.view;
-  $("studyWelcome").hidden = !!view.study;
-  $("studyHome").hidden = !view.study;
-  if (view.study){
+  $("studyWelcome").hidden = !!SESSION.study;
+  $("studyHome").hidden = !SESSION.study;
+  if (SESSION.study){
     renderStudy(view);
   } else {
     /* The first time a language is used its models are downloaded, and
@@ -310,12 +323,21 @@ export function openStudyFolder(folder = ""){
   });
 }
 
-/* Looks at the study's folder again: asked when the list comes into view. */
-export function refreshStudy(){
-  if (["unlocked", "chosen", "open"].includes(SESSION.view.state)) return asking(() => app.study_refresh());
+/* Asks for the study as it is on disk now: when the state changes, and
+   when the list comes into view. The client applies the reply. */
+export async function refreshStudy(){
+  if (!hasStudy(SESSION.view)) return;
+  const first = !SESSION.study;
+  try {
+    await app.study_view();
+    // An earlier attempt to read the list may have left its error on the welcome screen.
+    if (first) sayProblem("");
+  } catch (error){
+    sayProblem(error.message || String(error));
+  }
 }
 
-const itemOf = key => SESSION.view.study ? listedInterviews(SESSION.view).find(item => item.key === key) : null;
+const itemOf = key => SESSION.study ? listedInterviews(SESSION.view).find(item => item.key === key) : null;
 
 /* A click on a line of the list: its work opens if there is any, and
    otherwise its recording is chosen. What is left of a deleted interview
@@ -359,7 +381,7 @@ export function stopJob(){
 }
 
 export function renameStudy(){
-  editInPlace($("studyTitle"), SESSION.view.study.title, title => void asking(() => app.study_rename(title)));
+  editInPlace($("studyTitle"), SESSION.study.title, title => void asking(() => app.study_rename(title)));
 }
 
 /* ---------- the menu of an interview's line ---------- */
@@ -457,7 +479,7 @@ export const LAST_STUDY = {folder:"", name:""};
 
 function renderLastStudy(){
   const button = $("btnLastStudy");
-  button.hidden = !LAST_STUDY.folder || !!SESSION.view.study || SESSION.view.state === "preparing";
+  button.hidden = !LAST_STUDY.folder || hasStudy(SESSION.view) || SESSION.view.state === "preparing";
   button.textContent = tr("study.reopen_last", {name: LAST_STUDY.name});
   button.title = LAST_STUDY.folder;
 }

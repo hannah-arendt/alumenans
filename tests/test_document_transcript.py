@@ -13,7 +13,6 @@ from alumenans.document.transcript import (
     changed_turns,
     divide_time,
     from_machine_turns,
-    occurrences,
     span_words,
     validate,
     word_ranges,
@@ -172,10 +171,6 @@ class ReadingTests(unittest.TestCase):
         validate(transcript)
         self.assertEqual(len(transcript.turns), 3)
         self.assertEqual([word.text for word in span_words(transcript, (2, 3))], ["как", "дела?"])
-
-    def test_occurrences_ignore_case_and_punctuation(self):
-        transcript = from_machine_turns([machine_turn(1, "Море, морем и «море». Марем")])
-        self.assertEqual(occurrences(transcript, "море"), [1, 4])
 
     def test_only_the_edited_turn_counts_as_changed(self):
         before = sample()

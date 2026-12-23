@@ -179,6 +179,19 @@ class Details:
     exported_file: str | None = None
 
 
+@dataclass(frozen=True)
+class Summary:
+    """What the list of a study's interviews shows about one interview file."""
+
+    path: Path
+    details: Details
+    # Whether the anonymized text that was saved is of the interview as it
+    # stands now.
+    exported: bool
+    # Where the files of the recording should be.
+    recording_files: tuple[str, ...]
+
+
 class InterviewStore:
     def __init__(self, path: str | Path, secret: StudySecret) -> None:
         self.path = Path(path).expanduser()
@@ -588,13 +601,16 @@ def new_interview_path(media_path: str | Path, folder: str | Path) -> Path:
     return path
 
 
-def summaries(folder: str | Path, secret: StudySecret, language: str) -> tuple[list[dict], list[dict]]:
+def summaries(
+    folder: str | Path, secret: StudySecret, language: str
+) -> tuple[list[Summary], list[tuple[str, str]]]:
     """The interviews in the folder of a study in this language, and the
-    interview files that can't be read, each with its `name` and the
-    `error`. An interview in another language is one of those.
+    interview files that can't be read, each as the name of the file and
+    the error. An interview in another language is one of those.
 
     An unreadable file is reported and not left out: it may be someone's
-    whole interview."""
+    whole interview. A file that was deleted while the folder was being
+    read is left out."""
 
     home = Path(folder).expanduser()
     found = []
@@ -604,23 +620,25 @@ def summaries(folder: str | Path, secret: StudySecret, language: str) -> tuple[l
             continue
         try:
             summary = summarize(item, secret)
-            if summary is not None and summary["language"] != language:
+            if summary is not None and summary.details.language != language:
                 raise InterviewFileError(t("project.other_language"))
-        except (cipher.CipherError, InterviewFileError) as error:
-            unreadable.append({"name": item.name, "error": str(error)})
+        except (cipher.CipherError, InterviewFileError, OSError, sqlite3.Error) as error:
+            if item.exists():
+                unreadable.append((item.name, str(error)))
             continue
         if summary is not None:
             found.append(summary)
     return found, unreadable
 
 
-def summarize(path: str | Path, secret: StudySecret) -> dict | None:
+def summarize(path: str | Path, secret: StudySecret) -> Summary | None:
     """What the list of interviews shows about one existing file. None for
     a file that holds no interview yet. A file of an earlier schema is
     converted first; nothing else is changed.
 
     Raises cipher.CipherError for a file this study's password does not
-    open, and InterviewFileError for one made by a newer version."""
+    open, InterviewFileError for one made by a newer version, and
+    FileNotFoundError for one that is no longer there."""
 
     with closing(cipher.connect(path, secret, read_only=True)) as connection:
         version = _schema_version(connection)
@@ -638,21 +656,12 @@ def summarize(path: str | Path, secret: StudySecret) -> dict | None:
             return None
         details = Details(*row)
         [revision] = connection.execute("SELECT revision FROM document").fetchone()
-        return {
-            "path": str(path),
-            "recording": details.recording,
-            # How long the recording was when it was transcribed.
-            "duration": details.duration,
-            "language": details.language,
-            "name": details.name,
-            "stage": details.stage,
-            "export_name": details.export_name,
-            "exported_at": details.exported_at,
-            "exported_file": details.exported_file,
-            # Whether the text that was saved is the interview as it stands.
-            "exported": details.exported_revision == revision,
-            "recording_files": _recording_files(connection, Path(path).resolve().parent),
-        }
+        return Summary(
+            Path(path),
+            details,
+            details.exported_revision == revision,
+            tuple(_recording_files(connection, Path(path).resolve().parent)),
+        )
 
 
 def _place(file: Path, folder: Path) -> dict:

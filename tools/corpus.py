@@ -247,18 +247,18 @@ def _detection_models(language) -> None:
     """The detectors of the language, loaded; refused unless every one of
     them can run here."""
 
-    from alumenans.detection.detectors import Loading
-
     not_ready = [detector.name for detector in language.detectors if not detector.available]
     if not_ready:
         raise StageUnavailable(
             f"The models of these detectors are not here (python -m alumenans.models {language.code}): "
             + ", ".join(not_ready)
         )
-    loading = Loading()
-    loading.run(language)
-    if loading.error:
-        raise StageUnavailable("The detectors did not load: " + loading.error)
+    for detector in language.detectors:
+        if detector.load:
+            try:
+                detector.load()
+            except Exception as error:
+                raise StageUnavailable(f"The detector {detector.name} did not load: {error}") from error
 
 
 def _of_text(turns: list[dict]):

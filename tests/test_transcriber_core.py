@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from alumenans.transcription.core import (
     AudioChunk,
@@ -17,28 +15,13 @@ from alumenans.transcription.core import (
     plan_asr_chunks,
     renumber_speakers,
     render_transcript,
-    validate_media_path,
     validate_speaker_count,
     viterbi_path,
     words_to_transcript_turns,
 )
 
 
-class MediaValidationTests(unittest.TestCase):
-    def test_accepts_every_agreed_format_case_insensitively(self):
-        with tempfile.TemporaryDirectory() as folder:
-            for extension in ("mp3", "WAV", "wma", "MP4", "m4a", "OGG"):
-                path = Path(folder, f"интервью.{extension}")
-                path.touch()
-                self.assertEqual(validate_media_path(path), path.resolve())
-
-    def test_rejects_an_unlisted_format(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder, "интервью.txt")
-            path.touch()
-            with self.assertRaises(TranscriptionError):
-                validate_media_path(path)
-
+class SpeakerCountTests(unittest.TestCase):
     def test_accepts_only_agreed_speaker_counts(self):
         self.assertEqual(validate_speaker_count("2"), 2)
         self.assertEqual(validate_speaker_count(10), 10)
