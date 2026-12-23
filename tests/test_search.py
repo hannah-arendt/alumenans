@@ -26,6 +26,7 @@ class FindWordsTests(unittest.TestCase):
     def test_several_words_are_found_in_a_row_inside_one_turn(self):
         self.assertEqual(found("anna sa", "Anna, said Anna", "said Anna so said"), ["Anna, sa"])
         self.assertEqual(found("anna — sa", "Anna, said"), ["Anna, sa"])
+        self.assertEqual(found("anna sa", "Anna — said"), ["Anna — sa"])
 
     def test_places_do_not_overlap(self):
         self.assertEqual(found("no no", "No no no no no"), ["No no", "no no"])

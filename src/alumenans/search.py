@@ -37,10 +37,12 @@ def _compared(turn: Turn, language: Language) -> tuple[str, list[int]]:
     letters: list[str] = []
     origin: list[int] = []
     for word, (start, _) in zip(turn.words, word_ranges(turn)):
+        core = bare(word.text)
+        if not core:   # a dash: the words on either side are still in a row
+            continue
         if letters:
             letters.append(" ")
             origin.append(start - 1)
-        core = bare(word.text)
         for place, letter in enumerate(core, start + word.text.find(core)):
             # For letters that may become two: "ß" is compared as "ss"
             for compared in key(letter, language):
