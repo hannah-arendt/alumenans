@@ -15,10 +15,8 @@ processes that load models never touch the network.
 from __future__ import annotations
 
 import logging
-import os
 import sys
 import threading
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Mapping
@@ -38,8 +36,6 @@ class Model:
     # The files it is made of, for each Hugging Face repository they come
     # from. They are what is downloaded and what makes the model complete.
     repositories: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    # Files that come from an address of their own: the address of each.
-    addresses: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def folder(self) -> Path:
@@ -50,7 +46,6 @@ class Model:
 
         for files in self.repositories.values():
             yield from files
-        yield from self.addresses
 
     def ready(self) -> bool:
         return all(any(self.folder.glob(file)) for file in self._files())
@@ -74,10 +69,7 @@ SPEECH_FINDER = Model(
 VOICE_FILE = "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx"
 VOICES = Model(
     "speaker-voices",
-    addresses={
-        VOICE_FILE: "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
-        f"speaker-recongition-models/{VOICE_FILE}"
-    },
+    {"csukuangfj/speaker-embedding-models": (VOICE_FILE,)},
 )
 SHARED = (SPEECH_FINDER, VOICES)
 
@@ -101,12 +93,8 @@ class _Counter:
     """Counts the bytes that downloads have fetched so far."""
 
     def __init__(self) -> None:
-        self._copied = 0
         # The progress bars of each download that `huggingface_hub` made.
         self._bars: list[list] = []
-
-    def add(self, size: int) -> None:
-        self._copied += size
 
     def bars(self) -> type:
         """Returns a class of progress bar for one download by
@@ -135,7 +123,7 @@ class _Counter:
         # is written only at the end, and a small one may not be counted
         # on the network. The one that is further is how far the download
         # is.
-        return self._copied + sum(max((bar.n for bar in bars), default=0) for bars in self._bars)
+        return sum(max((bar.n for bar in bars), default=0) for bars in self._bars)
 
 
 class _Nowhere:
@@ -158,26 +146,8 @@ def download(model: Model, counter: _Counter | None = None) -> None:
     model.folder.mkdir(parents=True, exist_ok=True)
     for repository, files in model.repositories.items():
         snapshot_download(repository, allow_patterns=list(files), local_dir=model.folder, tqdm_class=counter.bars())
-    for file, address in model.addresses.items():
-        destination = model.folder / file
-        partial = destination.with_suffix(destination.suffix + ".part")
-        request = urllib.request.Request(address, headers={"User-Agent": "ALumenans"})
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:
-                while piece := response.read(1024 * 1024):
-                    out.write(piece)
-                    counter.add(len(piece))
-                expected = int(response.headers.get("Content-Length") or 0)
-            # A connection that closes early ends the copy without an error,
-            # and a file that is there counts as downloaded for good.
-            size = partial.stat().st_size
-            if not size or (expected and size != expected):
-                raise RuntimeError(t("models.incomplete", name=model.name))
-            os.replace(partial, destination)
-        finally:
-            partial.unlink(missing_ok=True)
     if not model.ready():
-        raise RuntimeError(t("models.incomplete", name=model.name))
+        raise RuntimeError(f"the model {model.name} is incomplete after its download")
 
 
 def _clear_partial_files(model: Model) -> None:
@@ -212,10 +182,6 @@ def _download_size(models: Iterable[Model]) -> int | None:
                     tqdm_class=_Counter().bars(),
                 )
                 total += sum(file.file_size for file in listed if file.will_download)
-            for address in model.addresses.values():
-                request = urllib.request.Request(address, method="HEAD", headers={"User-Agent": "ALumenans"})
-                with urllib.request.urlopen(request, timeout=60) as response:
-                    total += int(response.headers["Content-Length"])
     except Exception:
         log.exception("the size of the download is not known")
         return None
@@ -268,7 +234,7 @@ def download_missing(models: Iterable[Model], report: Callable[[str, float | Non
 def main(arguments: list[str]) -> int:
     """Downloads the missing models of the language whose code is given,
     or, with no code, the shared ones. Reports as a job does (see
-    `alumenans.jobs`).
+    `alumenans.jobs`). Returns 0, or 1 if the download failed.
 
     The app runs this as a child process (`python -m alumenans.models ru`).
     A developer can run the same command to get the models without the
@@ -279,8 +245,11 @@ def main(arguments: list[str]) -> int:
     reporter = jobs.Reporter(jobs.open_channel())
     try:
         download_missing(of(languages.get(arguments[0])) if arguments else SHARED, reporter.progress)
-    except Exception as failure:
-        reporter.error(str(failure)[:400] or type(failure).__name__)
+    except Exception:
+        # The user is told only that the download failed. The exception goes
+        # to standard error, which the app logs.
+        log.exception("the models were not downloaded")
+        reporter.error(t("models.failed"))
         return 1
     return 0
 
