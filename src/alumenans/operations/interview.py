@@ -49,12 +49,18 @@ def update(run: Callable[..., Update]) -> Callable[..., dict]:
 
 @operation(Open)
 def interview_view(state: Open):
-    """Returns the whole open interview, with the tab that it was left on
-    and the duration of its recording."""
+    """Returns the whole open interview, with the tab that it was left on,
+    the duration of its recording, and the letters that its language
+    compares as one."""
 
     details = state.interview.details()
     whole = report(state.interview.whole(), state.study.language)
-    return {"stage": details.stage, "duration": details.duration, "transcript": whole}
+    return {
+        "stage": details.stage,
+        "duration": details.duration,
+        "same_letters": state.study.language.same_letters,
+        "transcript": whole,
+    }
 
 
 @operation(Open)

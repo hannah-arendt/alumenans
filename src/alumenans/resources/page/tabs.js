@@ -64,6 +64,7 @@ export function renderBar(){
      that tab's number, and the first press only goes there. */
   const here = MODES[mode].stage;
   const steps = mode === "proofreading" || mode === "anonymizer";
+  $("searchField").hidden = $("searchCount").hidden = !steps;
   for (const [button, badge, tab, say] of
        [["btnUndo", "undoTab", PROOF.undo, "bar.undo"], ["btnRedo", "redoTab", PROOF.redo, "bar.redo"]]){
     const other = steps && tab && tab !== here ? Object.values(MODES).find(item => item.stage === tab) : null;
@@ -91,6 +92,7 @@ export function drawHints(){
   const hints = hintsFor({
     tab,
     menu: !$(mode === "proofreading" ? "proofMenu" : "anonMenu").hidden,
+    search: active === $("searchField"),
     caret: !!active && !!active.closest("#proofTurns .proof-turn-text"),
     selection: !!PLAYER.loop,
     mac: /Mac/.test(navigator.platform),

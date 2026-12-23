@@ -57,9 +57,17 @@ body{
   flex:0 1 auto; min-width:48px; max-width:260px; font:16px var(--serif);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
-/* Kept free for the search field: it holds a field of 220px and a counter
-   at the narrowest window, with the longest names of the tabs. */
-.bar-search{flex:1 0 270px}
+/* The counter is inside the field, so that a count does not move it. */
+.bar-search{flex:1 0 270px; display:flex; justify-content:flex-end; position:relative}
+.bar-search input{
+  width:220px; height:30px; padding:0 72px 0 10px; border:1px solid var(--rule); border-radius:2px;
+  background:#fff; color:var(--ink); font:13.5px var(--sans);
+}
+.bar-search input:focus{outline:2px solid var(--org); outline-offset:1px}
+.search-count{
+  position:absolute; right:10px; top:50%; transform:translateY(-50%);
+  font-size:12px; color:var(--ink-faint); white-space:nowrap; pointer-events:none;
+}
 .bar-steps{display:flex; gap:2px; flex:none}
 .bar-steps button{
   width:30px; height:30px; padding:0; display:inline-flex; align-items:center; justify-content:center;
@@ -327,6 +335,9 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
    highlight but not its thickness. */
 ::highlight(flag-faint){text-decoration:underline dotted var(--contact)}
 ::highlight(flag-plain){text-decoration:underline solid var(--contact)}
+/* What the search field found. */
+::highlight(match){background:#F2C94C99}
+::highlight(match-current){background:#F08A24BB}
 .proof-menu-suggestion{font-family:var(--serif) !important; font-size:15px !important; font-weight:600}
 
 /* Player: one thin line. Everything that could be moved from here to the right

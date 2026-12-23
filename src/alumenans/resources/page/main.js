@@ -61,7 +61,8 @@ import {
   renderAnon,
   undoAnon
 } from "./anonymization.js";
-import {forgetEditedFlags} from "./marks.js";
+import {drawMatches, forgetEditedFlags} from "./marks.js";
+import {search, stepMatch} from "./search.js";
 import {renderLanguageSwitch, switchUiLanguage} from "./language.js";
 
 window.addEventListener("error", event => reportError("page", event.error || event.message));
@@ -104,6 +105,17 @@ $("btnForget").onclick = forgetOriginal;
 $("exportGate").addEventListener("click", event => {
   if (event.target.closest("[data-back]")) void openAnonymizer();
 });
+
+/* The search field keeps its keys from the page, where Esc plays the audio
+   and Tab goes to the next undecided group. In the field, Esc only leaves it. */
+$("searchField").addEventListener("input", () => search(true));
+$("searchField").addEventListener("keydown", event => {
+  event.stopPropagation();
+  if (event.key === "Enter") stepMatch(event.shiftKey);
+  else if (event.key === "Escape") $("searchField").blur();
+});
+$("searchField").addEventListener("focus", drawMatches);
+$("searchField").addEventListener("blur", drawMatches);
 
 /* Undo and redo in the bar do what the shortcuts do. Like the play
    button, they do not take the caret out of the text. */
@@ -268,6 +280,16 @@ document.addEventListener("keydown", event => {
     if (isRedo && PROOF.redo) return redoProof();
   });
 });
+
+/* Cmd/Ctrl+F goes to the search field. It is heard in the capture phase, before
+   the field stops every key and the turns pause the audio on any key. */
+document.addEventListener("keydown", event => {
+  if ($("searchField").hidden || !(event.ctrlKey || event.metaKey) || event.code !== "KeyF") return;
+  event.preventDefault();
+  event.stopPropagation();
+  $("searchField").focus();
+  $("searchField").select();
+}, true);
 
 /* Esc plays and pauses, in the text too: it types nothing. */
 document.addEventListener("keydown", event => {

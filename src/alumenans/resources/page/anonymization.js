@@ -22,6 +22,7 @@ import {
   samePseudonym,
   typedCommand
 } from "./groups.js";
+import {watchTurns, wordSpans, wordsBetween} from "./marks.js";
 
 /* The tab shows the open interview. The key (the groups the interview
    names, each with its places, and what was said not to be personal data)
@@ -154,6 +155,32 @@ function renderAnonText(){
     });
   }).join("");
   $("sheet").scrollTop = top;
+  watchTurns();
+}
+
+/* A match in the anonymized text; a closed masked chip is marked whole.
+   Null if the turn has changed and is not drawn again yet. */
+export function anonRange(text, turn, from, to){
+  const spans = wordSpans(turn.text);
+  const [first, last] = wordsBetween(spans, from, to);
+  const start = wordElement(text, turn, first);
+  const end = wordElement(text, turn, last);
+  if (!start || !end) return null;
+  const range = document.createRange();
+  if (start.dataset.first) range.setStartBefore(start);
+  else range.setStart(start.firstChild, from - spans[first][0]);
+  if (end.dataset.first) range.setEndAfter(end);
+  else range.setEnd(end.firstChild, to - spans[last][0]);
+  return range;
+}
+
+/* The element of word `index` of a turn: its own, or the closed masked
+   chip that stands for it. */
+function wordElement(text, turn, index){
+  const at = id => turn.words.findIndex(word => String(word.id) === id);
+  return text.querySelector(`[data-w="${turn.words[index].id}"]`)
+    || [...text.querySelectorAll("[data-first]")]
+      .find(chip => at(chip.dataset.first) <= index && index <= at(chip.dataset.last));
 }
 
 /* ---------- the key ---------- */

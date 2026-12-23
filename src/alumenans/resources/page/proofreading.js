@@ -17,6 +17,7 @@ import {centerInProof, keepingScroll} from "./player.js";
 import {drawFlags, forgetFlags, wordAt, wordSpans} from "./marks.js";
 import {ANON} from "./anonymization.js";
 import {EXPORT} from "./export.js";
+import {search} from "./search.js";
 
 export function resetProofreading(){
   PROOF.duration = 0;
@@ -40,6 +41,9 @@ export function resetProofreading(){
   $("proofTurns").innerHTML = "";
   $("proofTopics").innerHTML = "";
   hideFlagMenu();
+  // A query, perhaps a respondent's name, is not taken to the next interview.
+  $("searchField").value = "";
+  search();
 }
 
 export function renderProofStatus(){

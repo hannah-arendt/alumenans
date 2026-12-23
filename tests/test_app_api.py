@@ -253,6 +253,7 @@ class AppApiTests(unittest.TestCase):
         key = self.key("Анна, вторая встреча")
         self.assertEqual(call(self.api.open_interview, key)["session"]["state"], "open")
         loaded = call(self.api.interview_view)
+        self.assertEqual(loaded["same_letters"], {"ё": "е"})
         self.assertEqual(loaded["transcript"]["topics"], [(2, "Name")])
         self.assertEqual(self.texts(loaded), ["Как вас зовут ?", "Меня зовут Анна.."])
 
