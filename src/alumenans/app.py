@@ -2,8 +2,8 @@
 
 `main` creates the session, starts the server that hands the page and the
 recording's audio to the window, opens the pywebview window and blocks until
-the person closes it. Then it stops a transcription that is still running
-and shuts the server down.
+the person closes it. Then it closes the session, which stops a job that is
+still running, and shuts the server down.
 """
 
 import logging
@@ -14,7 +14,6 @@ from alumenans import i18n
 from alumenans.api import AppApi
 from alumenans.i18n import t
 from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server
-from alumenans.transcription.service import TranscriptionManager
 from alumenans.window import Window
 
 WINDOWS_APP_ID = "ALumenans.InterviewProcessing"
@@ -73,8 +72,7 @@ def main():
     configure_windows_identity()
 
     window = Window()
-    transcriber = TranscriptionManager()
-    api = AppApi(window, transcriber)
+    api = AppApi(window)
     server = Server(api._session)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
@@ -86,7 +84,7 @@ def main():
         show_error(t("launch.window_failed") + "\n\n" + (str(error)[:400] or type(error).__name__))
         return 1
     finally:
-        transcriber.shutdown()
+        api._session.close()
         server.shutdown()
         server.server_close()
     return 0

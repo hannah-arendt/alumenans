@@ -1,6 +1,7 @@
 """The study file: what the interviews of a study share."""
 
 import os
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -24,11 +25,11 @@ class StudyTests(unittest.TestCase):
         self.secret = StudySecret(os.urandom(16), os.urandom(32))
 
     def test_a_study_keeps_the_language_it_was_created_in(self):
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             with self.assertRaises(ValueError):
                 store.ensure_study()
             study = store.ensure_study("ru")
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             self.assertEqual(store.ensure_study("en"), study)
             self.assertEqual(store.load_study()["language"], "ru")
 
@@ -58,45 +59,45 @@ class StudyTests(unittest.TestCase):
             """
         )
         old.close()
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             self.assertEqual(store.ensure_study(), "abc")
             self.assertEqual(
                 store.load_study(), {"id": "abc", "language": "ru", "title": "Volunteers", "updated_at": 2.0}
             )
-            self.assertEqual(store.words("abc"), ["crowdfunding"])
+            self.assertEqual(store.words(), ["crowdfunding"])
             self.assertEqual(store.forgotten(), [])
             tables = {tuple(row) for row in store.connect().execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")}
-        with StudyStore(self.path.with_name("fresh"), self.secret) as fresh:
+        with closing(StudyStore(self.path.with_name("fresh"), self.secret)) as fresh:
             self.assertEqual(
                 tables,
                 {tuple(row) for row in fresh.connect().execute("SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column FROM sqlite_master m, pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid) GROUP BY name")},
             )
 
     def test_the_title_can_be_changed(self):
-        with StudyStore(self.path, self.secret) as store:
-            study = store.ensure_study("ru")
+        with closing(StudyStore(self.path, self.secret)) as store:
+            store.ensure_study("ru")
             self.assertEqual(store.load_study()["title"], "")
-            store.set_title(study, "Volunteers")
-        with StudyStore(self.path, self.secret) as store:
+            store.set_title("Volunteers")
+        with closing(StudyStore(self.path, self.secret)) as store:
             self.assertEqual(store.load_study()["title"], "Volunteers")
 
     def test_the_words_the_person_asked_to_remember(self):
-        with StudyStore(self.path, self.secret) as store:
-            study = store.ensure_study("ru")
-            store.add_word(study, " отписка ")
-            store.add_word(study, "задонатить")
-            store.add_word(study, "задонатить")
-            self.assertEqual(store.words(study), ["задонатить", "отписка"])
-            store.remove_word(study, "отписка")
-            self.assertEqual(store.words(study), ["задонатить"])
+        with closing(StudyStore(self.path, self.secret)) as store:
+            store.ensure_study("ru")
+            store.add_word(" отписка ")
+            store.add_word("задонатить")
+            store.add_word("задонатить")
+            self.assertEqual(store.words(), ["задонатить", "отписка"])
+            store.remove_word("отписка")
+            self.assertEqual(store.words(), ["задонатить"])
             with self.assertRaises(StudyError):
-                store.add_word(study, " ")
+                store.add_word(" ")
 
     def test_an_interview_that_was_saved_and_deleted_leaves_a_line(self):
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             store.ensure_study("ru")
             store.add_forgotten("Interview 3", 100.0)
-        with StudyStore(self.path, self.secret) as store:
+        with closing(StudyStore(self.path, self.secret)) as store:
             [line] = store.forgotten()
             self.assertEqual((line["name"], line["exported_at"]), ("Interview 3", 100.0))
             self.assertGreater(line["forgotten_at"], 100.0)

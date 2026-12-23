@@ -27,15 +27,18 @@ from alumenans.document.interview import (
     join_entities,
     keep_apart,
     mark,
+    merge_into_previous,
     name_speaker,
     remove_mention,
     remove_topic,
     rename,
+    replace_spans,
     restore,
     retext,
     set_category,
     set_decision,
     set_topic,
+    split_at,
     validate,
 )
 from alumenans.document.transcript import from_machine_turns, span_words
@@ -54,6 +57,44 @@ def interview_of(*texts):
             clock += 1.0
         turns.append({"speaker": index % 2 + 1, "words": words})
     return Interview(transcript=from_machine_turns(turns))
+
+
+def texts(interview):
+    return [turn.text for turn in interview.transcript.turns]
+
+
+class CompoundEditTests(unittest.TestCase):
+    def test_spans_are_replaced_one_after_another(self):
+        after = replace_spans(interview_of("so uh we went", "uh yes"), [((2, 2), "um"), ((5, 5), "oh well")])
+        validate(after)
+        self.assertEqual(texts(after), ["so um we went", "oh well yes"])
+
+    def test_punctuation_alone_goes_to_the_word_in_front(self):
+        after = replace_spans(interview_of("so uh, we went"), [((2, 2), ",")])
+        validate(after)
+        self.assertEqual(texts(after), ["so, we went"])
+
+    def test_punctuation_alone_at_the_start_of_a_turn_is_dropped(self):
+        after = replace_spans(interview_of("uh, we went"), [((1, 1), ",")])
+        self.assertEqual(texts(after), ["we went"])
+
+    def test_a_span_across_turns_is_not_replaced(self):
+        with self.assertRaises(EditError):
+            replace_spans(interview_of("one two", "three"), [((2, 3), "x")])
+
+    def test_a_turn_is_cut_where_the_text_is_cut_also_inside_a_word(self):
+        after = split_at(interview_of("goodmorning to you"), 1, "good", "morning to you")
+        validate(after)
+        self.assertEqual(texts(after), ["good", "morning to you"])
+
+    def test_a_turn_joins_the_one_before_it_by_the_same_speaker(self):
+        start = edit(interview_of("one two three"), SplitTurn(1, 1))
+        [first, second] = start.transcript.turns
+        self.assertEqual(texts(merge_into_previous(start, second.id)), ["one two three"])
+        with self.assertRaises(EditError):
+            merge_into_previous(start, first.id)
+        with self.assertRaises(EditError):
+            merge_into_previous(interview_of("one", "two"), 2)
 
 
 def mentioned(interview):

@@ -24,7 +24,7 @@ So the app has two halves:
 - The [**backend**](#backend) is a Python process. It does all the work: it reads and writes the study's files, runs the speech and language models, and remembers what the user is doing. It is the rest of `src/alumenans/`.
 
 <p align="center">
-  <img src="img/architecture.svg" width="880" alt="The window contains a web engine, which runs the frontend. The backend contains the server, the bridge, and the session with its operations. The frontend calls operations over the bridge and sends HTTP requests to the server. The backend starts two child processes, the transcriber and the downloader, and talks to each in JSON Lines. Everything runs on the user's computer except one internet connection, from the downloader to Hugging Face.">
+  <img src="img/architecture.svg" width="880" alt="The window contains a web engine, which runs the frontend. The backend contains the server, the bridge, and the session with its operations. The frontend calls operations over the bridge and sends HTTP requests to the server. The backend starts two jobs, each a child process: the transcriber and the downloader. It talks to each in JSON Lines. Everything runs on the user's computer except one internet connection, from the downloader to Hugging Face.">
 </p>
 
 ### How the frontend and the backend talk
@@ -58,27 +58,25 @@ A server on 127.0.0.1 can be reached by every program on the computer, and by a 
 - The frontend's own files are served without the secret. They are the same for everyone and contain nothing private.
 - Every request must also be addressed to exactly `127.0.0.1` and the server's port. This blocks a trick (DNS rebinding) by which a website can make a browser treat a local server as part of that website.
 
-### Child processes
-
-Two jobs run outside the backend process. The backend starts each one when it is needed and reads what it reports from the child's standard output. The reports are in [JSON Lines](https://jsonlines.org/): one JSON object per line.
-
-- The [**transcriber**](#transcriber) turns one recording into text. It loads the speech models, sends the finished transcript back to the backend, and exits. Running it as a separate process means that the memory the speech models use is returned to the system before the models for finding personal data are loaded.
-- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. It is the only part of the app that uses the internet. The backend and the transcriber never open a connection to another computer.
-
 ### What happens at startup
 
 1. The user starts the app, which runs `python -m alumenans` (`__main__.py`, then `main` in `app.py`).
 2. The backend creates the session and starts the server on a free port, in a background thread.
 3. The backend opens the window and gives it the server's URL with the secret.
 4. The web engine loads `index.html` and the scripts from the server. From then on the frontend calls operations over the bridge.
-<!-- TODO: currently only transcription is stopped, but soon this will be true for downloads also. -->
-5. When the user closes the window, the backend stops any child processes that are still running, shuts the server down and exits.
 
 ## The session and its operations
 
-The [architecture](#architecture) section said that the frontend calls [operations](#operation) and that the backend holds the state. This section explains both: what the state is, what an operation looks like, and what happens between a call in the frontend and its reply.
+The [architecture](#architecture) section said that the frontend calls [operations](#operation) and that the backend holds the state. This section looks inside that part of the backend:
 
-All of this is in `session.py`. The operations themselves are in `operations/`.
+<p align="center">
+  <img src="img/model.svg" width="880" alt="The frontend calls the operations and receives replies as dictionaries. The operations read the state of the session, ask the handles to do the work, and translate between the backend's types and the frontend's dictionaries. Only the operations build dictionaries for the frontend; everything below them takes and returns types. The current state of the session holds the handles: OpenStudy, the unlocked study, and OpenInterview, the open interview. The handles take and return immutable data: Study, Recording, Interview and Update.">
+</p>
+
+- **The [session](#session)** (`session.py`) records where the user is in the app. It is a state machine.
+- **A [handle](#handle)** (`study/`) owns an open file of the study. The current state of the session holds the handles that exist at that moment.
+- **An [operation](#operation)** (`operations/`) is a function that the frontend calls. It reads the state, asks the handles to do the work, and builds the reply.
+- **Immutable data** is what the handles take and return: a `Study`, a `Recording`, an `Interview`. These types are described in later sections.
 
 ### The session is a state machine
 
@@ -92,10 +90,10 @@ The [**session**](#session) records where the user is in the app. It is a state 
 |---|---|---|
 | `NoStudy` | not chosen a study folder | none |
 | `Locked` | chosen a folder, but not entered its password | `folder` |
-| `Preparing` | entered the right password; the models for the study's language are being downloaded | `study` |
+| `Preparing` | entered the right password; the models for the study's language are being downloaded | `study`, `job` |
 | `Unlocked` | an unlocked study, and sees its list of interviews | `study` |
 | `Chosen` | chosen a recording that has no transcript yet | `study`, `recording` |
-| `Transcribing` | started the transcription of that recording | `study`, `recording` |
+| `Transcribing` | started the transcription of that recording | `study`, `recording`, `job` |
 | `Open` | an interview open for proofreading and anonymization | `study`, `interview`, `recording` |
 
 The diagram shows the main path. Two things are left out to keep it readable:
@@ -108,7 +106,7 @@ Each state is a class of its own, an immutable dataclass, and its fields are exa
 ```python
 @dataclass(frozen=True)
 class Open:
-    study: Study
+    study: OpenStudy
     interview: OpenInterview
     recording: Recording | None
 ```
@@ -117,22 +115,34 @@ This is the reason for the design. The alternative is one object with optional f
 
 The current state is the backend's only record of where the user is. Something new that the backend must remember goes into a state, not into a global variable or an attribute of some other object.
 
+### Handles
+
+The `study` and the `interview` in a state are mutable [**handles**](#handle). A handle owns an open encrypted file and a lock that protects it:
+
+- **`OpenStudy`** is an unlocked study: its folder, the key to its files, and the open study file.
+- **`OpenInterview`** is the interview that the user is working on: the open interview file and the undo history.
+
+The session closes a handle when it enters a state that does not hold it. Nothing else closes a study or an interview.
+
+`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo. `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (its method `look()` reads the folder and returns a `Study`).
+
 ### Operations
 
-An operation is a Python function that is marked with a decorator. This is a complete one:
+An operation is a Python function that is marked with a decorator. This is a complete one, which records the tab of the interview that the user is on:
 
 ```python
 @operation(Open)
-def interview_merge(state: Open, revision: int, turn_id: int):
-    return state.interview.merge(revision, turn_id)
+def interview_set_stage(state: Open, stage: str):
+    state.interview.set_stage(Tab(stage))
+    return {}
 ```
 
 - **`@operation(Open)`** lists the states in which the operation may run. In any other state the session refuses the call and tells the user why (for example, "Choose a recording first").
 - **The first parameter** is the current state. Because of the decorator, it is certain to be an `Open`.
 - **The other parameters** are the arguments that the frontend passed. They arrive as JSON and are converted to the annotated types by the session, so every parameter must be annotated with a type.
-- **The return value** is the reply: a dict that is sent back to the frontend as JSON.
+- **The return value** is the reply: a dict that is sent back to the frontend as JSON. This operation has nothing to say, so the dict is empty.
 
-An operation can also ask for objects from the backend by declaring keyword-only parameters with fixed names: `window` (to open a file dialog), `transcriber` (to start or stop a transcription) and `session` (see [background work](#background-work) below).
+An operation can also ask for objects from the backend by declaring keyword-only parameters with fixed names: `window` (to open a file dialog) and `session` (see [jobs](#jobs) below).
 
 An operation that may change the state is a [**transition**](#transition). It is marked with `@transition` and returns a `Moved` with the new state:
 
@@ -155,9 +165,39 @@ const reply = await app.interview_merge(revision, turn.id);
 
 Nothing else is needed to add an operation: `api.py` gives pywebview an object with one method for every decorated function. A test (`tests/test_page.py`) reads every `app.<name>(` call in the frontend and checks that the operation exists and takes that many arguments.
 
+One rule holds across the whole backend: **only `operations/` builds a dictionary for the frontend.** The handles, and everything they use, take and return types.
+
+Editing the interview shows how this works. After each step, the frontend must be told what to redraw: which turns changed, what the groups of personal data are now, and whether there is a step to undo. `OpenInterview` does not build that reply. Each of its methods that makes a step returns an `Update`:
+
+```python
+@dataclass(frozen=True)
+class Update:
+    # The interview before and after the step.
+    before: Interview
+    after: Interview
+
+    # The undo history after the step: the tabs in which the step that undo
+    # would take back, and the step that redo would make again, were made.
+    undo_tab: Tab | None
+    redo_tab: Tab | None
+
+    # The groups of personal data after the step, and the key of the group
+    # that the step made or changed.
+    groups: tuple[Group, ...] | None
+    changed_group: str | None
+```
+
+The function `report` in `operations/interview_view.py` translates an `Update` into the reply. It compares `before` with `after` and sends only the turns that differ. All operations that update the interview use the `@update` decorator, which is syntactic sugar for `@operation(Open)` plus translating the `Update` and exceptions they can throw (`StaleRevision`, `EditError`) into a reply dictionary.
+
+```python
+@update
+def interview_merge(state: Open, revision: int, turn_id: int) -> Update:
+    return state.interview.merge(revision, turn_id)
+```
+
 ### What happens during a call
 
-Here's a worked example for when the front wants to merge two turns in a transcript (in response to a user action):
+Here's a worked example for when the frontend wants to merge two turns in a transcript (in response to a user action):
 
 1. The frontend calls `app.interview_merge(3, 7)`.
 2. pywebview runs the method of the same name in the backend, on a new thread. The method calls `Session.call`.
@@ -165,8 +205,7 @@ Here's a worked example for when the front wants to merge two turns in a transcr
 4. The session converts the arguments to the annotated types and runs the operation.
 5. If the operation returned a `Moved`, the session enters the new state. Anything that the old state had open and the new state does not have, such as an interview file, is closed.
 6. If the operation raised an exception, the session turns it into a reply (see the table below).
-7. If the state changed, the session adds a description of itself to the reply, so that the frontend can redraw.
-8. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
+7. In the frontend, `app` returns the reply if it succeeded, and throws an `AppError` otherwise.
 
 Every reply has an `ok` field. A reply that is not ok also has a `kind`, which tells the frontend what to do about it:
 
@@ -179,15 +218,26 @@ Every reply has an `ok` field. A reply that is not ok also has a `kind`, which t
 
 ### Concurrency
 
-pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. Operations that do not change the state run without the lock. This is acceptable because transitions are short. The long jobs, downloading models and transcribing, do not run inside a transition (see the next section). The slowest transitions are opening and decrypting an interview file, and checking a password.
+pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. This is acceptable because transitions are short. The two things that take long, downloading models and transcribing, do not run inside a transition (see [jobs](#jobs) below). The slowest transitions are opening and decrypting an interview file, and checking a password. There is one exception: a transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
 
-There is one exception. A transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
+Operations that do not change the state run without the lock. To maintain a consistent view of the study files, both handles (the study handle and the interview handle) have their own, separate locks that protect all file operations. For example, `study_view` is a plain operation, and `OpenStudy` ensures that its look at the study's folder does not run concurrently with the deletion of one of its files.
 
-Two things take long and end on their own: the download of models (`Preparing`) and a transcription (`Transcribing`). An operation cannot wait for them, so they work like this:
+### Jobs
 
-1. The transition returns `Moved(Transcribing(...), then=start)`. The session enters the new state, then calls `start`, which begins the work on a thread. The operation replies at once.
-2. When the work ends, the thread calls `session.move(before, make)`. This changes the state to the one that `make` returns, but only if the session is still in the state `before`. If the user has meanwhile gone somewhere else, nothing happens.
-3. The frontend learns of the change by polling. While something is running, it calls the `progress` operation on a timer. The reply reports the progress, and includes the new description of the session if the state has changed since the frontend last saw it.
+Two things take long and end on their own: downloading models and transcribing a recording. Each one is a [**job**](#job): work that the backend starts in a child process when it is needed.
+
+- The [**transcriber**](#transcriber) turns one recording into text. It loads the speech models, sends the finished transcript back to the backend, and exits. Running it as a separate process means that the memory the speech models use is returned to the system before the models for finding personal data are loaded.
+- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. Doing this in a separate process also helps the security argument: the downloader is the only process that connects to the internet, and it knows nothing about the study: its only argument is the code of a language, and it never receives the key or the path of a file. The backend holds the key and the decrypted interviews, and it never opens an internet connection. So no process can both read a study and reach the internet.
+
+A job reports its progress and its result on its standard output, in [JSON Lines](https://jsonlines.org/): one JSON object per line.
+
+The session state owns the job: `Preparing` holds the downloader and `Transcribing` holds the transcriber. A job is therefore stopped in the same way as an interview file is closed: the session leaves the state that holds it. This happens when the user presses the stop button, and also when the user closes the window.
+
+An operation cannot wait for a job to end, so jobs work like this:
+
+1. The transition returns `Moved(Transcribing(...), then=start)`. The session enters the new state, then calls `start`, which starts the job. The operation replies at once.
+2. When the job ends, a thread of the job calls `session.move(before, make)`. This changes the state to the one that `make` returns, but only if the session is still in the state `before`. If the user has meanwhile gone somewhere else, nothing happens.
+3. The frontend learns of the change by polling. While a job is running, it calls the `progress` operation on a timer. The reply reports the progress, and includes the new description of the session if the state has changed since the frontend last saw it.
 
 ## Packaging
 
@@ -245,5 +295,7 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="transition"></a>**transition**: an operation that may change the state of the session.
 - <a id="server"></a>**server**: a small HTTP server inside the backend. Only the window can use it. `server.py`
 - <a id="session"></a>**session**: the backend's record of where the user is in the app: no study, a locked study, an open interview, and so on. `session.py`
-- <a id="transcriber"></a>**transcriber**: a child process that turns one recording into text and exits. `transcription/worker.py` (the code calls it "the worker")
-- <a id="downloader"></a>**downloader**: a child process that downloads models and exits. `models.py`
+- <a id="handle"></a>**handle**: an object that owns an open encrypted file and a lock, and is closed by the session. `OpenStudy` and `OpenInterview` in `study/`
+- <a id="job"></a>**job**: work that runs in a child process, which the backend starts and can stop. `jobs.py`
+- <a id="transcriber"></a>**transcriber**: the job that turns one recording into text. `transcription/worker.py` (the code calls it "the worker")
+- <a id="downloader"></a>**downloader**: the job that downloads models. `models.py`

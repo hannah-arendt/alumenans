@@ -17,121 +17,24 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
-import time
 import types
 import typing
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from alumenans import languages
-from alumenans.detection.detectors import Loading
-from alumenans.document.editing import EditError
+from alumenans.detection.detectors import DetectorsError
 from alumenans.i18n import t
-from alumenans.languages import Language
-from alumenans.open_interview import OpenInterview, StaleRevision
+from alumenans.jobs import Job
+from alumenans.media import MediaError
+from alumenans.study.open_interview import OpenInterview
+from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
 from alumenans.storage import cipher
-from alumenans.storage.cipher import StudySecret
-from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
-from alumenans.transcription.core import TranscriptionError, probe_media_duration
+from alumenans.storage.study_store import StudyError
+from alumenans.transcription.core import TranscriptionError
 
 log = logging.getLogger(__name__)
-
-
-# -- what the states hold ------------------------------------------------------
-
-
-class Study:
-    """An unlocked study.
-
-    It holds the study's folder, the secret that decrypts its files, the
-    open study file, the language of its recordings, and the background
-    loading of that language's detectors of personal data."""
-
-    def __init__(self, folder: Path, secret: StudySecret, store: StudyStore, language: Language) -> None:
-        self.folder = folder
-        self.secret = secret
-        self.language = language
-        self.id = store.ensure_study()
-        self.loading = Loading()
-        # What the window shows of the study: its title and its interviews. Made when the study is unlocked and again when the list of
-        # its interviews has changed (`operations.study.listed`).
-        self.listing: dict = {}
-        self._store = store
-        # pywebview runs every call from the frontend on a new thread, but the
-        # study file is a single connection, so a lock guards it. The lock is
-        # re-entrant so that a nested use does not deadlock.
-        self._lock = threading.RLock()
-
-    @classmethod
-    def open(cls, folder: Path, secret: StudySecret, language: str | None = None) -> Study:
-        """Opens the study in `folder`. If `language` (a language code) is
-        given, the study file is created first, for recordings in that
-        language."""
-
-        store = StudyStore(study_path_for(folder), secret)
-        try:
-            store.ensure_study(language)
-            code = store.load_study()["language"]
-            try:
-                found = languages.get(code)
-            except languages.UnknownLanguage:
-                raise StudyError(t("study.unknown_language", code=code)) from None
-            return cls(folder, secret, store, found)
-        except BaseException:
-            store.close()
-            raise
-
-    @contextmanager
-    def file(self) -> Iterator[StudyStore]:
-        """Yields the study file. Only one caller can use it at a time."""
-
-        with self._lock:
-            yield self._store
-
-    def close(self) -> None:
-        with self._lock:
-            try:
-                self._store.close()
-            except Exception:
-                pass
-
-
-@dataclass(frozen=True)
-class Recording:
-    """The audio files of one interview.
-
-    Usually there is one file. An interview that was interrupted is recorded
-    as several files. The player loads each file separately, but the
-    transcript treats them as one continuous recording."""
-
-    paths: tuple[Path, ...]
-    # Included in the audio URL, so that the player does not reuse cached
-    # audio from a recording that was chosen earlier.
-    token: str
-    # One entry per file, with the time at which that file starts within
-    # the whole interview.
-    parts: tuple[dict, ...]
-
-    @classmethod
-    def of(cls, paths) -> Recording:
-        # Paths are resolved so that the same file always compares equal,
-        # whichever way it was reached.
-        paths = tuple(Path(path).resolve() for path in paths)
-        parts = []
-        start = 0.0
-        for index, path in enumerate(paths):
-            length = probe_media_duration(path) or 0.0
-            parts.append(
-                {"index": index, "name": path.name, "start": round(start, 3), "duration": round(length, 3)}
-            )
-            start += length
-        return cls(paths, f"{time.time_ns():x}", tuple(parts))
-
-    @property
-    def first(self) -> Path:
-        return self.paths[0]
 
 
 # -- the states ----------------------------------------------------------------
@@ -157,14 +60,16 @@ class Preparing:
     """The password was right, and the models required to work with the study are
     being downloaded. No interview file is read before that is over."""
 
-    study: Study
+    study: OpenStudy
+    # The download.
+    job: Job
 
 
 @dataclass(frozen=True)
 class Unlocked:
     """The study is unlocked, and no recording or interview is chosen."""
 
-    study: Study
+    study: OpenStudy
     # Set when an action on an interview in the list failed (for example,
     # transcribing it again): the reason, to show to the user.
     problem: str = ""
@@ -174,7 +79,7 @@ class Unlocked:
 class Chosen:
     """A recording is chosen for transcription. No interview is open."""
 
-    study: Study
+    study: OpenStudy
     recording: Recording
     # Set when transcription did not produce an interview: the reason.
     problem: str = ""
@@ -189,8 +94,10 @@ class Transcribing:
     interview that this recording already had, or, if it had none, takes
     the name of the recording."""
 
-    study: Study
+    study: OpenStudy
     recording: Recording
+    # The transcription.
+    job: Job
     name: str = ""
 
 
@@ -199,7 +106,7 @@ class Open:
     """An interview is open. `recording` is None if its audio files are
     not available."""
 
-    study: Study
+    study: OpenStudy
     interview: OpenInterview
     recording: Recording | None
 
@@ -215,7 +122,7 @@ def _held(state: State) -> list:
     """Returns the things that a state keeps open, in the order in which
     they must be closed."""
 
-    held = [getattr(state, "interview", None), getattr(state, "study", None)]
+    held = [getattr(state, "job", None), getattr(state, "interview", None), getattr(state, "study", None)]
     return [thing for thing in held if thing is not None]
 
 
@@ -246,7 +153,7 @@ class Refused(Exception):
 
 # Exceptions whose message is written for the user. Code that an operation
 # calls raises them.
-SAID_TO_THE_PERSON = (Refused, StudyError, TranscriptionError, cipher.CipherError)
+SAID_TO_THE_PERSON = (Refused, StudyError, MediaError, TranscriptionError, DetectorsError, cipher.CipherError)
 
 
 @dataclass(frozen=True)
@@ -275,8 +182,8 @@ class Operation:
     # and its default value (`inspect.Parameter.empty` if it is required).
     arguments: tuple[tuple[str, object, object], ...]
     # The extra objects that the operation asks for, by name: "window" (to
-    # open a system dialog), "transcriber" (the transcription manager) and
-    # "session" (to change the state later, from a thread).
+    # open a system dialog) and "session" (to change the state later, from
+    # a thread).
     wants: tuple[str, ...]
 
     def converted(self, given: tuple) -> list:
@@ -366,9 +273,9 @@ def operation(*needs: type) -> Callable:
     given, it may run in any state. The function's first argument is the
     current state. Its other positional arguments come from the frontend
     and are converted to their annotated types (see `_as`). It may also
-    declare keyword-only arguments named `window`, `transcriber` or
-    `session`, and receives the corresponding object in each. It returns
-    the reply as a dict, or raises."""
+    declare keyword-only arguments named `window` or `session`, and
+    receives the corresponding object in each. It returns the reply as a
+    dict, or raises."""
 
     return _register(needs, moves=False)
 
@@ -406,11 +313,10 @@ def failed(error: BaseException) -> dict:
 class Session:
     """Holds the current state, and is the one place that runs operations."""
 
-    def __init__(self, window=None, transcriber=None, view: Callable[[Session], dict] | None = None) -> None:
+    def __init__(self, window=None, view: Callable[[Session], dict] | None = None) -> None:
         self._state: State = NoStudy()
         self._window = window
-        self._transcriber = transcriber
-        # A function that describes the session for the frontend (`operations.view`).
+        # A function that describes the session for the frontend (`operations.session_view.view`).
         self._view = view
         # The number of state changes so far. The frontend sends the last
         # number it saw, and is sent the session's view again if the number
@@ -470,23 +376,14 @@ class Session:
         state = self._state
         if not isinstance(state, found.needs):
             return refused(_why_not(state, found.needs))
-        given = {"window": self._window, "transcriber": self._transcriber, "session": self}
+        given = {"window": self._window, "session": self}
         try:
             result = found.run(state, *found.converted(arguments), **{name: given[name] for name in found.wants})
             while isinstance(result, Moved):
                 self.enter(result.state)
                 result = (result.then() if result.then else None) or result.reply or {}
-        except StaleRevision:
-            # The frontend was showing an older transcript than the backend
-            # holds. The reply carries the whole current one.
-            return {"ok": False, "kind": "stale", **state.interview.view()}
         except cipher.WrongPassword as error:
             return {"ok": False, "kind": "wrong_password", "error": str(error)}
-        except EditError as error:
-            # The message of an EditError is not written for the user: it
-            # refers to turns and words by number.
-            log.warning("%s: %s", found.name, error)
-            return refused(t(error.reason))
         except SAID_TO_THE_PERSON as error:
             return refused(str(error))
         except Exception as error:
@@ -497,6 +394,6 @@ class Session:
             result = {**result, "session": self.view()}
         if result.get("ok", True):
             return {"ok": True, **result}
-        # The transcription manager and similar code return a dict with
-        # "ok": False instead of raising.
+        # An operation may return a refusal as a reply instead of raising
+        # it, when it has to change the state as well.
         return {"kind": "refused", **result}

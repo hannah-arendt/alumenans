@@ -10,13 +10,15 @@ list, edits a turn. Each step prints what it saw and whether that is what
 was expected; the exit status is 1 if a step failed.
 
 This is not part of the test suite. It needs a machine that can open a
-window, and the models of the Russian pack: opening the study downloads
-them if they are missing, as the program would. It is for after a change
-to how the page and the application talk, where the suite sees neither
-side's mistakes in the other.
+window, and the models of the Russian pack, which it downloads first if
+they are missing. It is for after a change to how the page and the
+application talk, where the suite sees neither side's mistakes in the
+other.
 
 Recordings are transcribed by a stand-in for the worker, which answers at
-once: the walk is of the page and the application, not of the models.
+once: the walk is of the page and the application, not of the models. The
+first time the study is opened, a stand-in for the downloader runs as
+well, so that the page shows a download.
 
 Not walked: the dialogs of the system (choosing a file, saying where a
 recording was moved to, saving the anonymized text).
@@ -35,13 +37,15 @@ from pathlib import Path
 
 import webview
 
-from alumenans import i18n
+from alumenans import i18n, languages, models
 from alumenans.api import AppApi
 from alumenans.document.transcript import from_machine_turns
+from alumenans.jobs import Job
+from alumenans.operations import recording as recording_operations
 from alumenans.operations import study as study_operations
 from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server
 from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
-from alumenans.transcription.service import TranscriptionManager
+from alumenans.study.open_study import OpenStudy
 from alumenans.window import Window
 
 PASSWORD = "a long password"
@@ -82,14 +86,34 @@ const thrown = async call => {
 """
 
 # Each stage is the body of an async function in the page; FOLDER and
-# PASSWORD are put in as text. Between the two, Python makes an interview
-# file in the study, of a recording that is not there.
+# PASSWORD are put in as text. After the first, Python makes an interview
+# file in the study, of a recording that is not there, and makes the next
+# look at the study's folder fail.
 NEW_STUDY = r"""
 const opening = session.openStudyFolder(FOLDER);
 await password(PASSWORD);
+const download = $("downloadProgress");
+await until("the download", () => state() === "preparing" && !download.hidden
+  && download.querySelector(".progress-message").textContent !== "");
+note("while models are downloaded, the welcome screen shows the download in place of the ways into a study",
+     [$("studyWelcomeWays").hidden, download.querySelector(".progress-message").textContent,
+      download.querySelector(".progress-fill").style.width, !!download.querySelector(".job-stop")]);
 await opening;
-await until("the study", () => state() === "unlocked");
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
 note("a new study is created and unlocked", [state(), $("transcribeError").textContent]);
+"""
+
+WITHOUT_A_LIST = r"""
+const opening = session.openStudyFolder(FOLDER);
+await password(PASSWORD);
+await opening;
+await until("the complaint", () => state() === "unlocked" && $("welcomeError").textContent !== "");
+note("if the study's list cannot be read, the welcome screen says why and offers another folder",
+     [$("studyWelcome").hidden, $("studyHome").hidden, $("welcomeError").textContent, $("studyWelcomeWays").hidden]);
+$("tabStudy").click();
+await until("the list", () => session.SESSION.study);
+note("the list is shown once it can be read, and the complaint is gone",
+     [$("studyWelcome").hidden, $("studyHome").hidden, $("transcribeError").textContent]);
 """
 
 THE_REST = r"""
@@ -101,8 +125,8 @@ await until("the complaint", () => $("studyPassword").open && !$("studyPassError
 note("a wrong password is asked for again", $("studyPassError").textContent !== "");
 await password(PASSWORD);
 await opening;
-await until("the study", () => state() === "unlocked");
-const listed = () => session.SESSION.view.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
+await until("the study", () => state() === "unlocked" && session.SESSION.study);
+const listed = () => session.SESSION.study.interviews.map(item => [item.name, item.paths.length > 0, item.stage]);
 note("the study lists its interviews: one has no recording, two have no work", listed());
 note("the bar is the study's, and has no interview yet", [$("tabStudy").textContent, $("barInterview").hidden, $("hints").hidden]);
 const inList = name => [...$("studyList").querySelectorAll(".study-item")]
@@ -301,7 +325,7 @@ naming.value = "Anna, first";
 naming.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true}));
 await until("the name", () => listed()[0][0] === "Anna, first");
 note("renamed in the list, it is called so in the bar too", [$("barName").textContent, !!inList("Anna, first")]);
-await app.open_interview(session.SESSION.view.study.interviews[2].key);
+await app.open_interview(session.SESSION.study.interviews[2].key);
 await until("the other recording", () => state() === "chosen");
 inList("Anna, first").click();
 await until("the interview again", () => state() === "open" && !$("exportView").hidden && exporting.EXPORT.info, 120000);
@@ -456,7 +480,11 @@ await until("the transcription", () => state() === "transcribing" && !$("transcr
 note("while it runs, nothing else is chosen",
      [$("btnOtherStudy").disabled, $("btnChooseMedia").disabled, inList("Anna, first").classList.contains("busy"),
       $("choiceForm").hidden, await thrown(() => app.open_interview("x"))]);
-$("btnCancelTranscription").click();
+await until("its progress", () => $("transcriptionProgress").querySelector(".progress-message").textContent !== "");
+note("the transcription is shown as the download was",
+     [$("transcriptionProgress").querySelector(".progress-message").textContent,
+      $("transcriptionProgress").querySelector(".progress-fill").style.width, $("downloadProgress").hidden]);
+$("transcriptionProgress").querySelector(".job-stop").click();
 await until("the stop", () => state() === "chosen", 30000);
 note("stopped, the recording is chosen as before", [$("transcriptionProgress").hidden, $("choiceForm").hidden, $("transcribeError").textContent]);
 
@@ -474,7 +502,14 @@ note("a folder that is not there is said so", [$("transcribeError").textContent 
 """
 
 EXPECTED = {
+    "while models are downloaded, the welcome screen shows the download in place of the ways into a study": [
+        True, "Downloading the models", "50%", True,
+    ],
     "a new study is created and unlocked": ["unlocked", ""],
+    "if the study's list cannot be read, the welcome screen says why and offers another folder": [
+        False, True, "the folder cannot be read", False,
+    ],
+    "the list is shown once it can be read, and the complaint is gone": [True, False, ""],
     "choosing the folder again locks the study": True,
     "a wrong password is asked for again": True,
     "the study lists its interviews: one has no recording, two have no work": [
@@ -572,6 +607,7 @@ EXPECTED = {
     "a no leaves the work": ["open", "Changed."],
     "a yes replaces the work, and the interview keeps its name": [["Good morning.", "Good morning to you."], "The second"],
     "while it runs, nothing else is chosen": [True, True, True, True, "refused"],
+    "the transcription is shown as the download was": ["Listening", "50%", True],
     "stopped, the recording is chosen as before": [True, False, ""],
     "the question names the file and what is not saved": ["Interview_02.interview.alumenans", True, True],
     "deleted, its recording is a recording without work again": [
@@ -579,6 +615,17 @@ EXPECTED = {
     ],
     "a folder that is not there is said so": [True, "chosen"],
 }
+
+# Stands in for the downloader: it reports its progress, and after a while
+# removes the file that says a model is missing.
+DOWNLOADER = r"""
+import json, sys, time
+from pathlib import Path
+
+print(json.dumps({"type": "progress", "message": "Downloading the models", "fraction": 0.5}), flush=True)
+time.sleep(3)
+Path(sys.argv[1]).unlink()
+"""
 
 # Stands in for the transcription worker, speaking its protocol: two turns
 # at once, or, for a recording named "Slow", nothing until it is stopped.
@@ -591,15 +638,11 @@ parser.add_argument("--language", required=True)
 parser.add_argument("command")
 parser.add_argument("source", type=Path, nargs="+")
 parser.add_argument("--speakers", type=int, required=True)
-parser.add_argument("--cancel-file", type=Path, required=True)
 args = parser.parse_args()
 source = args.source[0]
-print(json.dumps({"type": "progress", "stage": "speech", "message": "Listening", "fraction": 0.5}), flush=True)
+print(json.dumps({"type": "progress", "message": "Listening", "fraction": 0.5}), flush=True)
 if source.stem.startswith("Slow"):
-    while not args.cancel_file.is_file():
-        time.sleep(0.05)
-    print(json.dumps({"type": "error", "message": "Stopped."}), flush=True)
-    sys.exit(2)
+    time.sleep(600)
 
 
 def turn(speaker, start, text):
@@ -628,7 +671,8 @@ def make_interview(study) -> None:
         ]
         return {"speaker": speaker, "words": words}
 
-    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study.secret)
+    # Written behind the study's back, as a file that was already there.
+    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study._secret)
     try:
         store.create(
             from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),
@@ -636,6 +680,18 @@ def make_interview(study) -> None:
         )
     finally:
         store.close()
+
+
+def fail_the_next_look() -> None:
+    """Makes the next look at the study's folder fail, and only that one."""
+
+    look = OpenStudy.look
+
+    def fail(study):
+        OpenStudy.look = look
+        raise OSError("the folder cannot be read")
+
+    OpenStudy.look = fail
 
 
 def walk(window, api, folder: Path, failures: list[str]) -> None:
@@ -671,6 +727,8 @@ def walk(window, api, folder: Path, failures: list[str]) -> None:
         stage(NEW_STUDY)
         if not failures:
             make_interview(api._session.state.study)
+            fail_the_next_look()
+            stage(WITHOUT_A_LIST)
             stage(THE_REST)
         for name in EXPECTED:
             if name not in reported:
@@ -709,10 +767,25 @@ def main() -> int:
     (folder / "Slow_03.m4a").write_bytes(b"not a recording")
     worker = home / "worker.py"
     worker.write_text(WORKER, encoding="utf-8")
-    transcriber = TranscriptionManager(worker)
+    recording_operations._transcriber = lambda paths, language, speakers: Job(
+        [str(worker), "--language", language, "transcribe", *map(str, paths), "--speakers", str(speakers)]
+    )
+    # The real models first, so that the only download the page shows is
+    # the stand-in's: a model is said to be missing while this file exists.
+    wanted = models.of(languages.get("ru"))
+    if models.missing(wanted):
+        print("downloading the models of the Russian pack")
+        models.download_missing(wanted, lambda message, fraction: None)
+    pretended = home / "a-model-is-missing"
+    pretended.touch()
+    downloader = home / "downloader.py"
+    downloader.write_text(DOWNLOADER, encoding="utf-8")
+    really_missing = models.missing
+    models.missing = lambda wanted: ["a model"] if pretended.exists() else really_missing(wanted)
+    study_operations._downloader = lambda language: Job([str(downloader), str(pretended)])
     # This Window is never shown: the walk opens a hidden one of its own,
     # and nothing here opens a dialog.
-    api = AppApi(Window(), transcriber)
+    api = AppApi(Window())
     server = Server(api._session)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     failures: list[str] = []
@@ -726,7 +799,6 @@ def main() -> int:
         webview.start(walk, (window, api, folder, failures))
     finally:
         api._session.close()
-        transcriber.shutdown()
         server.shutdown()
         server.server_close()
         shutil.rmtree(home, ignore_errors=True)

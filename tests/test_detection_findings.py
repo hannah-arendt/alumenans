@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from alumenans import languages
-from alumenans.detection.detectors import CONTACTS, Detector, Found
+from alumenans.detection.detectors import CONTACTS, Detector, DetectorsError, Found
 from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
 from alumenans.detection import groups as key
 from alumenans.detection.groups import groups, mark, masks
@@ -635,6 +635,17 @@ class CommandTests(unittest.TestCase):
         # Without a dictionary every wording may be a base form.
         formless = languages.Language("xx", same_letters={}, default_pseudonyms=RU.default_pseudonyms)
         self.assertEqual(key.name(groups(Interview(transcript=transcript), [Evidence((2, 3), "person", "t")], formless)[0], formless), "Наталью Орлову")
+
+
+class LoadingTests(unittest.TestCase):
+    def test_a_detector_that_does_not_load_is_reported_as_that(self):
+        def load():
+            raise OSError("no such file")
+
+        broken = Detector("broken", lambda text: [], load=load)
+        language = languages.Language("xx", {}, detectors=(broken,))
+        with self.assertRaisesRegex(DetectorsError, "no such file"):
+            detect(transcript_of("Hello there"), language)
 
 
 if __name__ == "__main__":

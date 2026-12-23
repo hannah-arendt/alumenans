@@ -7,7 +7,6 @@ import {
   LAST_STUDY,
   SESSION,
   addPart,
-  cancelTranscription,
   chooseRecording,
   hear,
   hideRowMenu,
@@ -60,7 +59,6 @@ import {
   placeMarkHint,
   redoAnon,
   renderAnon,
-  renderSetup,
   undoAnon
 } from "./anonymization.js";
 import {drawMatches, forgetEditedFlags} from "./marks.js";
@@ -79,7 +77,6 @@ $("tabExport").onclick = openExport;
 $("btnChooseMedia").onclick = chooseRecording;
 $("btnAddPart").onclick = addPart;
 $("btnTranscribe").onclick = startTranscription;
-$("btnCancelTranscription").onclick = cancelTranscription;
 
 $("btnStudyFolder").onclick = $("btnOtherStudy").onclick = () => void openStudyFolder();
 $("btnLastStudy").onclick = () => void openStudyFolder(LAST_STUDY.folder);
@@ -415,5 +412,4 @@ document.addEventListener("mousedown", event => {
 $("speakerCount").value = "2";
 
 renderAnon();
-renderSetup();
 renderSession();

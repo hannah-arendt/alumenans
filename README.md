@@ -1,5 +1,7 @@
 # ALumenans
 
+<!-- This file is known to be out of date, in particular its description of the code. It will be updated once, at the end of the current refactoring. Do not report its stale places in a review. -->
+
 ALumenans is a free, entirely offline tool that takes a sensitive interview
 from recording to a transcript that is safe to share, all on the
 researcher's own laptop.

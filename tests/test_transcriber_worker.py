@@ -229,9 +229,10 @@ class RecognitionWorkerTests(unittest.TestCase):
 
 PROTOCOL_PROBE = r'''
 import os, sys
-from alumenans.transcription.worker import JsonProgress, open_protocol_channel
+from alumenans import jobs
+from alumenans.transcription.worker import JsonProgress
 
-progress = JsonProgress(open_protocol_channel())
+progress = JsonProgress(jobs.open_channel())
 print("a library talking through Python")
 os.write(1, b"a native library writing to descriptor 1\n")
 progress.send({"type": "result", "transcript": {"text": "Меня зовут Мария."}})
@@ -245,14 +246,14 @@ class ProtocolChannelTests(unittest.TestCase):
         import json
         import subprocess
 
-        from alumenans.paths import child_environment
+        from alumenans import jobs
 
         answer = subprocess.run(
             [sys.executable, "-c", PROTOCOL_PROBE],
             capture_output=True,
             text=True,
             encoding="utf-8",
-            env=child_environment(),
+            env=jobs.environment(),
             timeout=60,
         )
 
@@ -353,18 +354,6 @@ class DecodingTests(unittest.TestCase):
 
         with self.assertRaises(TranscriptionError):
             decode_media_parts([source], duration=None, progress=SilentProgress())
-
-    def test_cancelling_stops_the_decoding(self):
-        from alumenans.transcription.core import TranscriptionCancelled
-        from alumenans.transcription.worker import decode_media_parts
-
-        source = self.folder / "interview.wav"
-        _tone_file(source, 1.0)
-
-        with self.assertRaises(TranscriptionCancelled):
-            decode_media_parts(
-                [source], duration=1.0, progress=SilentProgress(), cancel=lambda: True
-            )
 
 
 class PcmBufferTests(unittest.TestCase):

@@ -115,15 +115,23 @@ export function sendEdit(call, {check = true} = {}){
 
 /* Undo and redo are the application's: it keeps the earlier interviews, and
    one history serves both tabs. A step made in the other tab is not taken
-   back blindly: the application replies with the tab to show, a toast says
-   why the person is there, and the next press undoes it there. In
-   proofreading the caret goes to where the text changed. */
+   back blindly: the page knows the tab of the next step (`PROOF.undo`,
+   `PROOF.redo`), so the first press only goes there, a toast says why the
+   person is there, and the next press undoes it there. In proofreading the
+   caret goes to where the text changed. `tab` is the tab the person is in. */
 export async function undoIn(tab, redo){
+  // The step to take is known once the edits before this one are through.
+  await EDITS;
+  const where = redo ? PROOF.redo : PROOF.undo;
+  if (!where) return {ok:false};
+  if (where !== tab){
+    if (where === "anonymization") await openAnonymizer();
+    else switchMode("proofreading");
+    toast(tr(redo ? "toast.redo_here" : "toast.undo_here"));
+    return {ok:false};
+  }
   const texts = new Map(PROOF.turns.map(turn => [turn.id, turn.text]));
-  const reply = await sendEdit(() => redo ? app.interview_redo(tab) : app.interview_undo(tab));
-  if (reply.switch === "anonymization") await openAnonymizer();
-  else if (reply.switch === "proofreading") switchMode("proofreading");
-  if (reply.switch) toast(tr(redo ? "toast.redo_here" : "toast.undo_here"));
+  const reply = await sendEdit(() => redo ? app.interview_redo() : app.interview_undo());
   keepingScroll(renderProof);
   const changed = reply.ok && !$("proofreadingView").hidden
     ? PROOF.turns.find(turn => reply.changed.some(item => item.id === turn.id)) : null;

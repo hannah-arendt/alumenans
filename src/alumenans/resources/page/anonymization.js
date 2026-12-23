@@ -3,7 +3,6 @@
 import {$, esc, escAttr, isTypingTarget} from "./dom.js";
 import {app} from "./client.js";
 import {drawHints, switchMode} from "./tabs.js";
-import {PROGRESS, watch} from "./session.js";
 import {PROOF, sendEdit, undoIn} from "./transcript.js";
 import {saveTyping, turnArticle} from "./turn.js";
 import {renderExport} from "./export.js";
@@ -292,10 +291,6 @@ function renderScan(){
   if (ANON.error){
     bar.className = "scan busy";
     bar.innerHTML = `<b>${esc(ANON.error)}</b>`;
-  } else if (!["done", "failed"].includes(PROGRESS.detectors.stage)){
-    bar.className = "scan busy";
-    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.preparing")}</b>
-      <span class="scan-note">${tr("scan.preparing_note")}</span>`;
   } else if (ANON.scanning || !ANON.view){
     bar.className = "scan busy";
     bar.innerHTML = `<span class="spin"></span><b>${tr("scan.running")}</b>
@@ -721,7 +716,6 @@ export function anonKeyPressed(event){
    something the search depends on has changed. */
 export async function searchPersonalData(fresh = false){
   if (!PROOF.turns.length || ANON.scanning) return;
-  if (!["done", "failed"].includes(PROGRESS.detectors.stage)) return;   // asked again once the detectors are there
   ANON.scanning = true;
   ANON.error = "";
   renderAnon();
@@ -812,36 +806,6 @@ export function dragEnded(){
   else if (drop.command === "merge" && into) void merge(group, into);
   else if (drop.command === "move" && into) void movePlace(found.place, into);
   else if (drop.command === "dismiss") void (found ? dismissPlace(found.place) : dismissGroup(group));
-}
-
-/* The detectors of the study's language load in the background once
-   proofreading begins; until they have, the tab says so and does not search. */
-export function renderSetup(){
-  const {stage, error} = PROGRESS.detectors;
-  const box = $("deep");
-  if (stage === "done"){ box.innerHTML = ""; box.style.display = "none"; return; }
-  box.style.display = "";
-  const text = {
-    idle:     [tr("setup.preparing"), tr("setup.idle")],
-    models:   [tr("setup.loading"), tr("setup.models")],
-    failed:   [tr("setup.failed"), tr("setup.failed_note")]
-  }[stage] || [tr("setup.preparing"), ""];
-  box.innerHTML = `<div class="setup-row"><span class="spin${stage==="failed"?" bad":""}"></span>
-      <b>${text[0]}</b></div><p>${text[1]}</p>
-      ${error ? `<p class="err">${esc(error)}</p>` : ""}`;
-}
-
-/* Asks for the detectors, unless they were asked for. They are those of a
-   study's language: another study starts from "idle" again by itself. */
-export async function ensureAnonymizerReady(){
-  if (PROGRESS.detectors.stage !== "idle") return;
-  try {
-    PROGRESS.detectors = (await app.load_detectors()).detectors;
-  } catch (error){
-    return;
-  }
-  renderSetup();
-  watch();
 }
 
 export async function openAnonymizer(){

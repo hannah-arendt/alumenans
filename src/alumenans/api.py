@@ -4,13 +4,13 @@ else. pywebview gives the page every public method it finds and walks into
 every public attribute, so what is not for the page is private here."""
 
 from alumenans import operations  # noqa: F401  (declares the operations)
-from alumenans.operations.view import view
+from alumenans.operations.session_view import view
 from alumenans.session import OPERATIONS, Session
 
 
 class AppApi:
-    def __init__(self, window=None, transcriber=None):
-        self._session = Session(window, transcriber, view)
+    def __init__(self, window=None):
+        self._session = Session(window, view)
 
 
 def _method(name):

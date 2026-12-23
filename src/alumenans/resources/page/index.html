@@ -45,10 +45,11 @@
   <div class="study-main">
     <section class="study-welcome" id="studyWelcome">
       <p class="study-welcome-note" id="studyWelcomeNote" data-i18n="study.choose_hint"></p>
-      <div class="study-welcome-ways">
+      <div class="study-welcome-ways" id="studyWelcomeWays">
         <button class="primary" id="btnStudyFolder" data-i18n="study.folder_button"></button>
         <button id="btnLastStudy" hidden></button>
       </div>
+      <section class="progress-section" id="downloadProgress" hidden aria-live="polite"></section>
       <div class="transcribe-error" id="welcomeError" role="alert"></div>
     </section>
 
@@ -105,24 +106,7 @@
         </div>
       </div>
 
-      <section class="progress-section" id="transcriptionProgress" hidden aria-live="polite">
-        <div class="progress-head">
-          <div class="progress-copy">
-            <h2 id="transcriptionHeading" data-i18n="transcribe.running"></h2>
-            <p class="progress-message" id="transcriptionMessage"></p>
-          </div>
-          <div class="elapsed" id="transcriptionElapsed">00:00</div>
-          <button id="btnCancelTranscription" data-i18n="transcribe.stop"></button>
-        </div>
-        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100">
-          <div class="progress-fill" id="transcriptionFill"></div>
-        </div>
-        <div class="transcription-stages">
-          <div class="transcription-stage" data-stage="audio" data-i18n="transcribe.stage.audio"></div>
-          <div class="transcription-stage" data-stage="listening" data-i18n="transcribe.stage.listening"></div>
-          <div class="transcription-stage" data-stage="assembling" data-i18n="transcribe.stage.assembling"></div>
-        </div>
-      </section>
+      <section class="progress-section" id="transcriptionProgress" hidden aria-live="polite"></section>
     </div>
   </div>
 </main>
@@ -195,7 +179,6 @@
     </div>
 
     <div class="rail">
-      <div class="deep" id="deep"></div>
       <div class="key" id="key"></div>
     </div>
   </div>

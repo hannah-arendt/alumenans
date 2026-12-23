@@ -6,9 +6,10 @@ import {renderBar, switchMode} from "./tabs.js";
 import {PROOF, takeTranscript} from "./transcript.js";
 import {attachProofAudio} from "./player.js";
 import {renderProof, resetProofreading, runProofreading} from "./proofreading.js";
-import {openAnonymizer, renderSetup, searchPersonalData} from "./anonymization.js";
+import {openAnonymizer} from "./anonymization.js";
 import {openExport} from "./export.js";
 import {ask, askStudyPassword} from "./dialogs.js";
+import {drawJob} from "./job.js";
 
 /* Where the person is in the program: no study, a locked one, an unlocked
    one, a recording chosen, a recording being transcribed, an interview
@@ -18,35 +19,30 @@ import {ask, askStudyPassword} from "./dialogs.js";
    nothing about the session itself. */
 export const SESSION = {
   view:{version:-1, state:"none"},
+  /* The unlocked study as the application last told it: its title and the
+     list of its interviews. It is null without a study, and for a moment
+     after one is unlocked, until the page has asked for it. */
+  study:null,
   // The interview file whose transcript the page holds, or is fetching.
   interview:"",
   // Whether the application can be asked yet.
   bridge:false
 };
 
-/* What changes without the page asking, as last heard: the transcription
-   and the loading of the detectors. */
+/* What changes without the page asking, as last heard: the running job
+   (a download or a transcription). */
 export const PROGRESS = {
-  transcription:{status:"idle"},
-  detectors:{stage:"idle", error:null},
+  // The job's snapshot, or null when no job runs.
+  job:null,
   watching:false,
-  clock:null,
-  shown:0
+  clock:null
 };
 
-const TRANSCRIPTION_STAGES = ["audio", "listening", "assembling"];
-/* Recognition and voice separation are computed at the same time, so in
-   the interface they are one step: showing two lit up at once would lie
-   about the order of work. */
-const STAGE_ALIAS = {speakers:"listening", speech:"listening"};
-const STAGE_RANGE = {
-  starting:[0, .02],
-  audio:[.02, .10],
-  listening:[.10, 1],
-  speakers:[.10, .42],
-  speech:[.42, 1],
-  assembling:[1, 1],
-  done:[1, 1]
+/* The states in which a job runs. For each: the element that shows the
+   job, and the key of its heading. */
+const JOB_PLACE = {
+  preparing:["downloadProgress", "media.downloading"],
+  transcribing:["transcriptionProgress", "transcribe.running"]
 };
 
 /* Takes the session as the application tells it, and draws it. The client
@@ -54,7 +50,11 @@ const STAGE_RANGE = {
 export function applySession(view){
   const before = SESSION.view;
   SESSION.view = view;
-  if (view.study && !before.study) void loadStudyWords();
+  if (!hasStudy(view)) SESSION.study = null;
+  if (hasStudy(view) && !hasStudy(before)) void loadStudyWords();
+  /* The list is not part of the view. A change of the state may have
+     changed it (a transcription made an interview, say), so the page asks. */
+  if (hasStudy(view) && view.state !== before.state) void refreshStudy();
   if (view.state === "open"){
     if (view.interview !== SESSION.interview) void showInterview(view);
   } else if (SESSION.interview){
@@ -66,11 +66,23 @@ export function applySession(view){
     switchMode("study");
   }
   if (view.state !== before.state || view.problem) sayProblem(view.problem || "");
+  // The clock of a job ticks between the reports of its progress.
   clearInterval(PROGRESS.clock);
-  PROGRESS.clock = view.state === "transcribing" ? setInterval(updateTranscriptionClock, 1000) : null;
-  if (view.state !== "transcribing") PROGRESS.shown = 0;
+  PROGRESS.clock = view.state in JOB_PLACE ? setInterval(renderJob, 1000) : null;
+  if (view.state !== before.state) PROGRESS.job = null;
   renderSession();
   watch();
+}
+
+/* The states in which a study is unlocked. */
+const hasStudy = view => ["unlocked", "chosen", "transcribing", "open"].includes(view.state);
+
+/* Takes the study as the application tells it, and draws it. The client
+   calls this for every reply that carries one. */
+export function applyStudy(study){
+  if (!hasStudy(SESSION.view) || study.folder !== SESSION.view.folder) return;   // the session moved on meanwhile
+  SESSION.study = study;
+  renderSession();
 }
 
 /* Fetches the interview the application has open and shows it on the tab
@@ -106,8 +118,7 @@ function sayProblem(text){
 /* One timer asks the application how far things have come, and only while
    something is under way that ends by itself. */
 export function watch(){
-  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state)
-    || PROGRESS.detectors.stage === "models";
+  const underWay = ["preparing", "transcribing"].includes(SESSION.view.state);
   if (PROGRESS.watching || !underWay) return;
   PROGRESS.watching = true;
   setTimeout(async () => {
@@ -126,46 +137,18 @@ export async function hear(){
   } catch (error){
     return;
   }
-  const loading = PROGRESS.detectors.stage;
-  PROGRESS.transcription = reply.transcription;
-  PROGRESS.detectors = reply.detectors;
+  PROGRESS.job = reply.job;
   renderSession();
-  renderSetup();
-  // The detectors have arrived: the text can be searched now.
-  const settled = ["done", "failed"].includes(PROGRESS.detectors.stage);
-  const searching = !$("anonymizerView").hidden || !$("exportView").hidden;
-  if (loading !== PROGRESS.detectors.stage && settled && searching) void searchPersonalData();
 }
 
-function overallTranscriptionProgress(status){
-  let candidate;
-  if (Number.isFinite(status.overall_fraction)){
-    candidate = Math.max(0, Math.min(1, status.overall_fraction));
-  } else {
-    const range = STAGE_RANGE[status.stage] || STAGE_RANGE.starting;
-    const local = Number.isFinite(status.fraction)
-      ? Math.max(0, Math.min(1, status.fraction))
-      : 0;
-    candidate = range[0] + (range[1] - range[0]) * local;
+/* Draws the running job in the place of its state, and hides the place
+   of the other. */
+function renderJob(){
+  for (const [state, [id, heading]] of Object.entries(JOB_PLACE)){
+    const running = SESSION.view.state === state;
+    $(id).hidden = !running;
+    if (running) drawJob($(id), PROGRESS.job, tr(heading), stopJob);
   }
-  PROGRESS.shown = Math.max(PROGRESS.shown, candidate);
-  return PROGRESS.shown;
-}
-
-function renderTranscriptionStages(status){
-  const stage = STAGE_ALIAS[status.stage] || status.stage;
-  const current = TRANSCRIPTION_STAGES.indexOf(stage);
-  document.querySelectorAll(".transcription-stage").forEach((element, index) => {
-    element.classList.toggle("done", current >= 0 && index < current);
-    element.classList.toggle("active", index === current);
-  });
-}
-
-function updateTranscriptionClock(){
-  const started = Number(PROGRESS.transcription.started_at);
-  $("transcriptionElapsed").textContent = started
-    ? formatClock(Date.now() / 1000 - started)
-    : "00:00";
 }
 
 /* ---------- the list of interviews ---------- */
@@ -178,7 +161,7 @@ const stem = name => name.replace(/\.[^.]+$/, "");
    chosen recording if it lies outside the study's folder: the list of the
    folder does not have it. */
 function listedInterviews(view){
-  const items = view.study.interviews;
+  const items = SESSION.study.interviews;
   const recording = view.state === "open" ? null : view.recording;
   if (!recording || items.some(item => item.paths[0] === recording.key)) return items;
   return [...items, {
@@ -209,7 +192,7 @@ function recordingOf(item){
 const LIST = {drawn:"", chosen:""};
 
 function renderStudy(view){
-  const study = view.study;
+  const study = SESSION.study;
   const transcribing = view.state === "transcribing";
   const recording = view.state === "open" ? null : view.recording;
   const items = listedInterviews(view);
@@ -267,43 +250,32 @@ function renderStudy(view){
   $("choiceFiles").textContent = recording.parts
     .map(part => part.duration ? `${part.name} (${formatClock(part.duration)})` : part.name).join(" · ");
   $("btnTranscribe").disabled = !SESSION.bridge;
-  renderTranscription(transcribing);
-}
-
-function renderTranscription(transcribing){
-  const status = PROGRESS.transcription;
-  $("transcriptionProgress").hidden = !transcribing;
-  if (!transcribing) return;
-  $("btnCancelTranscription").disabled = status.status === "cancelling";
-  $("transcriptionHeading").textContent =
-    tr(status.status === "cancelling" ? "transcribe.cancelling" : "transcribe.running");
-  $("transcriptionMessage").textContent = status.message || "";
-  const overall = overallTranscriptionProgress(status);
-  $("transcriptionFill").style.width = `${Math.round(overall * 100)}%`;
-  $("transcriptionFill").parentElement.setAttribute("aria-valuenow", String(Math.round(overall * 100)));
-  renderTranscriptionStages(status);
-  updateTranscriptionClock();
 }
 
 /* Draws the study tab from the session and the progress last heard:
-   without a study the ways into one, with a study its interviews. */
+   without a study the ways into one, with a study its interviews. Until
+   the list of an unlocked study has arrived, the welcome screen stays: if
+   the list cannot be read, the screen says why, and the user can choose
+   another folder there. */
 export function renderSession(){
   const view = SESSION.view;
-  $("studyWelcome").hidden = !!view.study;
-  $("studyHome").hidden = !view.study;
-  if (view.study){
+  $("studyWelcome").hidden = !!SESSION.study;
+  $("studyHome").hidden = !SESSION.study;
+  if (SESSION.study){
     renderStudy(view);
   } else {
     /* The first time a language is used its models are downloaded, and
-       that takes a while: the window says so meanwhile. */
+       that takes a while: the window shows the download meanwhile, in
+       place of the ways into a study. */
     const preparing = view.state === "preparing";
-    $("studyWelcomeNote").textContent = tr(preparing ? "media.downloading" : "study.choose_hint");
-    $("btnStudyFolder").disabled = !SESSION.bridge || preparing;
+    $("studyWelcomeNote").hidden = $("studyWelcomeWays").hidden = preparing;
+    $("btnStudyFolder").disabled = !SESSION.bridge;
     $("choicePanel").hidden = true;
     LIST.drawn = LIST.chosen = "";
     $("studyList").innerHTML = "";
     renderLastStudy();
   }
+  renderJob();
   renderBar();
 }
 
@@ -352,12 +324,21 @@ export function openStudyFolder(folder = ""){
   });
 }
 
-/* Looks at the study's folder again: asked when the list comes into view. */
-export function refreshStudy(){
-  if (["unlocked", "chosen", "open"].includes(SESSION.view.state)) return asking(() => app.study_refresh());
+/* Asks for the study as it is on disk now: when the state changes, and
+   when the list comes into view. The client applies the reply. */
+export async function refreshStudy(){
+  if (!hasStudy(SESSION.view)) return;
+  const first = !SESSION.study;
+  try {
+    await app.study_view();
+    // An earlier attempt to read the list may have left its error on the welcome screen.
+    if (first) sayProblem("");
+  } catch (error){
+    sayProblem(error.message || String(error));
+  }
 }
 
-const itemOf = key => SESSION.view.study ? listedInterviews(SESSION.view).find(item => item.key === key) : null;
+const itemOf = key => SESSION.study ? listedInterviews(SESSION.view).find(item => item.key === key) : null;
 
 /* A click on a line of the list: its work opens if there is any, and
    otherwise its recording is chosen. What is left of a deleted interview
@@ -392,15 +373,16 @@ export function startTranscription(){
   });
 }
 
-export function cancelTranscription(){
+/* Stops the running job, a download or a transcription. */
+export function stopJob(){
   return asking(async () => {
-    await app.cancel_transcription();
+    await app.stop_job();
     await hear();
   });
 }
 
 export function renameStudy(){
-  editInPlace($("studyTitle"), SESSION.view.study.title, title => void asking(() => app.study_rename(title)));
+  editInPlace($("studyTitle"), SESSION.study.title, title => void asking(() => app.study_rename(title)));
 }
 
 /* ---------- the menu of an interview's line ---------- */
@@ -498,7 +480,7 @@ export const LAST_STUDY = {folder:"", name:""};
 
 function renderLastStudy(){
   const button = $("btnLastStudy");
-  button.hidden = !LAST_STUDY.folder || !!SESSION.view.study || SESSION.view.state === "preparing";
+  button.hidden = !LAST_STUDY.folder || hasStudy(SESSION.view) || SESSION.view.state === "preparing";
   button.textContent = tr("study.reopen_last", {name: LAST_STUDY.name});
   button.title = LAST_STUDY.folder;
 }
