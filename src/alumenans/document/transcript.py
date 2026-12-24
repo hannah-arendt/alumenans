@@ -21,7 +21,8 @@ from alumenans.text import bare, letters
 WordId = int
 TurnId = int
 
-# A run of consecutive words, given by the first and the last (inclusive).
+# A run of consecutive words of one turn, given by the first and the last
+# (inclusive).
 # This is where an annotation applies.
 Span = tuple[WordId, WordId]
 
@@ -105,6 +106,19 @@ class Transcript:
         for turn in self.turns:
             yield from turn.words
 
+    def locate(self, span: Span) -> tuple[int, int, int]:
+        """Returns where a span is: the index of its turn, and the indexes
+        of its first word and of its last word in that turn. Raises
+        `LookupError` if the span is not a run of words inside one turn:
+        one of its ends does not exist, the ends are in different turns,
+        or the last word comes before the first."""
+
+        first = self.positions.get(span[0])
+        last = self.positions.get(span[1])
+        if first is None or last is None or first[0] != last[0] or last[1] < first[1]:
+            raise LookupError(f"words {span[0]}..{span[1]} are not a run inside one turn")
+        return first[0], first[1], last[1]
+
 
 # ---------------------------------------------------------------------------
 # Words as text
@@ -149,24 +163,12 @@ def words_in_range(turn: Turn, start: int, stop: int) -> tuple[int, int]:
 # ---------------------------------------------------------------------------
 
 
-def span_words(transcript: Transcript, span: Span) -> tuple[Word, ...] | None:
-    """The words of a span, in order; None if either end no longer exists
-    or the ends are the wrong way round.
+def span_words(transcript: Transcript, span: Span) -> tuple[Word, ...]:
+    """Returns the words of a span, in order. Raises `LookupError` if the
+    span is not a run of words inside one turn."""
 
-    A span normally lies inside one turn. After a turn was split inside it,
-    its words continue into the following turn."""
-
-    first = transcript.positions.get(span[0])
-    last = transcript.positions.get(span[1])
-    if first is None or last is None or last < first:
-        return None
-    found: list[Word] = []
-    for turn_index in range(first[0], last[0] + 1):
-        words = transcript.turns[turn_index].words
-        low = first[1] if turn_index == first[0] else 0
-        high = last[1] + 1 if turn_index == last[0] else len(words)
-        found.extend(words[low:high])
-    return tuple(found)
+    turn, first, last = transcript.locate(span)
+    return transcript.turns[turn].words[first : last + 1]
 
 
 def same_wording(transcript: Transcript, span: Span) -> list[Span]:
@@ -174,7 +176,7 @@ def same_wording(transcript: Transcript, span: Span) -> list[Span]:
     in the same order, whatever the punctuation at their edges. The span
     itself is among them. Places do not overlap each other."""
 
-    wanted = [bare(word.text) for word in span_words(transcript, span) or ()]
+    wanted = [bare(word.text) for word in span_words(transcript, span)]
     found: list[Span] = []
     if not any(wanted):
         return found

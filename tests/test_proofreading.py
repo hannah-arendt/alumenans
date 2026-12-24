@@ -3,8 +3,8 @@
 import unittest
 
 from alumenans import languages
-from alumenans.document.editing import ReplaceWords, apply
-from alumenans.document.interview import PERSONAL_DATA, PROOFREADING, Dismissal
+from alumenans.document.editing import retext
+from alumenans.document.interview import Dismissal, Hint
 from alumenans.document.transcript import from_machine_turns
 from alumenans.lexicon import Lexicon
 from alumenans.proofreading import (
@@ -63,7 +63,7 @@ class SourceTests(unittest.TestCase):
         )
 
     def test_the_speech_model_says_nothing_of_a_word_a_person_typed(self):
-        transcript, _ = apply(heard(("мжно", 0.4), "так"), ReplaceWords(1, 0, 1, ("можно",)))
+        transcript, _ = retext(heard(("мжно", 0.4), "так"), 1, "можно так")
         (turn,) = transcript.turns
         self.assertEqual([item.span for item in speech_model(turn, Lexicon(RU))], [(2, 2)])
 
@@ -91,9 +91,9 @@ class PolicyTests(unittest.TestCase):
         )
 
     def test_a_word_a_person_typed_can_be_unknown_but_not_misheard(self):
-        transcript, _ = apply(heard(("можно", 0.3), "так"), ReplaceWords(1, 0, 1, ("мжно",)))
+        transcript, _ = retext(heard(("можно", 0.3), "так"), 1, "мжно так")
         self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
-        transcript, _ = apply(heard(("мжно", 0.3), "так"), ReplaceWords(1, 0, 1, ("можно",)))
+        transcript, _ = retext(heard(("мжно", 0.3), "так"), 1, "можно так")
         self.assertEqual(flagged(transcript), [])
 
     def test_capitals_and_marks_count_for_nothing(self):
@@ -119,12 +119,12 @@ class PolicyTests(unittest.TestCase):
     def test_a_dismissed_flag_is_left_out(self):
         transcript = heard(("мжно", 0.3), ("тк", 0.3))
         self.assertEqual(
-            [text for text, *_ in flagged(transcript, dismissals=[Dismissal((1, 1), PROOFREADING)])],
+            [text for text, *_ in flagged(transcript, dismissals=[Dismissal((1, 1), Hint.PROOFREADING)])],
             ["тк"],
         )
         # A "no" to personal data on the same word says nothing here.
         self.assertEqual(
-            len(flagged(transcript, dismissals=[Dismissal((1, 1), PERSONAL_DATA)])), 2
+            len(flagged(transcript, dismissals=[Dismissal((1, 1), Hint.PERSONAL_DATA)])), 2
         )
 
     def test_the_policy_works_on_evidence_from_any_source(self):
@@ -171,7 +171,7 @@ class SuggestionTests(unittest.TestCase):
 
     def test_a_word_a_person_typed_gets_none(self):
         word = ("можно", 0.5, [["мощно", 0.9]])
-        transcript, _ = apply(heard(word, "так"), ReplaceWords(1, 0, 1, ("мжно",)))
+        transcript, _ = retext(heard(word, "так"), 1, "мжно так")
         self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
 
     def test_in_a_language_without_a_dictionary_no_word_is_flagged_as_unknown(self):

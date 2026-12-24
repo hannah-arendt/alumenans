@@ -34,8 +34,7 @@ def replacements(
     for mention in interview.mentions:
         pseudonym = masks.get(mention.entity)
         if pseudonym:
-            turn, first = transcript.positions[mention.span[0]]
-            _, last = transcript.positions[mention.span[1]]
+            turn, first, last = transcript.locate(mention.span)
             masked.setdefault(turn, []).append((first, last, mention.span, pseudonym))
 
     shown = {}

@@ -2,9 +2,9 @@
 
 One encrypted file per interview, in the study folder. It holds the
 transcript as transcription returned it, written once and never changed,
-and the interview as it stands now: the transcript and what the person
-decided about it. A change rewrites the rows of the turns it touched and
-the decisions that differ, in one transaction. Beside that it holds what
+and the interview as it stands now: the transcript and the person's
+annotations of it. A change rewrites the rows of the turns it touched and
+the annotations that differ, in one transaction. Beside that it holds what
 the person calls the interview, the tab it was left on, and what was saved
 of it for others.
 
@@ -29,6 +29,7 @@ from alumenans.document.interview import (
     Apart,
     Dismissal,
     Entity,
+    Hint,
     Interview,
     Masked,
     Mention,
@@ -103,7 +104,7 @@ CREATE TABLE interview (
     exported_file     TEXT
 );
 
--- The decisions. Their words and turns are checked when the interview is
+-- The annotations. Their words and turns are checked when the interview is
 -- built, not by the database: an edit deletes and rewrites a turn's words.
 
 -- A person, organization or place that the interview names.
@@ -131,7 +132,7 @@ CREATE TABLE aparts (
 );
 
 -- A run of words the program pointed at, where the person said no: to a
--- kind of proofreading flag, or to personal data.
+-- proofreading flag, or to personal data.
 CREATE TABLE dismissals (
     first_word INTEGER NOT NULL,
     last_word  INTEGER NOT NULL,
@@ -304,7 +305,7 @@ class InterviewStore:
                 for first, last, entity in connection.execute("SELECT * FROM aparts")
             ),
             dismissals=frozenset(
-                Dismissal((first, last), of)
+                Dismissal((first, last), Hint(of))
                 for first, last, of in connection.execute("SELECT * FROM dismissals")
             ),
             entities={
@@ -325,7 +326,7 @@ class InterviewStore:
     def save(self, interview: Interview, previous: Interview) -> None:
         """Brings the file from `previous`, which it holds, to `interview`.
 
-        Only the turns and the kinds of decision that differ are rewritten.
+        Only the turns and the kinds of annotation that differ are rewritten.
         Going back to an earlier version is the same operation."""
 
         changed, removed = changed_turns(previous.transcript, interview.transcript)
@@ -386,8 +387,8 @@ class InterviewStore:
         connection: sqlite3.Connection, interview: Interview, turns, previous: Interview | None
     ) -> None:
         """Inserts `turns`, which the file doesn't hold, and makes the order
-        of turns, the counters and the decisions those of `interview`. Of
-        the decisions, those that `previous` has the same are left alone."""
+        of turns, the counters and the annotations those of `interview`. Of
+        the annotations, those that `previous` has the same are left alone."""
 
         transcript = interview.transcript
         connection.executemany(
@@ -465,7 +466,7 @@ class InterviewStore:
             )
         if differs("dismissals"):
             rewrite(
-                "dismissals", [(*dismissal.span, dismissal.of) for dismissal in interview.dismissals]
+                "dismissals", [(*dismissal.span, dismissal.of.value) for dismissal in interview.dismissals]
             )
         if differs("topics"):
             rewrite("topic_marks", list(interview.topics.items()))

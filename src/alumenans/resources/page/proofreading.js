@@ -164,29 +164,37 @@ export async function keepFlag(flag){
   await sendEdit(revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
 }
 
-/* Writes the flag's suggestion in place of the flagged words. */
+/* Writes the flag's suggestion in place of the flagged words: the turn is
+   retyped with the suggestion in it. */
 export async function takeSuggestion(flag){
   await saveTyping();   // what was being typed is saved first
   if (!PROOF.issues.includes(flag)) return;
   // The flag is on the words without the marks around them: a word
   // without its comma, say. What lies around stays.
   const turn = PROOF.turns[flag.turn_index];
-  const whole = turn.words.slice(flag.first, flag.last + 1).map(word => word.text).join(" ");
+  const texts = turn.words.map(word => word.text);
+  const whole = texts.slice(flag.first, flag.last + 1).join(" ");
   const at = whole.indexOf(flag.text);
-  const text = whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length);
+  texts.splice(flag.first, flag.last - flag.first + 1,
+    whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length));
   const reply = await sendEdit(
-    revision => app.interview_replace(revision, [[flag.span, text]]));
+    revision => app.interview_retext(revision, turn.id, texts.join(" ")));
   if (reply.ok) PROOF.issues = PROOF.issues.filter(item => item !== flag);
   keepingScroll(renderProof);
 }
 
-/* The word is right wherever it stands: it goes into the study's words. */
-export function rememberFlaggedWord(flag){
-  void app.study_add_word(flag.text.trim())
+/* The word is right wherever it stands: it goes into the study's words,
+   and the check runs again, because a word the study knows is flagged
+   nowhere. */
+export async function rememberFlaggedWord(flag){
+  // The mark goes at once. If the application does not take the word, the
+  // check brings the flag back.
+  forgetFlags([flag]);
+  await app.study_add_word(flag.text.trim())
     .then(reply => { STUDY_WORDS.list = reply.words || []; })
     .then(renderStudyWords)
     .catch(() => {});
-  return keepFlag(flag);
+  await runProofreading(true);
 }
 
 /* A flag comes with its reasons: the sources of evidence it rests on. */

@@ -13,17 +13,16 @@ from unittest.mock import patch
 from sqlcipher3 import dbapi2
 
 from alumenans import i18n
-from alumenans.document.editing import MergeTurns, SetSpeaker, SplitTurn
+from alumenans.document import editing
 from alumenans.document.interview import (
-    PERSONAL_DATA,
-    PROOFREADING,
+    Hint,
     Interview,
     Masked,
     Visible,
     add_entity,
     add_mentions,
     dismiss,
-    edit,
+    follow,
     join_entities,
     keep_apart,
     name_speaker,
@@ -31,6 +30,7 @@ from alumenans.document.interview import (
     rename,
     retext,
     set_decision,
+    set_speaker,
     set_topic,
     validate,
 )
@@ -134,7 +134,7 @@ class InterviewStoreTests(unittest.TestCase):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        edited = edit(start, SplitTurn(2, 2))
+        edited = follow(start, *editing.split_turn(machine, 2, 2))
         self.store.save(edited, start)
         self.store.save(start, edited)
         self.assertEqual(self.reopened().load(), start)
@@ -153,9 +153,12 @@ class InterviewStoreTests(unittest.TestCase):
                     [
                         lambda: retext(current, turn.id, turn.text + " " + dice.choice(texts)),
                         lambda: retext(current, turn.id, dice.choice(texts)),
-                        lambda: edit(current, SplitTurn(turn.id, dice.randrange(len(turn.words) + 1))),
-                        lambda: edit(current, MergeTurns(turn.id)),
-                        lambda: edit(current, SetSpeaker(turn.id, dice.randint(1, 3))),
+                        lambda: follow(
+                            current,
+                            *editing.split_turn(current.transcript, turn.id, dice.randrange(len(turn.words) + 1)),
+                        ),
+                        lambda: follow(current, *editing.merge_turns(current.transcript, turn.id)),
+                        lambda: set_speaker(current, turn.id, dice.randint(1, 3)),
                         lambda: add_entity(current, [(word, word)], "person", Masked(dice.choice(texts))),
                         lambda: add_entity(current, [], "person", Visible(), speakers=[turn.speaker]),
                         lambda: join_entities(current, dice.choice(entities), dice.choice(entities)),
@@ -165,7 +168,7 @@ class InterviewStoreTests(unittest.TestCase):
                         lambda: remove_mention(current, (word, word)),
                         lambda: keep_apart(current, dice.choice(entities), [(word, word)]),
                         lambda: keep_apart(current, dice.choice(entities), speakers=[turn.speaker]),
-                        lambda: dismiss(current, [(word, word)], dice.choice([PROOFREADING, PERSONAL_DATA])),
+                        lambda: dismiss(current, [(word, word)], dice.choice([Hint.PROOFREADING, Hint.PERSONAL_DATA])),
                         lambda: set_topic(current, turn.id, dice.choice(texts)),
                         lambda: name_speaker(current, turn.speaker, dice.choice(texts)),
                     ]
@@ -186,7 +189,7 @@ class InterviewStoreTests(unittest.TestCase):
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
         edited = add_entity(retext(start, 1, "Здравствуйте."), [(4, 4)], "person", Masked("Персона 1"))
-        edited = set_topic(dismiss(edited, [(5, 5)], PROOFREADING), 2, "Work")
+        edited = set_topic(dismiss(edited, [(5, 5)], Hint.PROOFREADING), 2, "Work")
         edited = name_speaker(edited, 1, "Anna")
         self.store.save(edited, start)
         self.store.create(machine, DETAILS)
@@ -227,33 +230,33 @@ class InterviewStoreTests(unittest.TestCase):
             ),
         )
 
-    def test_the_decisions_read_back(self):
+    def test_the_annotations_read_back(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
-        decided = add_entity(decided, [(6, 7)], "place:city", Visible())
-        decided = rename(keep_apart(decided, 1, [(4, 4)]), 2, "The town")
-        decided = dismiss(decided, [(2, 3)], PROOFREADING)
-        decided = dismiss(decided, [(2, 3), (9, 9)], PERSONAL_DATA)
-        decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
-        decided = add_mentions(name_speaker(decided, 2, "Maria"), [], 1, speakers=[2])
-        decided = name_speaker(keep_apart(decided, 1, speakers=[2]), 1, "Anna")
-        decided = add_mentions(decided, [], 1, speakers=[1])
-        self.assertEqual((len(decided.aparts), decided.speakers[2].apart), (1, {1}))
-        validate(decided)
-        self.store.save(decided, start)
-        self.assertEqual(self.reopened().load(), decided)
+        annotated = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
+        annotated = add_entity(annotated, [(6, 7)], "place:city", Visible())
+        annotated = rename(keep_apart(annotated, 1, [(4, 4)]), 2, "The town")
+        annotated = dismiss(annotated, [(2, 3)], Hint.PROOFREADING)
+        annotated = dismiss(annotated, [(2, 3), (9, 9)], Hint.PERSONAL_DATA)
+        annotated = set_topic(set_topic(annotated, 2, ""), 3, "Work")
+        annotated = add_mentions(name_speaker(annotated, 2, "Maria"), [], 1, speakers=[2])
+        annotated = name_speaker(keep_apart(annotated, 1, speakers=[2]), 1, "Anna")
+        annotated = add_mentions(annotated, [], 1, speakers=[1])
+        self.assertEqual((len(annotated.aparts), annotated.speakers[2].apart), (1, {1}))
+        validate(annotated)
+        self.store.save(annotated, start)
+        self.assertEqual(self.reopened().load(), annotated)
 
-    def test_only_the_decisions_that_differ_are_rewritten(self):
+    def test_only_the_annotations_that_differ_are_rewritten(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
-        self.store.save(decided, start)
+        annotated = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
+        self.store.save(annotated, start)
         connection = self.store.connect()
         before = connection.total_changes
-        self.store.save(dismiss(decided, [(2, 3)], PROOFREADING), decided)
+        self.store.save(dismiss(annotated, [(2, 3)], Hint.PROOFREADING), annotated)
         # The order of 3 turns, the counters, one dismissal.
         self.assertEqual(connection.total_changes - before, 3 + 1 + 1)
 

@@ -1,4 +1,4 @@
-"""The interview value: what a person decided, how it follows edits of the
+"""The interview value: a person's annotations, how they follow edits of the
 text, and what must hold after any sequence of actions."""
 
 import random
@@ -6,13 +6,12 @@ import unittest
 from dataclasses import replace
 
 from alumenans.document import editing
-from alumenans.document.editing import EditError, MergeTurns, ReplaceWords, SetSpeaker, SplitTurn
+from alumenans.document.editing import EditError
 from alumenans.document.interview import (
-    PERSONAL_DATA,
-    PROOFREADING,
     Apart,
     Dismissal,
     Entity,
+    Hint,
     Interview,
     InvalidInterview,
     Masked,
@@ -22,7 +21,6 @@ from alumenans.document.interview import (
     add_entity,
     add_mentions,
     dismiss,
-    edit,
     follow,
     join_entities,
     keep_apart,
@@ -32,11 +30,11 @@ from alumenans.document.interview import (
     remove_mention,
     remove_topic,
     rename,
-    replace_spans,
     restore,
     retext,
     set_category,
     set_decision,
+    set_speaker,
     set_topic,
     split_at,
     validate,
@@ -64,31 +62,13 @@ def texts(interview):
 
 
 class CompoundEditTests(unittest.TestCase):
-    def test_spans_are_replaced_one_after_another(self):
-        after = replace_spans(interview_of("so uh we went", "uh yes"), [((2, 2), "um"), ((5, 5), "oh well")])
-        validate(after)
-        self.assertEqual(texts(after), ["so um we went", "oh well yes"])
-
-    def test_punctuation_alone_goes_to_the_word_in_front(self):
-        after = replace_spans(interview_of("so uh, we went"), [((2, 2), ",")])
-        validate(after)
-        self.assertEqual(texts(after), ["so, we went"])
-
-    def test_punctuation_alone_at_the_start_of_a_turn_is_dropped(self):
-        after = replace_spans(interview_of("uh, we went"), [((1, 1), ",")])
-        self.assertEqual(texts(after), ["we went"])
-
-    def test_a_span_across_turns_is_not_replaced(self):
-        with self.assertRaises(EditError):
-            replace_spans(interview_of("one two", "three"), [((2, 3), "x")])
-
     def test_a_turn_is_cut_where_the_text_is_cut_also_inside_a_word(self):
         after = split_at(interview_of("goodmorning to you"), 1, "good", "morning to you")
         validate(after)
         self.assertEqual(texts(after), ["good", "morning to you"])
 
     def test_a_turn_joins_the_one_before_it_by_the_same_speaker(self):
-        start = edit(interview_of("one two three"), SplitTurn(1, 1))
+        start = split_at(interview_of("one two three"), 1, "one", "two three")
         [first, second] = start.transcript.turns
         self.assertEqual(texts(merge_into_previous(start, second.id)), ["one two three"])
         with self.assertRaises(EditError):
@@ -145,48 +125,49 @@ class FollowTests(unittest.TestCase):
 
     def test_a_turn_split_inside_a_mention_cuts_it_in_two(self):
         before = add_entity(interview_of("звонил Иван Петров вчера"), [(2, 3)], "person", Visible())
-        split = checked(edit(before, SplitTurn(1, 2)))
+        split = checked(split_at(before, 1, "звонил Иван", "Петров вчера"))
         self.assertEqual(mentioned(split), [("Иван", 1), ("Петров", 1)])
-        merged = checked(edit(split, MergeTurns(1)))
+        merged = checked(merge_into_previous(split, split.transcript.turns[1].id))
         self.assertEqual(mentioned(merged), [("Иван", 1), ("Петров", 1)])
 
     def test_mentions_side_by_side_stay_apart_when_their_words_are_replaced_together(self):
         before = interview_of("Иван Петров Анна Смирнова")
         before = add_entity(before, [(1, 2)], "person", Visible())
         before = add_entity(before, [(3, 4)], "person", Visible())
-        # Two words become three: each old word maps to all three new ones.
-        after = checked(edit(before, ReplaceWords(1, 1, 2, ("Пет", "ров", "Аня"))))
-        self.assertEqual(mentioned(after), [("Иван Пет ров Аня", 1), ("Смирнова", 2)])
+        # Two words become three that share no letters with them, so the
+        # words are replaced together: each old word maps to all three.
+        after = checked(retext(before, 1, "Иван Жук Мяч Луг Смирнова"))
+        self.assertEqual(mentioned(after), [("Иван Жук Мяч Луг", 1), ("Смирнова", 2)])
 
     def test_a_dismissal_stays_while_its_words_read_the_same(self):
-        before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], PROOFREADING)
+        before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], Hint.PROOFREADING)
         after = retext(before, 1, "Ну, вот - вот! так")
         after = checked(retext(after, 2, "да нет"))
         [dismissal] = after.dismissals
-        self.assertEqual(dismissal.of, PROOFREADING)
+        self.assertEqual(dismissal.of, Hint.PROOFREADING)
         self.assertEqual(
             [word.text for word in span_words(after.transcript, dismissal.span)],
             ["вот", "-", "вот!"],
         )
 
     def test_a_reworded_dismissal_goes(self):
-        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], PROOFREADING)
+        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], Hint.PROOFREADING)
         for text in ("ну вот тот так", "ну вот и вот так", "ну вот так", "ну во т вот так"):
             with self.subTest(text=text):
                 after = checked(retext(before, 1, text))
                 self.assertEqual(after.dismissals, frozenset())
 
     def test_a_turn_split_inside_a_dismissal_cuts_it_in_two(self):
-        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], PROOFREADING)
-        after = checked(edit(before, SplitTurn(1, 2)))
-        self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((3, 3), PROOFREADING)})
+        before = dismiss(interview_of("ну вот вот так"), [(2, 3)], Hint.PROOFREADING)
+        after = checked(split_at(before, 1, "ну вот", "вот так"))
+        self.assertEqual(after.dismissals, {Dismissal((2, 2), Hint.PROOFREADING), Dismissal((3, 3), Hint.PROOFREADING)})
 
     def test_what_is_apart_moves_with_its_words(self):
         before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
         before = keep_apart(before, 1, [(2, 3)])
         corrected = checked(retext(before, 1, "звонил мне Ваня Петров"))
         self.assertEqual(corrected.aparts, {Apart((corrected.transcript.turns[0].words[2].id, 3), 1)})
-        split = checked(edit(before, SplitTurn(1, 2)))
+        split = checked(split_at(before, 1, "звонил Иван", "Петров"))
         self.assertEqual(split.aparts, {Apart((2, 2), 1), Apart((3, 3), 1)})
         self.assertEqual(checked(retext(before, 1, "звонил")).aparts, frozenset())
         # It goes with the entity too.
@@ -200,11 +181,11 @@ class FollowTests(unittest.TestCase):
     def test_an_edit_that_changes_nothing_returns_the_same_interview(self):
         before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", Visible())
         self.assertIs(retext(before, 1, "звонил Иван"), before)
-        self.assertIs(edit(before, SetSpeaker(1, 1)), before)
+        self.assertIs(set_speaker(before, 1, 1), before)
 
     def test_a_change_of_speaker_moves_nothing(self):
         before = add_entity(interview_of("звонил Иван"), [(2, 2)], "person", Visible())
-        after = checked(edit(before, SetSpeaker(1, 2)))
+        after = checked(set_speaker(before, 1, 2))
         self.assertEqual(after.mentions, before.mentions)
         self.assertEqual(after.revision, before.revision + 1)
 
@@ -237,10 +218,10 @@ class AnonymizationTests(unittest.TestCase):
 
     def test_a_mention_takes_back_not_personal_data_said_about_its_words(self):
         start = interview_of("звонил Иван Петров")
-        start = dismiss(start, [(2, 2)], PERSONAL_DATA)
-        start = dismiss(start, [(2, 2)], PROOFREADING)
+        start = dismiss(start, [(2, 2)], Hint.PERSONAL_DATA)
+        start = dismiss(start, [(2, 2)], Hint.PROOFREADING)
         after = checked(add_entity(start, [(2, 3)], "person", Visible()))
-        self.assertEqual(after.dismissals, {Dismissal((2, 2), PROOFREADING)})
+        self.assertEqual(after.dismissals, {Dismissal((2, 2), Hint.PROOFREADING)})
 
     def test_marking_by_hand_takes_every_other_place_with_the_same_words(self):
         start = interview_of("у Анны Павловны был «Анны Павловны» дом", "Анны Павловны, да. анны павловны")
@@ -357,28 +338,28 @@ class AnonymizationTests(unittest.TestCase):
         self.assertEqual(checked(join_entities(both, 2, 1)).aparts, frozenset())
 
 
-class OtherDecisionTests(unittest.TestCase):
+class OtherAnnotationTests(unittest.TestCase):
     def test_dismissals_are_kept_per_span_and_what_they_say_no_to(self):
         start = interview_of("ну вот вот так", "да")
-        after = checked(dismiss(start, [(2, 3), (5, 5)], PROOFREADING))
-        after = checked(dismiss(after, [(2, 3)], PERSONAL_DATA))
+        after = checked(dismiss(start, [(2, 3), (5, 5)], Hint.PROOFREADING))
+        after = checked(dismiss(after, [(2, 3)], Hint.PERSONAL_DATA))
         self.assertEqual(len(after.dismissals), 3)
-        self.assertIs(dismiss(after, [(2, 3)], PROOFREADING), after)
+        self.assertIs(dismiss(after, [(2, 3)], Hint.PROOFREADING), after)
         with self.assertRaises(EditError):
-            dismiss(after, [(4, 5)], PROOFREADING)
+            dismiss(after, [(4, 5)], Hint.PROOFREADING)
 
     def test_words_that_are_not_personal_data_name_nothing_until_put_back(self):
         start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
-        flagged = checked(dismiss(start, [(2, 2)], PROOFREADING))
+        flagged = checked(dismiss(start, [(2, 2)], Hint.PROOFREADING))
         self.assertEqual(flagged.mentions, start.mentions)
-        thrown = checked(dismiss(flagged, [(2, 3), (4, 4)], PERSONAL_DATA))
+        thrown = checked(dismiss(flagged, [(2, 3), (4, 4)], Hint.PERSONAL_DATA))
         self.assertEqual((thrown.mentions, thrown.entities), (frozenset(), {}))
         back = checked(restore(thrown, [(2, 3)]))
-        self.assertEqual(back.dismissals, {Dismissal((2, 2), PROOFREADING), Dismissal((4, 4), PERSONAL_DATA)})
+        self.assertEqual(back.dismissals, {Dismissal((2, 2), Hint.PROOFREADING), Dismissal((4, 4), Hint.PERSONAL_DATA)})
         self.assertIs(restore(back, [(2, 3)]), back)
         # A mention that only shares words with them stays: the "no" was to another wording.
         for other in ((3, 3), (1, 2), (1, 3)):
-            self.assertEqual(checked(dismiss(start, [other], PERSONAL_DATA)).mentions, start.mentions)
+            self.assertEqual(checked(dismiss(start, [other], Hint.PERSONAL_DATA)).mentions, start.mentions)
 
     def test_topic_marks_are_placed_renamed_and_removed(self):
         start = interview_of("раз", "два")
@@ -443,7 +424,7 @@ class ValidateTests(unittest.TestCase):
         broken = {
             "not a run inside one turn": [
                 replace(sound, mentions=frozenset({Mention((3, 4), 1)})),
-                replace(sound, dismissals=frozenset({Dismissal((2, 99), PROOFREADING)})),
+                replace(sound, dismissals=frozenset({Dismissal((2, 99), Hint.PROOFREADING)})),
             ],
             "overlap": [replace(sound, mentions=frozenset({Mention((1, 2), 1), Mention((2, 3), 1)}))],
             "not issued": [
@@ -510,26 +491,26 @@ class AnySequenceOfActionsTests(unittest.TestCase):
         kind = rng.choice(("retext", "retext", "retext", "split", "merge", "speaker"))
         try:
             if kind == "retext":
-                changed, mapping = editing.retext(transcript, turn.id, scrambled(rng, turn.text))
+                changed, replaced = editing.retext(transcript, turn.id, scrambled(rng, turn.text))
             elif kind == "split":
-                changed, mapping = editing.apply(transcript, SplitTurn(turn.id, rng.randint(1, 3)))
+                changed, replaced = editing.split_turn(transcript, turn.id, rng.randint(1, 3))
             elif kind == "merge":
-                changed, mapping = editing.apply(transcript, MergeTurns(turn.id))
+                changed, replaced = editing.merge_turns(transcript, turn.id)
             else:
-                changed, mapping = editing.apply(transcript, SetSpeaker(turn.id, rng.randint(1, 2)))
+                changed, replaced = editing.set_speaker(transcript, turn.id, rng.randint(1, 2))
         except EditError:
             return before
-        after = follow(before, changed, mapping)
+        after = follow(before, changed, replaced)
         self.assertIs(after.transcript, changed)
         still = {
             successor
             for word_id in covered(before)
-            for successor in mapping.replaced.get(word_id, (word_id,))
+            for successor in replaced.get(word_id, (word_id,))
         }
         self.assertLessEqual(still, covered(after))
         return after
 
-    def decision(self, rng, before):
+    def annotation(self, rng, before):
         span = random_span(rng, before.transcript)
         entities = sorted(before.entities)
         kind = rng.choice(
@@ -558,7 +539,7 @@ class AnySequenceOfActionsTests(unittest.TestCase):
         if kind == "restore":
             return restore(before, [dismissal.span for dismissal in before.dismissals])
         if kind == "dismiss":
-            return dismiss(before, [span], rng.choice((PROOFREADING, PERSONAL_DATA)))
+            return dismiss(before, [span], rng.choice((Hint.PROOFREADING, Hint.PERSONAL_DATA)))
         return set_topic(before, rng.choice(before.transcript.turns).id, "тема")
 
     def test_random_actions_keep_the_interview_sound(self):
@@ -575,7 +556,7 @@ class AnySequenceOfActionsTests(unittest.TestCase):
                     if rng.random() < 0.5:
                         interview = self.text_edit(rng, before)
                     else:
-                        interview = self.decision(rng, before)
+                        interview = self.annotation(rng, before)
                     validate(interview)
                     if interview is not before:
                         self.assertEqual(interview.revision, before.revision + 1)

@@ -124,7 +124,7 @@ The `study` and the `interview` in a state are mutable [**handles**](#handle). A
 
 The session closes a handle when it enters a state that does not hold it. Nothing else closes a study or an interview.
 
-`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo. `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (its method `look()` reads the folder and returns a `Study`).
+`OpenInterview` holds the current value of `Interview`; each user action replaces it with a new one, saves it to the interview file, and keeps the old one for undo (see [steps and undo](#steps-and-undo)). `OpenStudy`, on the other hand, does not cache the content of the study folder, and instead reads it from disk every time it is needed (its method `look()` reads the folder and returns a `Study`).
 
 ### Operations
 
@@ -239,6 +239,108 @@ An operation cannot wait for a job to end, so jobs work like this:
 2. When the job ends, a thread of the job calls `session.move(before, make)`. This changes the state to the one that `make` returns, but only if the session is still in the state `before`. If the user has meanwhile gone somewhere else, nothing happens.
 3. The frontend learns of the change by polling. While a job is running, it calls the `progress` operation on a timer. The reply reports the progress, and includes the new description of the session if the state has changed since the frontend last saw it.
 
+## The interview
+
+This section describes the data model of one [**interview**](#interview), which is a transcript together with the user's annotations of it. All of it lives in `document/`. That package contains only immutable data and pure functions that work on that data; it reads no files.
+
+### The transcript
+
+A [**transcript**](#transcript) is a sequence of [**turns**](#turn), in the order of their starting timestamp. A turn is a run of [**words**](#word) that one speaker says. A word is a run of non-space characters, so punctuation is part of the word: `Hello,` is one word.
+
+A word carries what the speech model said about it:
+
+```python
+@dataclass(frozen=True)
+class Word:
+    id: WordId
+    text: str
+    # When the word is heard, in seconds.
+    start: float
+    end: float
+    # How sure the speech model was of the text, and the other wordings
+    # that it considered. Both are dropped when the user retypes the word.
+    confidence: float | None
+    alternatives: tuple[tuple[str, float], ...]
+    # Who last changed the letters, and the words of the speech model's
+    # transcript that this word comes from.
+    author: Author
+    origin: tuple[WordId, ...]
+```
+
+Three properties of the transcript matter to the rest of the backend:
+
+- **Identifiers are stable.** Every word and every turn has an identifier. The transcript issues identifiers from a counter and never reuses one, so an identifier always means the same word. Identifiers say nothing about order: after an edit, a turn can hold the words 41, 42, 47, 48, 44.
+- **A transcript is immutable.** An edit makes a new transcript, and the turns that the edit did not touch are the same objects in both. This makes it cheap to keep earlier versions (see [steps and undo](#steps-and-undo)) and to find what an edit changed: `changed_turns` compares turns by identity.
+- **Everything points at the text through spans.** A [**span**](#span) is a run of adjacent words of one turn, written as the identifiers of its first and its last word: `(47, 48)`. A mention of an entity, a dismissal, a proofreading flag and a finding of personal data are each attached to a span.
+
+The interview file also keeps the original copy of the transcript exactly as the transcriber returned it.
+
+<p align="center">
+  <img src="img/interview.svg" width="880" alt="A turn is drawn twice, as a row of words with their identifiers: before and after an edit. Before the edit the words are I (41), called (42), Annapetrova (43), from (44), Tver (45) and yestreday. (46). The interview stores a mention on the span (43, 43) of entity 1. The app computes flags on words 43 and 46 and a finding of a place on word 45. The user retypes the turn, and the edit returns a new transcript and Replaced = {43: (47, 48)}. After the edit, Anna (47) and Petrova (48) are new words in place of word 43, and yesterday. was retyped and is still word 46. The mention has followed its words to the span (47, 48). The flags were computed again and are gone; the finding on word 45 is still there.">
+</p>
+
+### Editing the transcript
+
+`editing.py` has four [**edits**](#edit). Each is a function that takes a transcript and returns a new one:
+
+| Edit | What it does |
+|---|---|
+| `retext` | Changes the turn's words so that they add up to a given text.  |
+| `split_turn` | Cuts a turn in two. |
+| `merge_turns` | Joins a turn with the next one, provided both are by the same speaker. |
+| `set_speaker` | Assigns a turn to another speaker. |
+
+Any change of a turn's text (free typing, accepting a suggestion) goes through `retext`; frontend simply sends the entire new text of the turn, and the backend then aligns the turn's old words with the new text and replaces only the runs of words that differ. What happens to each run depends on how many words there are:
+
+- **A run of n words became n different words.** The words keep their identifiers and their times. A word whose letters changed loses the speech model's confidence and alternatives.
+- **A run of n words becomes a different number of words.** The old words are gone. The new words get new identifiers and share the time of the words that they replace.
+
+The second case removes words that spans may point at. So every edit also returns a dictionary, `Replaced`, which maps each word that no longer exists to the words that took its place. The exact rules, including how the time is divided, are in the docstring of `editing.py`.
+
+### Annotations
+
+An `Interview` is the transcript and the user's [**annotations**](#annotation) of it. An annotation is something that the user said about the interview, and the interview file stores it. There are four kinds:
+
+- **Speaker names** and **topic marks** on turns (denoting a turn that starts a new topic).
+- **Entities and their mentions.** An entity is something that the text names and that may be personal data: a person, an organization, a place. It has a category and the user's decision about it: masked under a pseudonym, or left visible. A mention says that the words of a span name an entity.
+- **Dismissals** are recorded when the app generated a hint (see below) and the user dismissed it.
+
+Everything that the user can do to an interview is a pure function in `interview.py` that takes an interview and returns a new one: `add_entity`, `dismiss`, `set_topic` and so on.
+
+**Annotations follow their words.** A mention and a dismissal are attached to spans, and an edit can replace the words of a span. `interview.py` is responsible for updating all the spans inside the interview's annotations: whenever the transcript is edited, it passes the new transcript and `Replaced` to `follow`, which moves every annotation's span to where its words are now. In the figure, the mention on word 43 becomes a mention on words 47 and 48. An annotation disappears when all of its words are deleted, and a split of a turn inside a span cuts the annotation in two. A dismissal also disappears when its words are reworded, because it was about the old wording. A mention stays, because a corrected name still names the same person.
+
+A new kind of annotation therefore needs three things: a rule in `follow` for what an edit does to it, a check in `validate`, and a migration of the interview file.
+
+### Hints
+
+A [**hint**](#hint) is something that the app found in the text and points out to the user. There are two kinds: a proofreading **flag** on a word that may be wrong, and a **finding** of personal data.
+
+**The interview stores annotations and never hints.** Hints are computed from the transcript. The same holds for information derived from the hints, such as the groups in the groups in the anonymization tab (which are essentially entity suggestions before the user approves them) and default pseudonyms.
+
+When an interview is shown to the user, annotations "override" the hints on the same span. For example, if the same span has both a flag and a flag dismissal, the flag is not shown; when the same span has both a finding and a mention, then findings is considered resolved.
+
+This has two consequences:
+
+- **No hint is ever out of date.** After an edit the flags are computed again from the new transcript. `OpenInterview` keeps the findings of the last search in memory, together with the transcript that was searched, and uses them only while that transcript is the current one.
+- **A better detector needs no migration.** A change to a detector or to a threshold applies to every interview, including those that were made before the change.
+
+Both kinds of hint are computed in the same way. Several sources look at the text, and each returns `Evidence`: a span, the name of the source and a score. Then one policy function, which holds every threshold, decides which spans become flags or findings. Proofreading is in `proofreading.py`, and the search for personal data is in `detection/`.
+
+### Steps and undo
+
+A [**step**](#step) is one change to the open interview: an edit of the text, or a change to the annotations. Every method of `OpenInterview` that makes a step does the same four things:
+
+1. It compares the [**revision**](#revision) that the frontend sent with the revision of the current interview. If they differ, the frontend was showing an older interview, and the method raises `StaleRevision`.
+2. It applies the pure function for the step to the current interview. If the function returns the same object, the step changed nothing, and the method stops here.
+3. It gives the new interview the next revision number and saves it. The interview file is brought from the old interview to the new one: only the turns and the kinds of annotation that differ are rewritten.
+4. It puts the old interview on the undo stack and empties the redo stack.
+
+The undo history is two stacks of whole interviews stored in memory in `OpenInterview`. Keeping whole interviews is cheap, because an interview shares with the one before it every turn that the step did not change. Three things follow from this design:
+
+- **One history serves both tabs.** Proofreading and anonymization work on the same `Interview`, so their steps form one sequence. Each entry records the tab in which its step was made, and every `Update` names the tab of the step that undo would take back next. The frontend uses this so that nothing is undone where the user does not see it: when the next step was made in the other tab, the first press of undo only goes to that tab (`undoIn` in `transcript.js`).
+- **The history lasts as long as the interview is open.** It is kept in memory only. The interview file holds the current interview and nothing earlier.
+- **A function that changes nothing must return the object that it was given.** This holds for every edit and every function in `interview.py`. Step 2 relies on it, and so does everything that compares turns by identity.
+
 ## Packaging
 
 <!-- TODO: how the Windows installer and the macOS app are built, what CI runs, and how a release is made. -->
@@ -301,3 +403,13 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="job"></a>**job**: work that runs in a child process, which the backend starts and can stop. `jobs.py`
 - <a id="transcriber"></a>**transcriber**: the job that turns one recording into text. `transcription/worker.py` (the code calls it "the worker")
 - <a id="downloader"></a>**downloader**: the job that downloads models. `models.py`
+- <a id="interview"></a>**interview**: the transcript of one recording together with the user's annotations of it. `Interview` in `document/interview.py`
+- <a id="transcript"></a>**transcript**: the text of a recording, as turns of words. `document/transcript.py`
+- <a id="turn"></a>**turn**: a run of words that one speaker says.
+- <a id="word"></a>**word**: a run of non-space characters in a transcript, punctuation included. It has an identifier and the time at which it is heard.
+- <a id="span"></a>**span**: a run of adjacent words of one turn, written as the identifiers of its first and its last word.
+- <a id="edit"></a>**edit**: a function that makes a new transcript from an old one. `document/editing.py`
+- <a id="annotation"></a>**annotation**: something that the user said about an interview, and that the interview stores: a mention of an entity, a dismissal, a topic mark, a speaker's name.
+- <a id="hint"></a>**hint**: something that the app found in the text and points out to the user: a proofreading flag or a finding of personal data. Hints are computed and never stored. `Hint` in `document/interview.py`
+- <a id="step"></a>**step**: one change to the open interview. It is saved at once and can be undone.
+- <a id="revision"></a>**revision**: the number of the current interview. It grows with every step, and the frontend sends it with every step that it asks for.

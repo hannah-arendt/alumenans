@@ -298,8 +298,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
 
     listed = []
     for finding in found:
-        place, first = transcript.positions[finding.span[0]]
-        _, last = transcript.positions[finding.span[1]]
+        place, first, last = transcript.locate(finding.span)
         ranges = word_ranges(transcript.turns[place])
         listed.append(
             {

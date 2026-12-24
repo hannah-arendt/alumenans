@@ -756,7 +756,7 @@ class AppApiTests(unittest.TestCase):
         self.api.open_interview(self.key())
         self.assertEqual(self.api.interview_check()["flags"], [])
 
-        replaced = self.api.interview_replace(1, [[[7, 7], "универмаг,"]])
+        replaced = self.api.interview_retext(1, 2, "Я ходила в универмаг, потом домой.")
         self.assertTrue(replaced["ok"], replaced)
         after = self.api.interview_check()
         self.assertEqual((after["revision"], after["flags"]), (2, []))

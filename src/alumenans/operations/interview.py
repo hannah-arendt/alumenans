@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 
 from alumenans.document.editing import EditError
+from alumenans.document.interview import Hint
 from alumenans.document.transcript import Span
 from alumenans.i18n import t
 from alumenans.lexicon import study_lexicon
@@ -89,15 +90,6 @@ def interview_split(state: Open, revision: int, turn_id: int, before: str, after
 
 
 @update
-def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]) -> Update:
-    """Replaces the words of each span with new text, as one step. A
-    replacement is a span, given as its first and its last word, and the
-    text to put in its place."""
-
-    return state.interview.replace(revision, replacements)
-
-
-@update
 def interview_merge(state: Open, revision: int, turn_id: int) -> Update:
     return state.interview.merge(revision, turn_id)
 
@@ -148,9 +140,10 @@ def interview_check(state: Open):
 @update
 def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str) -> Update:
     """Records that the user disagrees with a hint about each span. `kind`
-    is the kind of hint: a kind of proofreading flag, or "personal_data"."""
+    is the kind of hint: "proofreading" for a proofreading flag, or
+    "personal_data" for a finding of the search."""
 
-    return state.interview.dismiss(revision, spans, kind)
+    return state.interview.dismiss(revision, spans, Hint(kind))
 
 
 # -- anonymization -------------------------------------------------------------
