@@ -53,6 +53,7 @@ REPO_ROOT = HERE.parents[1]
 ISS = REPO_ROOT / "packaging" / "windows" / "ALumenans.iss"
 PACKAGE = REPO_ROOT / "src" / "alumenans"
 PACKAGE_RESOURCES = PACKAGE / "resources"
+BUILD_CONSTRAINTS = REPO_ROOT / "packaging" / "build-constraints.txt"
 # The oldest macOS that all the wheels exist for: onnxruntime 1.27 and
 # numpy 2.5 are built only for macosx_14_0_arm64. The same number is in Info.plist (LSMinimumSystemVersion).
 MACOS_MIN = "14.0"
@@ -259,7 +260,7 @@ def packages_for_mac() -> Path:
     Mac, would silently go missing.
 
     The result goes into RUNTIME_CACHE and is reused until the
-    packages in uv.lock change."""
+    packages in uv.lock, or what they are built with, change."""
 
     uv = shutil.which("uv")
     if not uv:
@@ -278,7 +279,7 @@ def packages_for_mac() -> Path:
             " If pyproject.toml has changed, run: uv lock"
         )
     fingerprint = hashlib.sha256(
-        json.dumps([PLATFORM, MACOS_MIN, PYTHON_VERSION, export.stdout]).encode("utf-8")
+        json.dumps([PLATFORM, MACOS_MIN, PYTHON_VERSION, export.stdout, BUILD_CONSTRAINTS.read_text(encoding="utf-8")]).encode("utf-8")
     ).hexdigest()[:12]
     ready = RUNTIME_CACHE / f"packages-{fingerprint}"
     if (ready / ".done").is_file():
@@ -297,6 +298,7 @@ def packages_for_mac() -> Path:
             "--python-version", PYTHON_VERSION,
             "--require-hashes",
             "-r", "-",
+            "--build-constraints", str(BUILD_CONSTRAINTS),
         ],
         input=export.stdout,
         encoding="utf-8",

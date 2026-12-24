@@ -37,7 +37,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "uv could not read the dependencies from uv.lock. If pyproject.toml has changed, run: uv lock"
 }
 
-& $python -m pip install --disable-pip-version-check --no-warn-script-location --require-hashes -r $requirements
+$constraints = Join-Path $repo "packaging\build-constraints.txt"
+& $python -m pip install --disable-pip-version-check --no-warn-script-location --require-hashes -r $requirements --build-constraint $constraints
 if ($LASTEXITCODE -ne 0) {
     throw "pip could not install the bundled dependencies (exit code $LASTEXITCODE)"
 }

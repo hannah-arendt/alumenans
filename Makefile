@@ -7,7 +7,6 @@
 #   make test T=tests.test_proofreading   run one module / class / test
 #   make run            launch the app
 
-PYTHON_VERSION ?= 3.13
 VENV           := .venv
 PY             := $(VENV)/bin/python
 T              ?=
@@ -20,7 +19,7 @@ help: ## Show this help
 		awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 $(PY):
-	uv venv --python $(PYTHON_VERSION) $(VENV)
+	uv venv $(VENV)
 
 venv: $(PY) ## Create the virtualenv (.venv)
 
