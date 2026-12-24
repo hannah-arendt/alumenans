@@ -49,15 +49,18 @@ class SetVersionTests(unittest.TestCase):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REPO / path, self.root / path)
 
-    def test_writes_all_three_places_and_keeps_the_bom(self):
+    def test_writes_every_place_and_keeps_the_bom(self):
         iss = self.root / "packaging" / "windows" / "ALumenans.iss"
         self.assertTrue(iss.read_bytes().startswith(b"\xef\xbb\xbf"))
         changed = version_tool.set_version("9.8.7", root=self.root)
-        self.assertEqual(len(changed), 3)
+        self.assertEqual(len(changed), 4)
         self.assertEqual(version_tool.current(root=self.root), "9.8.7")
         self.assertTrue(iss.read_bytes().startswith(b"\xef\xbb\xbf"))
         with (self.root / "pyproject.toml").open("rb") as file:
             self.assertEqual(tomllib.load(file)["project"]["version"], "9.8.7")
+        with (self.root / "uv.lock").open("rb") as file:
+            packages = tomllib.load(file)["package"]
+        self.assertEqual([p["version"] for p in packages if p["name"] == "alumenans"], ["9.8.7"])
         init = (self.root / "src" / "alumenans" / "__init__.py").read_text(encoding="utf-8")
         self.assertEqual(re.search(r'__version__ = "([^"]+)"', init).group(1), "9.8.7")
 

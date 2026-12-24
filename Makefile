@@ -7,7 +7,6 @@
 #   make test T=tests.test_proofreading   run one module / class / test
 #   make run            launch the app
 
-PYTHON_VERSION ?= 3.13
 VENV           := .venv
 PY             := $(VENV)/bin/python
 T              ?=
@@ -20,15 +19,17 @@ help: ## Show this help
 		awk 'BEGIN {FS = ":.*## "}; {printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 
 $(PY):
-	uv venv --python $(PYTHON_VERSION) $(VENV)
+	uv venv $(VENV)
 
 venv: $(PY) ## Create the virtualenv (.venv)
 
+# The versions come from uv.lock. After a change to the dependencies in
+# pyproject.toml, run `uv lock`. --inexact keeps what other extras installed.
 install: $(PY) ## Install the package (editable) with dev dependencies
-	uv pip install --python $(PY) -e '.[dev]'
+	uv sync --locked --inexact --extra dev
 
 linux-gui: $(PY) ## Add the Qt toolkit pywebview needs for `make run` on Linux
-	uv pip install --python $(PY) -e '.[linux-gui]'
+	uv sync --locked --inexact --extra linux-gui
 
 test: $(PY) ## Run tests with unittest (T=tests.test_x[.Class[.test]] for a subset)
 ifeq ($(strip $(T)),)

@@ -29,7 +29,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          cache-dependency-glob: uv.lock
       - name: Set version
         if: inputs.version != ''
         env:
@@ -59,12 +59,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
-
-      - name: Cache bundled runtime
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          path: packaging/windows/python-runtime
-          key: win-runtime-${{ hashFiles('pyproject.toml', 'packaging/windows/fetch-runtime.py', 'packaging/standalone_python.py') }}
+          # Nothing that ships comes from a cache: the hashes in uv.lock are
+          # checked only when a package is downloaded.
+          enable-cache: false
 
       - name: Set version
         if: inputs.version != ''
@@ -159,15 +158,8 @@ jobs:
           python-version: "3.13"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
-          # uv's own cache would duplicate the ~900 MB already kept in
-          # packaging/macos/runtime-cache (cached below).
+          # As in the Windows job: nothing that ships comes from a cache.
           enable-cache: false
-
-      - name: Cache Mac runtime and packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: packaging/macos/runtime-cache
-          key: mac-runtime-${{ hashFiles('pyproject.toml', 'packaging/macos/build-mac.py', 'packaging/standalone_python.py') }}
 
       - name: Set version
         if: inputs.version != ''

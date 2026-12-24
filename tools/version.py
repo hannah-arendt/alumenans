@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Read, set and pick the app version.
 
-The version lives in three places that must agree (tests/test_packaging.py
+The version lives in four places that must agree (tests/test_packaging.py
 checks it): `#define AppVersion` in packaging/windows/ALumenans.iss (the one
-both builders read), `version` in pyproject.toml and `__version__` in
-src/alumenans/__init__.py.
+both builders read), `version` in pyproject.toml, the package's own entry in
+uv.lock and `__version__` in src/alumenans/__init__.py.
 
     python tools/version.py current           # print the version in the code
-    python tools/version.py set 0.4.0         # write it to all three places
+    python tools/version.py set 0.4.0         # write it to all of them
     python tools/version.py next v0.3.0 ...   # the version the next release gets
     gh release list ... | python tools/version.py next   # tags may come on stdin
 
@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[1]
 LOCATIONS = (
     (Path("packaging/windows/ALumenans.iss"), re.compile(r'^(\ufeff?#define AppVersion ")([^"]*)"', re.M)),
     (Path("pyproject.toml"), re.compile(r'^(version = ")([^"]*)"', re.M)),
+    (Path("uv.lock"), re.compile(r'^(name = "alumenans"\r?\nversion = ")([^"]*)"', re.M)),
     (Path("src/alumenans/__init__.py"), re.compile(r'^(__version__ = ")([^"]*)"', re.M)),
 )
 
@@ -94,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("current", help="print the version in the code")
-    set_parser = commands.add_parser("set", help="write a version to all three places")
+    set_parser = commands.add_parser("set", help="write a version to all the places")
     set_parser.add_argument("version")
     next_parser = commands.add_parser("next", help="print the version for the next release")
     next_parser.add_argument("tags", nargs="*", help="published tags (also read from stdin if not a tty)")

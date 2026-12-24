@@ -126,12 +126,15 @@ pywebview needs to open a window.
 Without make:
 
 ```bash
-uv venv --python 3.13 .venv
-uv pip install --python .venv/bin/python -e '.[dev]'
+uv sync --locked --extra dev
 .venv/bin/python -m alumenans
 ```
 
-Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too.
+Plain `pip install -e '.[dev]'` in any Python 3.13 environment works too, but
+it ignores `uv.lock` and takes the newest version of every indirect dependency.
+
+After a change to the dependencies in `pyproject.toml`, run `uv lock` and commit
+`uv.lock` with it. `make install` and both builds stop if the two disagree.
 
 ## Running
 
@@ -195,7 +198,8 @@ runtime comes from
 
 ### Windows installer
 
-Build it on Windows. It needs [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+Build it on Windows. It needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+and `uv` on PATH.
 
 ```powershell
 python packaging\windows\fetch-runtime.py          # downloads the runtime into packaging\windows\python-runtime\
@@ -206,8 +210,8 @@ The script:
 
 1. finds `ISCC.exe`. It looks at `$env:ISCC` first, then PATH, Program
    Files and LOCALAPPDATA;
-2. installs the `pyproject.toml` dependencies into the bundled runtime, with
-   that runtime's own pip;
+2. installs the packages of `uv.lock` into the bundled runtime, with that
+   runtime's own pip, which checks their hashes;
 3. imports every required module, which catches a missing DLL;
 4. compiles `packaging/windows/output/ALumenans-Setup-<version>.exe`.
 
@@ -220,7 +224,7 @@ python packaging/macos/build-mac.py
 ```
 
 The script downloads the macOS runtime into `packaging/macos/runtime-cache/`.
-It then cross-installs the dependencies for `aarch64-apple-darwin` / macOS 14
+It then cross-installs the packages of `uv.lock` for `aarch64-apple-darwin` / macOS 14
 with uv. uv is used rather than `pip --platform` because pip would evaluate
 `sys_platform` markers for the build machine and drop pyobjc.
 
@@ -232,7 +236,7 @@ survive. `packaging/macos/HOW-TO-RUN.txt` is what end users read.
 ### Versioning
 
 The version is defined in `packaging/windows/ALumenans.iss`
-(`#define AppVersion`). It must match `pyproject.toml` and
+(`#define AppVersion`). It must match `pyproject.toml`, `uv.lock` and
 `src/alumenans/__init__.py`, and `test_packaging.py` checks that it does.
 
 ## CI
@@ -373,7 +377,6 @@ src/alumenans/            the package
 tests/                    unittest suite
 tools/                    corpus.py (the test corpus), walk.py (walks the real page), version.py
 packaging/
-  dependencies.py         pyproject deps → requirements for the builds
   standalone_python.py    python-build-standalone download helper
   windows/                Inno Setup script, build-installer.ps1, fetch-runtime.py
   macos/                  build-mac.py, launcher, Info.plist, icon
