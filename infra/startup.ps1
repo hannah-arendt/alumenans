@@ -71,12 +71,13 @@ function Get-ALumenansCorpus {
 
     $bucket = Get-InstanceAttribute "corpus-bucket"
     # The recordings go into one folder, without the folders of their cases,
-    # so that the folder can be opened as a study.
+    # so that the folder can be opened as a study. A file is named after its
+    # case and its recording, because two cases may name their recordings alike.
     $folder = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "ALumenans corpus"
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
     $listing = Invoke-RestMethod -Uri "https://storage.googleapis.com/storage/v1/b/$bucket/o?fields=items(name)"
     foreach ($object in $listing.items) {
-        $file = Join-Path $folder (Split-Path $object.name -Leaf)
+        $file = Join-Path $folder ($object.name -replace "/", "-")
         Invoke-WebRequest -Uri "https://storage.googleapis.com/$bucket/$($object.name)" -OutFile $file -UseBasicParsing
     }
     Write-Host "The recordings are in $folder."

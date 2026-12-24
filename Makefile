@@ -79,11 +79,14 @@ corpus-push: corpus-push-public corpus-push-private ## Copy the public recording
 corpus-pull: corpus-pull-public corpus-pull-private ## Copy the public recordings, and the private cases, from their buckets
 
 # A dry run of both directions. For each file that a push or a pull would
-# copy, gcloud prints "Would copy <source> to <destination>".
+# copy, gcloud prints "Would copy <source> to <destination>". If the dry run
+# fails, its output is shown and nothing is concluded from it.
 corpus-status: ## Show which corpus files a push or a pull would copy, and what to run
 	@for way in push pull; do \
-		files=$$($(MAKE) -s corpus-$$way CORPUS_RSYNC='$(CORPUS_RSYNC) --dry-run' 2>&1 \
-			| sed -n -e 's/^Would copy \(.*\) to [a-z]*:\/\/.*/  \1/p' | sed -e 's/file:\/\///' -e 's/#[0-9]*$$//'); \
+		output=$$($(MAKE) -s corpus-$$way CORPUS_RSYNC='$(CORPUS_RSYNC) --dry-run' 2>&1) || \
+			{ echo "$$output"; echo "The dry run of the $$way failed, so nothing is known about it."; exit 1; }; \
+		echo "$$output" | grep '^The private cases are skipped'; \
+		files=$$(echo "$$output" | sed -n -e 's/^Would copy \(.*\) to [a-z]*:\/\/.*/  \1/p' | sed -e 's/file:\/\///' -e 's/#[0-9]*$$//'); \
 		if [ -n "$$files" ]; then \
 			echo "A $$way would copy these files:"; echo "$$files"; \
 			printf '\033[33mRun: make corpus-%s\033[0m\n' $$way; \
@@ -100,6 +103,7 @@ corpus-push-public:
 
 corpus-push-private:
 	@$(CORPUS_PRIVATE_ACCESS); \
+	[ -d $(CORPUS_PRIVATE) ] || exit 0; \
 	for manifest in $(wildcard $(CORPUS_PRIVATE)/*/case.toml); do \
 		name=$$(basename $$(dirname $$manifest)); \
 		$(CORPUS_RSYNC) $(CORPUS_WHOLE) --recursive $(CORPUS_PRIVATE)/$$name $(CORPUS_PRIVATE_BUCKET)/$$name || exit 1; \
@@ -160,12 +164,16 @@ tf-apply: tf-init ## Make Google Cloud match infra/ (Terraform shows the changes
 winvm-start:
 	gcloud compute instances start $(WINVM) $(WINVM_GCLOUD)
 
+# Windows needs about a minute after the start before it answers, and gcloud
+# gives up after 30 seconds on a password and at once on a tunnel. So both
+# commands below are tried again until they succeed. The trap ends the loop on
+# Ctrl-C. --quiet keeps gcloud from asking for confirmation at every attempt.
 winvm-password: winvm-start ## Create your account on the Windows test machine, or reset its password
-	gcloud compute reset-windows-password $(WINVM) $(WINVM_GCLOUD)
+	@trap 'exit 0' INT; \
+	until gcloud compute reset-windows-password $(WINVM) $(WINVM_GCLOUD) --quiet; do \
+		echo "Windows is not ready yet. Trying again in 10 seconds (Ctrl-C gives up)."; sleep 10; \
+	done
 
-# Windows needs about a minute after the start before it accepts a connection,
-# and gcloud gives up on a tunnel that it cannot connect, so the tunnel is
-# tried again until it holds. The trap ends the loop on Ctrl-C.
 winvm-connect: winvm-start ## Start the Windows test machine and open the tunnel for remote desktop on localhost:3389
 	@trap 'exit 0' INT; \
 	until gcloud compute start-iap-tunnel $(WINVM) 3389 --local-host-port=localhost:3389 $(WINVM_GCLOUD); do \

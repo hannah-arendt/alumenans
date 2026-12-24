@@ -6,6 +6,7 @@ unpacked macOS app, so it has to fail loudly and never open a window."""
 import importlib.util
 import io
 import runpy
+import sys
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import patch
@@ -69,7 +70,14 @@ class RunTests(unittest.TestCase):
         "runtime dependencies are not installed",
     )
     def test_the_real_self_test_passes_in_a_complete_environment(self):
-        with redirect_stdout(io.StringIO()) as out:
+        # A checkout on Windows runs on the Visual C++ runtime of the machine,
+        # which is exactly what that check refuses in a build.
+        checks = [
+            (name, check)
+            for name, check in self_test.CHECKS
+            if not (sys.platform == "win32" and check is self_test._check_cpp_runtime)
+        ]
+        with patch.object(self_test, "CHECKS", checks), redirect_stdout(io.StringIO()) as out:
             code = self_test.run()
         self.assertEqual(code, 0, out.getvalue())
 

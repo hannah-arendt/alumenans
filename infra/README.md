@@ -46,7 +46,7 @@ Windows does not show its warning about a file from the internet for a build tha
 
 ## Test recordings on the machine
 
-In PowerShell on the machine, `Get-ALumenansCorpus` downloads the public test recordings into the folder "ALumenans corpus" in your Documents. The recordings lie directly in that folder, so you can create a study in it.
+In PowerShell on the machine, `Get-ALumenansCorpus` downloads the public test recordings into the folder "ALumenans corpus" in your Documents. The recordings lie directly in that folder, each named after its case, so you can create a study in it.
 
 ## Builds for testers
 
