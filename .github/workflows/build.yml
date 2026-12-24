@@ -27,7 +27,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3 (no floating major tags since v8)
         with:
           enable-cache: true
-          cache-dependency-glob: pyproject.toml
+          cache-dependency-glob: uv.lock
       - name: Set version
         if: inputs.version != ''
         run: python3 tools/version.py set "${{ inputs.version }}"
@@ -53,12 +53,16 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          # uv only reads uv.lock here; pip installs the packages.
+          enable-cache: false
 
       - name: Cache bundled runtime
         uses: actions/cache@v6
         with:
           path: packaging/windows/python-runtime
-          key: win-runtime-${{ hashFiles('pyproject.toml', 'packaging/windows/fetch-runtime.py', 'packaging/standalone_python.py') }}
+          key: win-runtime-${{ hashFiles('uv.lock', 'packaging/windows/fetch-runtime.py', 'packaging/standalone_python.py') }}
 
       - name: Set version
         if: inputs.version != ''
@@ -152,7 +156,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: packaging/macos/runtime-cache
-          key: mac-runtime-${{ hashFiles('pyproject.toml', 'packaging/macos/build-mac.py', 'packaging/standalone_python.py') }}
+          key: mac-runtime-${{ hashFiles('uv.lock', 'packaging/macos/build-mac.py', 'packaging/standalone_python.py') }}
 
       - name: Set version
         if: inputs.version != ''

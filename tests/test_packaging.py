@@ -92,18 +92,6 @@ class DependencyTests(unittest.TestCase):
             with self.subTest(module=module):
                 self.assertIn(export, declared)
 
-    def test_the_dependency_list_is_read_from_pyproject(self):
-        import importlib.util
-
-        spec = importlib.util.spec_from_file_location(
-            "dependencies_helper", REPO / "packaging" / "dependencies.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        with PYPROJECT.open("rb") as file:
-            expected = tomllib.load(file)["project"]["dependencies"]
-        self.assertEqual(module.dependencies(), expected)
-
     def test_every_dependency_is_pinned_exactly(self):
         # The program ships to people together with these packages; only
         # the exact combination has been tested.
@@ -164,6 +152,9 @@ class InstallerContentsTests(unittest.TestCase):
         version = re.search(r'#define AppVersion "([^"]+)"', self.script).group(1)
         with PYPROJECT.open("rb") as file:
             self.assertEqual(tomllib.load(file)["project"]["version"], version)
+        with (REPO / "uv.lock").open("rb") as file:
+            packages = tomllib.load(file)["package"]
+        self.assertEqual([p["version"] for p in packages if p["name"] == "alumenans"], [version])
         self.assertEqual(__version__, version)
 
 

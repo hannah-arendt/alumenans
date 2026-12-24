@@ -53,7 +53,6 @@ REPO_ROOT = HERE.parents[1]
 ISS = REPO_ROOT / "packaging" / "windows" / "ALumenans.iss"
 PACKAGE = REPO_ROOT / "src" / "alumenans"
 PACKAGE_RESOURCES = PACKAGE / "resources"
-PYPROJECT = REPO_ROOT / "pyproject.toml"
 # The oldest macOS that all the wheels exist for: onnxruntime 1.27 and
 # numpy 2.5 are built only for macosx_14_0_arm64. The same number is in Info.plist (LSMinimumSystemVersion).
 MACOS_MIN = "14.0"
@@ -250,7 +249,7 @@ MACH_O = {
 
 
 def packages_for_mac() -> Path:
-    """Installs the dependencies from pyproject.toml into a separate folder — for the Mac, from here.
+    """Installs the packages of uv.lock into a separate folder — for the Mac, from here.
 
     The program no longer fetches packages on first launch: everything
     ships inside the app. We don't have a Mac, so we cross-install.
@@ -260,19 +259,7 @@ def packages_for_mac() -> Path:
     Mac, would silently go missing.
 
     The result goes into RUNTIME_CACHE and is reused until the
-    dependencies in pyproject.toml change."""
-
-    import tomllib
-
-    with PYPROJECT.open("rb") as file:
-        dependencies = tomllib.load(file)["project"]["dependencies"]
-    fingerprint = hashlib.sha256(
-        json.dumps([PLATFORM, MACOS_MIN, PYTHON_VERSION, dependencies]).encode("utf-8")
-    ).hexdigest()[:12]
-    ready = RUNTIME_CACHE / f"packages-{fingerprint}"
-    if (ready / ".done").is_file():
-        print(f"Using the already installed packages: {ready.name}")
-        return ready
+    packages in uv.lock change."""
 
     uv = shutil.which("uv")
     if not uv:
@@ -280,6 +267,24 @@ def packages_for_mac() -> Path:
             "uv is required (https://docs.astral.sh/uv/): it installs the Mac"
             " packages right here, without a Mac."
         )
+    export = subprocess.run(
+        [uv, "export", "--quiet", "--project", str(REPO_ROOT), "--locked", "--no-emit-project", "--no-header"],
+        stdout=subprocess.PIPE,
+        encoding="utf-8",
+    )
+    if export.returncode:
+        raise SystemExit(
+            "uv could not read the dependencies from uv.lock."
+            " If pyproject.toml has changed, run: uv lock"
+        )
+    fingerprint = hashlib.sha256(
+        json.dumps([PLATFORM, MACOS_MIN, PYTHON_VERSION, export.stdout]).encode("utf-8")
+    ).hexdigest()[:12]
+    ready = RUNTIME_CACHE / f"packages-{fingerprint}"
+    if (ready / ".done").is_file():
+        print(f"Using the already installed packages: {ready.name}")
+        return ready
+
     if ready.exists():
         shutil.rmtree(ready)
     print("Installing packages for the Mac. This happens once per set of dependencies.")
@@ -290,8 +295,11 @@ def packages_for_mac() -> Path:
             "--target", str(ready),
             "--python-platform", PLATFORM,
             "--python-version", PYTHON_VERSION,
-            "-r", str(PYPROJECT),
+            "--require-hashes",
+            "-r", "-",
         ],
+        input=export.stdout,
+        encoding="utf-8",
         env=environment,
     )
     if answer.returncode:

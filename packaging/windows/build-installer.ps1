@@ -27,17 +27,17 @@ if (-not $compiler) {
 Write-Host "Inno Setup: $compiler"
 
 # The packages ship inside the installer: the program itself no longer
-# installs anything. There is one list, pyproject.toml, and it is installed
-# by the pip of the very Python that goes to the user, so platform markers
-# are evaluated correctly.
+# installs anything. uv.lock names the exact version and hash of every one,
+# and they are installed by the pip of the very Python that goes to the user,
+# so platform markers are evaluated correctly.
 $requirements = Join-Path $installerRoot "output\requirements.txt"
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $requirements) | Out-Null
-& $python (Join-Path $repo "packaging\dependencies.py") | Set-Content -LiteralPath $requirements -Encoding ascii
+& uv export --quiet --project $repo --python $python --locked --no-emit-project --output-file $requirements
 if ($LASTEXITCODE -ne 0) {
-    throw "Could not read dependencies from pyproject.toml"
+    throw "uv could not read the dependencies from uv.lock. If pyproject.toml has changed, run: uv lock"
 }
 
-& $python -m pip install --disable-pip-version-check --no-warn-script-location -r $requirements
+& $python -m pip install --disable-pip-version-check --no-warn-script-location --require-hashes -r $requirements
 if ($LASTEXITCODE -ne 0) {
     throw "pip could not install the bundled dependencies (exit code $LASTEXITCODE)"
 }
