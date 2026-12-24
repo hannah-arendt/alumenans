@@ -36,7 +36,10 @@ jobs:
           # request, instead of going to the Security tab.
           advanced-security: false
           annotations: true
-          persona: pedantic  # as `make zizmor` does
+          # The same options as in `make zizmor`. Strict: a file that zizmor
+          # cannot parse is an error, not skipped.
+          persona: pedantic
+          strict-collection: true
 
   # Copies both builds to the public bucket that infra/builds.tf describes,
   # once every build job has succeeded. A build is stored twice: under its
@@ -46,8 +49,13 @@ jobs:
   publish:
     name: Publish builds
     needs: [build]
-    # A pull request from a fork gets no identity in Google Cloud.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # A pull request from a fork gets no identity in Google Cloud. One from
+    # Dependabot must not have it: this job would run the new version of an
+    # action, able to overwrite any build, before anyone has reviewed it.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

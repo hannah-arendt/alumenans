@@ -47,10 +47,12 @@ self-test: $(PY) ## Check the install works, without a window or models (what CI
 	PYTHONPATH=src $(PY) -m alumenans --self-test
 
 # The token is for the checks that ask GitHub, such as known vulnerabilities.
-# Without a signed-in gh, zizmor skips those and runs the rest.
+# Without a signed-in gh, zizmor skips those and runs the rest. The version is
+# fixed, because zizmor is given that token: keep it the one that the
+# zizmor-action in ci.yml runs (its log names it).
 zizmor: ## Check the GitHub Actions workflows (CI runs this too; checks more when gh is signed in)
 	@GH_TOKEN="$$(gh auth token)" && export GH_TOKEN || { unset GH_TOKEN; echo "No GitHub token: skipping the checks that ask GitHub"; }; \
-	  uvx zizmor --pedantic .
+	  uvx zizmor@1.33.1 --pedantic --strict-collection .
 
 walk: $(PY) ## Walk through the real page in a hidden window, in a temporary study (after a change to how the page and Python talk)
 	PYTHONPATH=src $(PY) tools/walk.py
