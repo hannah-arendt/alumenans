@@ -62,7 +62,7 @@ class PackTests(unittest.TestCase):
                     self.assertEqual(key(letter, language), letter)
                 for filler in language.fillers:
                     self.assertEqual(lexicon.filler(filler, language), filler)
-                self.assertTrue(all(path.is_file() for path in language.vocabularies))
+                self.assertTrue(all(vocabulary.entries for vocabulary in language.vocabularies))
                 names = [detector.name for detector in language.detectors]
                 self.assertEqual(len(names), len(set(names)))
                 for model in models.of(language):

@@ -107,23 +107,37 @@ def text(interview: Interview, masks: dict[EntityId, str], language: Language, t
 
 
 def given_away(interview: Interview, language: Language, name: str) -> list[str]:
-    """The words of `name` that the interview hides: a word of a masked
-    mention, of a speaker's real name, or of the name the person gave an
-    entity, in any of its forms. A name written on what is passed to
-    others must not carry them. A word is letters in a row, so that
-    "Anna-interview" and "Anna_2" are looked at as "Anna" is, and a number
-    in a name is not somebody's age."""
+    """Returns the words of `name` that the interview masks, in the order
+    in which they stand in `name`. `name` is a name for something that is
+    given to other people, such as an exported file, so it must not
+    contain such a word.
+
+    The interview masks the words that name a masked entity: the words of
+    each of its mentions, the real name of a speaker who is that entity,
+    and the name that the user gave the entity. A word of `name` matches
+    a masked word in any of its grammatical forms. An entity that is left
+    visible gives nothing away.
+
+    `name` is split into runs of letters, so "Anna-interview" and
+    "Anna_2" both contain the word "Anna". A digit is never part of a
+    word, so a number in `name` cannot match a masked age."""
 
     def forms(words: str) -> set[str]:
         return {form for word in LETTERS.findall(words) for form in base_forms(word, language)}
 
+    masked = {
+        entity.id: entity
+        for entity in interview.entities.values()
+        if isinstance(entity.decision, Masked)
+    }
     hidden: set[str] = set()
+    for entity in masked.values():
+        hidden |= forms(entity.name or "")
     for mention in interview.mentions:
-        if isinstance(interview.entities[mention.entity].decision, Masked):
+        if mention.entity in masked:
             hidden |= forms(" ".join(word.text for word in span_words(interview.transcript, mention.span)))
     for named in interview.speakers.values():
-        hidden |= forms(named.name)
-    for entity in interview.entities.values():
-        hidden |= forms(entity.name or "")
+        if named.entity in masked:
+            hidden |= forms(named.name)
     return [word for word in LETTERS.findall(name) if not hidden.isdisjoint(forms(word))]
 

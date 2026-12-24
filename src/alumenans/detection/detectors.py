@@ -4,7 +4,7 @@ data.
 A language lists its own detectors (`Language.detectors`); nothing here
 decides which a language has. This module holds the type and the pieces
 that are not about any language, for a pack to use or not: the contact
-patterns, a detector made from a list of names, and one that asks GLiNER.
+patterns, a detector of the names in a vocabulary, and one that asks GLiNER.
 """
 
 from __future__ import annotations
@@ -12,11 +12,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from pathlib import Path
-from typing import Callable, Iterable, Mapping, NamedTuple
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, NamedTuple
 
 from alumenans.models import Model
 from alumenans.text import WORD
+
+if TYPE_CHECKING:
+    from alumenans.lexicon import Vocabulary
 
 
 class Found(NamedTuple):
@@ -87,50 +89,44 @@ CONTACTS = patterns(
 )
 
 
-# A name of the list has at most this many words: trying every run of
+# A name of a vocabulary has at most this many words: trying every run of
 # words of a text gets more expensive with each one more.
 NAME_WORDS = 3
 
 
 def names_list(
-    path: Path,
+    vocabulary: Vocabulary,
     base_forms: Callable[[str], frozenset[str]],
     name: str = "public_names",
 ) -> Detector:
-    """A detector of the names in a list.
+    """Makes a detector of the names in a vocabulary.
 
-    The list is a vocabulary (`alumenans.lexicon`): a name per line, other
-    spellings after a comma. A heading between "===" is the category of
-    the names under it, as the program writes it: "=== person ===". A line
-    that begins with "---" is a comment.
+    The detector finds every spelling of every entry that has a category,
+    and claims that category for it. It says nothing about an entry
+    without a category, because such an entry is not known to be personal
+    data.
 
-    A name in a text is rarely in the form the list has it in, so the two
-    are compared as the lexicon compares words: they are forms of one word
-    when any of their possible base forms (`base_forms`) agree."""
+    A name in a text is rarely in the form in which the vocabulary has it,
+    so the two are compared as the lexicon compares words: they are forms
+    of one word when any of their possible base forms (`base_forms`)
+    agree."""
 
     @lru_cache(maxsize=1)
     def index() -> dict[str, list]:
         """The names by what the base form of their first word may be: for
         each such form, the names as (the possible base forms of each word,
-        the category), in the order of the list."""
+        the category), in the order of the vocabulary."""
 
         names: dict[str, list] = {}
-        category = None
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line.startswith("==="):
-                category = line.strip("= ")
+        for entry in vocabulary.entries:
+            if entry.category is None:
                 continue
-            if not line or line.startswith("---"):
-                continue
-            if category is None:
-                raise ValueError(f"{path.name}: a name before the first heading has no category")
-            for spelling in line.split(","):
+            for spelling in entry.spellings:
                 words = WORD.findall(spelling)
                 if words and len(words) <= NAME_WORDS:
                     forms = tuple(base_forms(word) for word in words)
                     for form in forms[0]:
-                        names.setdefault(form, []).append((forms, category))
+                        names.setdefault(form, []).append((forms, entry.category))
         return names
 
     def read(text: str) -> list[Found]:

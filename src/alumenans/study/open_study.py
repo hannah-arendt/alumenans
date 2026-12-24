@@ -11,6 +11,7 @@ from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
 from alumenans.i18n import t
 from alumenans.languages import Language
+from alumenans.lexicon import Vocabulary
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import (
@@ -277,11 +278,12 @@ class OpenStudy:
 
     # -- the vocabulary: words that proofreading does not flag ---------------------
 
-    def vocabulary(self) -> list[str]:
-        """Returns the words that the user asked the study to remember."""
+    def vocabulary(self) -> Vocabulary:
+        """Returns the vocabulary of the study: the words that the user
+        asked the study to remember. Their category is not known."""
 
         with self._lock:
-            return self._store.words()
+            return Vocabulary.of(self._store.words())
 
     def add_word(self, word: str) -> str:
         """Adds a word to the vocabulary. Returns the word as it was stored."""

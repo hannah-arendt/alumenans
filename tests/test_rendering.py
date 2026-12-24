@@ -117,6 +117,7 @@ class RenderingTests(unittest.TestCase):
 
     def test_a_name_for_others_gives_away_what_the_interview_hides(self):
         interview = name_speaker(self.decided(), 1, "Олег")
+        interview = add_entity(interview, [], "person", speakers=[1])
         interview = rename(interview, 2, "Фонд «Ромашка»")
 
         def given_away(name):
@@ -131,6 +132,17 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(given_away("с Олегом про фонд"), ["Олегом", "фонд"])
         # What is left visible gives nothing away, and a number is not somebody's age.
         self.assertEqual(given_away("Казань 40"), [])
+
+    def test_only_a_masked_entity_is_given_away(self):
+        interview = name_speaker(self.decided(), 1, "Олег")
+        # A speaker's name that names no entity yet.
+        self.assertEqual(rendering.given_away(interview, RU, "Олег"), [])
+        # A speaker and a town with a name of its own, both left visible.
+        interview = add_entity(interview, [], "person", Visible(), speakers=[1])
+        interview = rename(interview, 4, "Татарстан")
+        self.assertEqual(rendering.given_away(interview, RU, "Олег, Татарстан"), [])
+        interview = set_decision(set_decision(interview, 4, Masked()), 5, Masked())
+        self.assertEqual(rendering.given_away(interview, RU, "Олег, Татарстан"), ["Олег", "Татарстан"])
 
 
 if __name__ == "__main__":

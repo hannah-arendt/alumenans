@@ -132,8 +132,8 @@ def interview_check(state: Open):
 
     study = state.study
     value = state.interview.value
-    remembered = "\n".join(study.vocabulary())
-    found = check(value.transcript, study_lexicon(study.language, [remembered]), value.dismissals)
+    lexicon = study_lexicon(study.language, study.vocabulary())
+    found = check(value.transcript, lexicon, value.dismissals)
     return {"revision": value.revision, "flags": [shown(flag, value.transcript) for flag in found]}
 
 

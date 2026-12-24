@@ -12,12 +12,12 @@ from __future__ import annotations
 import importlib
 import pkgutil
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Mapping
 
 if TYPE_CHECKING:
     from alumenans.detection.detectors import Detector
+    from alumenans.lexicon import Vocabulary
     from alumenans.models import Speech
 
 
@@ -62,9 +62,9 @@ class Language:
     fillers: frozenset[str] = frozenset()
     # None for a language the program has no dictionary of.
     dictionary: Dictionary | None = None
-    # Lists of words and names that ship with the language and that the
-    # lexicon takes for words beside the dictionary's.
-    vocabularies: tuple[Path, ...] = ()
+    # The vocabularies that ship with the language. The lexicon takes their
+    # entries for words beside the dictionary's.
+    vocabularies: tuple[Vocabulary, ...] = ()
     # What finds personal data in a text of the language. Which detectors,
     # and how many, is the pack's own choice.
     detectors: tuple[Detector, ...] = ()

@@ -154,9 +154,6 @@ def _check_languages() -> str:
 
     for code in languages.codes():
         language = languages.get(code)
-        for path in language.vocabularies:
-            if not path.is_file():
-                raise AssertionError(f"missing {path}")
         # The pack's own words: its default pseudonyms, brackets aside.
         words = " ".join(language.default_pseudonyms.values()).replace("[", "").replace("]", "").split()
         heard = from_machine_turns(

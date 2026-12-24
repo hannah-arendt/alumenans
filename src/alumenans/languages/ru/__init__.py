@@ -10,7 +10,7 @@ from alumenans.languages.ru import detectors, dictionary, forms
 
 # People and organizations that are publicly known. The list was made by
 # and for one community of researchers; its real place is not the language.
-PUBLIC_NAMES = Path(__file__).with_name("public-names.txt")
+PUBLIC_NAMES = lexicon.read_vocabulary(Path(__file__).with_name("public-names.txt"))
 
 LANGUAGE = Language(
     code="ru",
