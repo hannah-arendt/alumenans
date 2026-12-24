@@ -190,41 +190,56 @@ def _spliced(
 
 
 def align(old: Sequence[str], new: Sequence[str]) -> list[tuple[int, int, tuple[str, ...]]]:
-    """The smallest replacements that turn the words `old` into `new`.
+    """Returns the smallest replacements that turn the words `old` into
+    `new`.
 
-    Returns runs (first, count, texts): `count` old words from index
-    `first` become `texts`. Runs are in order and do not touch each other's
-    words; everything outside them is the same in both.
+    A replacement is a run (first, count, texts): `count` old words from
+    index `first` become `texts`. The runs are in order and share no
+    words, and every word outside them is written the same in both.
 
-    Words are compared whole first. Where a stretch differs, it is cut
-    further by looking at letters, so that "alot in to" → "a lot
-    into" comes out as one word becoming two and two becoming one, not
-    as three words becoming three others."""
+    Two words are the same word when they have the same letters:
+    punctuation and case are not compared. A word that is only written
+    differently is a run of its own, of one word. Where a stretch of words
+    differs, it is cut further by looking at letters, so that "alot in to"
+    → "a lot into" comes out as one word becoming two and two becoming
+    one, not as three words becoming three others."""
 
+    old_letters = [letters(word) for word in old]
+    new_letters = [letters(word) for word in new]
     prefix = 0
-    while prefix < min(len(old), len(new)) and old[prefix] == new[prefix]:
+    while prefix < min(len(old), len(new)) and old_letters[prefix] == new_letters[prefix]:
         prefix += 1
     suffix = 0
     while (
         suffix < min(len(old), len(new)) - prefix
-        and old[len(old) - 1 - suffix] == new[len(new) - 1 - suffix]
+        and old_letters[len(old) - 1 - suffix] == new_letters[len(new) - 1 - suffix]
     ):
         suffix += 1
-    old_middle = old[prefix : len(old) - suffix]
-    new_middle = new[prefix : len(new) - suffix]
+    matcher = SequenceMatcher(
+        None, old_letters[prefix : len(old) - suffix], new_letters[prefix : len(new) - suffix], autojunk=False
+    )
+    stretches = [("equal", 0, prefix, 0, prefix)]
+    stretches += [
+        (tag, prefix + old_from, prefix + old_to, prefix + new_from, prefix + new_to)
+        for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes()
+    ]
+    stretches.append(("equal", len(old) - suffix, len(old), len(new) - suffix, len(new)))
 
-    runs = []
-    matcher = SequenceMatcher(None, old_middle, new_middle, autojunk=False)
-    for tag, old_from, old_to, new_from, new_to in matcher.get_opcodes():
+    runs: list[tuple[int, int, tuple[str, ...]]] = []
+    for tag, old_from, old_to, new_from, new_to in stretches:
         if tag == "equal":
+            for old_at, new_at in zip(range(old_from, old_to), range(new_from, new_to)):
+                if old[old_at] != new[new_at]:
+                    runs.append((old_at, 1, (new[new_at],)))
             continue
-        pieces = _cut_by_letters(old_middle[old_from:old_to], new_middle[new_from:new_to])
-        for piece_old_from, piece_old_to, piece_new_from, piece_new_to in pieces:
+        for piece_old_from, piece_old_to, piece_new_from, piece_new_to in _cut_by_letters(
+            old[old_from:old_to], new[new_from:new_to]
+        ):
             runs.append(
                 (
-                    prefix + old_from + piece_old_from,
+                    old_from + piece_old_from,
                     piece_old_to - piece_old_from,
-                    tuple(new_middle[new_from + piece_new_from : new_from + piece_new_to]),
+                    tuple(new[new_from + piece_new_from : new_from + piece_new_to]),
                 )
             )
     return runs
@@ -237,8 +252,14 @@ def _cut_by_letters(old: Sequence[str], new: Sequence[str]) -> list[tuple[int, i
     An old and a new word belong together when one is a retyping of the
     other (they share at least half of the longer one's letters, in the
     same order) or a part of it (all of the shorter one's letters). Words
-    that belong together, directly or through others, form one piece; what
-    lies between two pieces forms a piece of its own."""
+    that belong together, directly or through others, form one piece. Old
+    words that lie between two pieces form a piece of their own, with the
+    new words that lie there.
+
+    No piece has new words only. The old words as a whole became the new
+    words, so no new word came from nothing: a new word that belongs with
+    no old word joins the piece before it, or the piece after it if there
+    is none before."""
 
     if not old or not new or (len(old) == 1 and len(new) == 1):
         return [(0, len(old), 0, len(new))]
@@ -265,15 +286,21 @@ def _cut_by_letters(old: Sequence[str], new: Sequence[str]) -> list[tuple[int, i
         else:
             blocks.append([old_index, old_index, new_index, new_index])
 
-    pieces = []
+    pieces: list[tuple[int, int, int, int]] = []
     old_done = new_done = 0
     for old_first, old_last, new_first, new_last in blocks:
-        if old_first > old_done or new_first > new_done:
+        if old_first > old_done:
             pieces.append((old_done, old_first, new_done, new_first))
+        elif pieces:
+            pieces[-1] = (*pieces[-1][:3], new_first)
+        else:
+            new_first = new_done
         pieces.append((old_first, old_last + 1, new_first, new_last + 1))
         old_done, new_done = old_last + 1, new_last + 1
-    if old_done < len(old) or new_done < len(new):
+    if old_done < len(old):
         pieces.append((old_done, len(old), new_done, len(new)))
+    else:
+        pieces[-1] = (*pieces[-1][:3], len(new))
     return pieces
 
 
