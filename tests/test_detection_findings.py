@@ -11,8 +11,7 @@ from alumenans.detection import groups as key
 from alumenans.detection.groups import groups, mark, masks
 from alumenans.document.editing import EditError
 from alumenans.document.interview import (
-    PERSONAL_DATA,
-    PROOFREADING,
+    Hint,
     Interview,
     Masked,
     Visible,
@@ -170,13 +169,13 @@ class OpenFindingsTests(unittest.TestCase):
         whole = add_mentions(part, [(2, 3)], 1)
         self.assertEqual(open_findings(whole, findings), findings[1:])
         # A mention and a "not personal data" together cover it too.
-        both = dismiss(part, [(3, 3)], PERSONAL_DATA)
+        both = dismiss(part, [(3, 3)], Hint.PERSONAL_DATA)
         self.assertEqual(open_findings(both, findings), findings[1:])
 
-        not_a_place = dismiss(whole, [(5, 5)], PERSONAL_DATA)
+        not_a_place = dismiss(whole, [(5, 5)], Hint.PERSONAL_DATA)
         self.assertEqual(open_findings(not_a_place, findings), [])
         # A dismissed proofreading flag on the same word settles nothing.
-        self.assertEqual(open_findings(dismiss(whole, [(5, 5)], PROOFREADING), findings), findings[1:])
+        self.assertEqual(open_findings(dismiss(whole, [(5, 5)], Hint.PROOFREADING), findings), findings[1:])
 
 
 class GroupTests(unittest.TestCase):
@@ -618,6 +617,9 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(thrown.mentions, frozenset())
         self.assertEqual({dismissal.span for dismissal in thrown.dismissals}, {(4, 4), (9, 9)})
         self.assertEqual(self.shown(thrown)[1], ("s2", None, ["s2?"]))
+        # Words that are not a span are refused, with nothing dismissed.
+        with self.assertRaises(EditError):
+            key.dismiss(saved, self.findings, [(4, 4), (4, 99)])
 
     def test_a_group_is_named_by_the_person_or_by_its_longest_wording_in_base_form(self):
         [orlova, vera, _] = groups(self.start, self.findings, RU)

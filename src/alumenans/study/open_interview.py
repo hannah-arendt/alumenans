@@ -21,8 +21,8 @@ from alumenans.detection import groups
 from alumenans.detection.findings import Evidence, detect, open_findings
 from alumenans.detection.groups import Group
 from alumenans.document import interview as actions
-from alumenans.document.editing import EditError, SetSpeaker
-from alumenans.document.interview import PERSONAL_DATA, EntityId, Interview
+from alumenans.document.editing import EditError
+from alumenans.document.interview import EntityId, Hint, Interview
 from alumenans.document.transcript import Span, Transcript, TurnId
 from alumenans.languages import Language
 from alumenans.storage.interview_store import Details, InterviewStore
@@ -212,7 +212,7 @@ class OpenInterview:
         """Assigns a whole turn to another speaker."""
 
         return self._act(
-            revision, lambda interview: actions.edit(interview, SetSpeaker(turn_id, speaker)), Tab.PROOFREADING
+            revision, lambda interview: actions.set_speaker(interview, turn_id, speaker), Tab.PROOFREADING
         )
 
     def set_topic(self, revision: int, turn_id: TurnId, title: str) -> Update:
@@ -323,12 +323,12 @@ class OpenInterview:
 
         return self._act(revision, change, tab=Tab.ANONYMIZATION)
 
-    def dismiss(self, revision: int, spans: Sequence[Span], of: str) -> Update:
+    def dismiss(self, revision: int, spans: Sequence[Span], of: Hint) -> Update:
         """Records that the user disagrees with a hint about each span.
-        `of` is the kind of hint: a kind of proofreading flag, or
-        PERSONAL_DATA for a finding of the search."""
+        `of` is the kind of hint: a proofreading flag, or a finding of the
+        search for personal data."""
 
-        if of == PERSONAL_DATA:
+        if of == Hint.PERSONAL_DATA:
             return self._act(
                 revision,
                 lambda interview: groups.dismiss(interview, self._findings(interview), spans),

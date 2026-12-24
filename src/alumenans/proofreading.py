@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
-from alumenans.document.interview import PROOFREADING, Dismissal
+from alumenans.document.interview import Dismissal, Hint
 from alumenans.document.transcript import (
     Span, Transcript, Turn, Word, WordId, span_words,
 )
@@ -115,7 +115,7 @@ def flags(
     said: dict[Span, dict[str, Evidence]] = {}
     for item in evidence:
         said.setdefault(item.span, {})[item.source] = item
-    dismissed = {dismissal.span for dismissal in dismissals if dismissal.of == PROOFREADING}
+    dismissed = {dismissal.span for dismissal in dismissals if dismissal.of == Hint.PROOFREADING}
     order = {word: place for place, word in enumerate(words)}
 
     found = []

@@ -1,4 +1,4 @@
-"""Editing a transcript: the four edits, free retyping, and what must hold
+"""Editing a transcript: the edits, free retyping, and what must hold
 after any sequence of them."""
 
 import importlib.util
@@ -8,15 +8,13 @@ import unittest
 
 from alumenans.document.editing import (
     EditError,
-    Mapping,
-    MergeTurns,
-    ReplaceWords,
-    SetSpeaker,
-    SplitTurn,
     align,
-    apply,
     follow_span,
+    merge_turns,
+    replace_words,
     retext,
+    set_speaker,
+    split_turn,
 )
 from alumenans.document.transcript import (
     Author,
@@ -63,18 +61,18 @@ def described(transcript, turn_index=0):
 class ReplaceWordsTests(unittest.TestCase):
     def test_a_change_of_punctuation_or_case_keeps_everything(self):
         before = one_turn("привет как дела")
-        after, mapping = apply(before, ReplaceWords(1, 0, 1, ("Привет,",)))
+        after, replaced = replace_words(before, 1, 0, 1, ("Привет,",))
         validate(after)
         word = after.turns[0].words[0]
         self.assertEqual((word.id, word.text, word.start, word.end), (1, "Привет,", 0.0, 0.8))
         self.assertEqual(word.confidence, 0.9)
         self.assertEqual(word.alternatives, (("иначе", 0.3),))
         self.assertEqual(word.author, Author.SPEECH_MODEL)
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
 
     def test_retyped_letters_keep_the_word_and_its_time_but_not_what_the_model_said_of_it(self):
         before = one_turn("по Морем гуляли")
-        after, mapping = apply(before, ReplaceWords(1, 1, 1, ("Марем",)))
+        after, replaced = replace_words(before, 1, 1, 1, ("Марем",))
         validate(after)
         word = after.turns[0].words[1]
         self.assertEqual((word.id, word.text, word.start, word.end), (2, "Марем", 1.0, 1.8))
@@ -82,11 +80,11 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertEqual(word.alternatives, ())
         self.assertEqual(word.author, Author.HUMAN)
         self.assertEqual(word.origin, (2,))
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
 
     def test_one_word_split_in_two_shares_its_time_by_letters(self):
         before = one_turn("ну вобщем да", length=0.6)
-        after, mapping = apply(before, ReplaceWords(1, 1, 1, ("в", "общем")))
+        after, replaced = replace_words(before, 1, 1, 1, ("в", "общем"))
         validate(after)
         self.assertEqual(
             described(after),
@@ -96,51 +94,51 @@ class ReplaceWordsTests(unittest.TestCase):
             self.assertEqual(word.origin, (2,))
             self.assertIsNone(word.confidence)
             self.assertEqual(word.author, Author.HUMAN)
-        self.assertEqual(mapping, Mapping({2: (4, 5)}))
+        self.assertEqual(replaced, {2: (4, 5)})
 
     def test_two_words_joined_take_the_time_of_both(self):
-        after, mapping = apply(one_turn("а по этому да"), ReplaceWords(1, 1, 2, ("поэтому",)))
+        after, replaced = replace_words(one_turn("а по этому да"), 1, 1, 2, ("поэтому",))
         validate(after)
         self.assertEqual(described(after)[1], (5, "поэтому", 1.0, 2.8))
         self.assertEqual(after.turns[0].words[1].origin, (2, 3))
-        self.assertEqual(mapping, Mapping({2: (5,), 3: (5,)}))
+        self.assertEqual(replaced, {2: (5,), 3: (5,)})
 
     def test_two_words_become_three(self):
-        after, mapping = apply(one_turn("раз двадва три"), ReplaceWords(1, 1, 2, ("а", "б", "в")))
+        after, replaced = replace_words(one_turn("раз двадва три"), 1, 1, 2, ("а", "б", "в"))
         validate(after)
         self.assertEqual(
             described(after),
             [(1, "раз", 0.0, 0.8), (4, "а", 1.0, 1.6), (5, "б", 1.6, 2.2), (6, "в", 2.2, 2.8)],
         )
-        self.assertEqual(mapping, Mapping({2: (4, 5, 6), 3: (4, 5, 6)}))
+        self.assertEqual(replaced, {2: (4, 5, 6), 3: (4, 5, 6)})
 
     def test_deleted_words_leave_a_gap_and_the_neighbours_alone(self):
         before = one_turn("раз два три четыре")
-        after, mapping = apply(before, ReplaceWords(1, 1, 2, ()))
+        after, replaced = replace_words(before, 1, 1, 2, ())
         validate(after)
         self.assertEqual(described(after), [(1, "раз", 0.0, 0.8), (4, "четыре", 3.0, 3.8)])
         self.assertIs(after.turns[0].words[0], before.turns[0].words[0])
-        self.assertEqual(mapping, Mapping({2: (), 3: ()}))
+        self.assertEqual(replaced, {2: (), 3: ()})
 
     def test_deleting_every_word_removes_the_turn(self):
         before = from_machine_turns([machine_turn(1, "да"), machine_turn(2, "нет", start=5.0)])
-        after, _ = apply(before, ReplaceWords(1, 0, 1, ()))
+        after, _ = replace_words(before, 1, 0, 1, ())
         validate(after)
         self.assertEqual([turn.id for turn in after.turns], [2])
 
     def test_a_typed_word_takes_the_silence_between_its_neighbours(self):
-        after, mapping = apply(one_turn("раз три"), ReplaceWords(1, 1, 0, ("два",)))
+        after, replaced = replace_words(one_turn("раз три"), 1, 1, 0, ("два",))
         validate(after)
         self.assertEqual(
             described(after), [(1, "раз", 0.0, 0.8), (3, "два", 0.8, 1.0), (2, "три", 1.0, 1.8)]
         )
         word = after.turns[0].words[1]
         self.assertEqual((word.origin, word.confidence, word.author), ((), None, Author.HUMAN))
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
 
     def test_without_silence_the_word_before_shares_its_time(self):
         before = one_turn("раз три", step=1.0, length=1.0)
-        after, _ = apply(before, ReplaceWords(1, 1, 0, ("два",)))
+        after, _ = replace_words(before, 1, 1, 0, ("два",))
         validate(after)
         self.assertEqual(
             described(after), [(1, "раз", 0.0, 0.5), (3, "два", 0.5, 1.0), (2, "три", 1.0, 2.0)]
@@ -148,17 +146,17 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertIs(after.turns[0].words[2], before.turns[0].words[1])
 
     def test_at_the_start_of_a_turn_the_word_after_shares_its_time(self):
-        after, _ = apply(one_turn("три четыре", start=4.0), ReplaceWords(1, 0, 0, ("два",)))
+        after, _ = replace_words(one_turn("три четыре", start=4.0), 1, 0, 0, ("два",))
         validate(after)
         self.assertEqual(described(after)[:2], [(3, "два", 4.0, 4.4), (1, "три", 4.4, 4.8)])
 
     def test_at_the_end_of_a_turn_the_last_word_shares_its_time(self):
-        after, _ = apply(one_turn("раз два"), ReplaceWords(1, 2, 0, ("три",)))
+        after, _ = replace_words(one_turn("раз два"), 1, 2, 0, ("три",))
         validate(after)
         self.assertEqual(described(after)[1:], [(2, "два", 1.0, 1.4), (3, "три", 1.4, 1.8)])
 
     def test_a_typed_dash_takes_no_time(self):
-        after, _ = apply(one_turn("да нет", length=1.0), ReplaceWords(1, 1, 0, ("—",)))
+        after, _ = replace_words(one_turn("да нет", length=1.0), 1, 1, 0, ("—",))
         validate(after)
         self.assertEqual(
             described(after), [(1, "да", 0.0, 1.0), (3, "—", 1.0, 1.0), (2, "нет", 1.0, 2.0)]
@@ -177,28 +175,28 @@ class ReplaceWordsTests(unittest.TestCase):
                 }
             ]
         )
-        after, _ = apply(before, ReplaceWords(1, 0, 1, ("по", "этому")))
+        after, _ = replace_words(before, 1, 0, 1, ("по", "этому"))
         validate(after)
         self.assertLessEqual(after.turns[0].words[1].start, 2.0)
 
     def test_the_same_words_again_change_nothing(self):
         before = one_turn("раз два три")
-        after, mapping = apply(before, ReplaceWords(1, 0, 3, ("раз", "два", "три")))
+        after, replaced = replace_words(before, 1, 0, 3, ("раз", "два", "три"))
         self.assertIs(after, before)
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
 
     def test_what_does_not_fit_is_refused(self):
         transcript = one_turn("раз два")
-        for edit in (
-            ReplaceWords(9, 0, 1, ("а",)),
-            ReplaceWords(1, 1, 2, ("а",)),
-            ReplaceWords(1, -1, 1, ("а",)),
-            ReplaceWords(1, 0, 1, ("два слова",)),
-            ReplaceWords(1, 0, 1, ("",)),
+        for arguments in (
+            (9, 0, 1, ("а",)),
+            (1, 1, 2, ("а",)),
+            (1, -1, 1, ("а",)),
+            (1, 0, 1, ("два слова",)),
+            (1, 0, 1, ("",)),
         ):
-            with self.subTest(edit=edit):
+            with self.subTest(arguments=arguments):
                 with self.assertRaises(EditError):
-                    apply(transcript, edit)
+                    replace_words(transcript, *arguments)
 
 
 class TurnEditTests(unittest.TestCase):
@@ -209,13 +207,13 @@ class TurnEditTests(unittest.TestCase):
 
     def test_a_split_gives_the_second_part_a_new_identifier(self):
         before = self.two_turns()
-        after, mapping = apply(before, SplitTurn(1, 1))
+        after, replaced = split_turn(before, 1, 1)
         validate(after)
         self.assertEqual(
             [(turn.id, turn.speaker, turn.text) for turn in after.turns],
             [(1, 1, "раз"), (3, 1, "два три"), (2, 2, "четыре пять")],
         )
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
         self.assertIs(after.turns[2], before.turns[1])
         self.assertEqual(after.next_turn_id, 4)
         for word_before, word_after in zip(before.words(), after.words()):
@@ -224,11 +222,11 @@ class TurnEditTests(unittest.TestCase):
     def test_a_split_at_either_end_is_refused(self):
         for at in (0, 3, -1):
             with self.assertRaises(EditError):
-                apply(self.two_turns(), SplitTurn(1, at))
+                split_turn(self.two_turns(), 1, at)
 
     def test_a_merge_keeps_the_first_turn(self):
-        one_speaker, _ = apply(self.two_turns(), SetSpeaker(2, 1))
-        after, _ = apply(one_speaker, MergeTurns(1))
+        one_speaker, _ = set_speaker(self.two_turns(), 2, 1)
+        after, _ = merge_turns(one_speaker, 1)
         validate(after)
         self.assertEqual(
             [(turn.id, turn.speaker, turn.text) for turn in after.turns],
@@ -237,34 +235,34 @@ class TurnEditTests(unittest.TestCase):
 
     def test_turns_by_different_speakers_are_not_merged(self):
         with self.assertRaisesRegex(EditError, "different speakers"):
-            apply(self.two_turns(), MergeTurns(1))
+            merge_turns(self.two_turns(), 1)
 
     def test_split_then_merge_gives_the_same_words_back(self):
         before = self.two_turns()
-        split, _ = apply(before, SplitTurn(1, 2))
-        merged, _ = apply(split, MergeTurns(1))
+        split, _ = split_turn(before, 1, 2)
+        merged, _ = merge_turns(split, 1)
         self.assertEqual(merged.turns, before.turns)
 
     def test_the_last_turn_has_nothing_to_merge_with(self):
         with self.assertRaises(EditError):
-            apply(self.two_turns(), MergeTurns(2))
+            merge_turns(self.two_turns(), 2)
 
     def test_the_speaker_of_a_turn_can_be_changed(self):
         before = self.two_turns()
-        after, _ = apply(before, SetSpeaker(2, 1))
+        after, _ = set_speaker(before, 2, 1)
         validate(after)
         self.assertEqual([turn.speaker for turn in after.turns], [1, 1])
         self.assertIs(after.turns[1].words, before.turns[1].words)
-        same, _ = apply(before, SetSpeaker(2, 2))
+        same, _ = set_speaker(before, 2, 2)
         self.assertIs(same, before)
 
     def test_a_selection_goes_to_the_other_speaker(self):
         # Split before it, split after it, change the speaker of the middle.
         transcript = self.two_turns()
-        transcript, _ = apply(transcript, SplitTurn(1, 1))
+        transcript, _ = split_turn(transcript, 1, 1)
         middle = transcript.turns[1].id
-        transcript, _ = apply(transcript, SplitTurn(middle, 1))
-        transcript, _ = apply(transcript, SetSpeaker(middle, 2))
+        transcript, _ = split_turn(transcript, middle, 1)
+        transcript, _ = set_speaker(transcript, middle, 2)
         validate(transcript)
         self.assertEqual(
             [(turn.speaker, turn.text) for turn in transcript.turns],
@@ -278,23 +276,24 @@ class TurnEditTests(unittest.TestCase):
         )
 
     def test_a_split_of_an_overlapped_turn_puts_the_parts_in_order_of_start(self):
-        after, _ = apply(self.overlapping(), SplitTurn(1, 2))
+        after, _ = split_turn(self.overlapping(), 1, 2)
         validate(after)
         self.assertEqual([turn.text for turn in after.turns], ["раз два", "мгм", "три четыре"])
 
     def test_deleting_the_start_of_an_overlapped_turn_can_move_it(self):
-        after, _ = apply(self.overlapping(), ReplaceWords(1, 0, 2, ()))
+        after, _ = replace_words(self.overlapping(), 1, 0, 2, ())
         validate(after)
         self.assertEqual([turn.text for turn in after.turns], ["мгм", "три четыре"])
 
     def test_overlapping_turns_are_not_merged(self):
         with self.assertRaises(EditError):
-            apply(self.overlapping(), MergeTurns(1))
+            merge_turns(self.overlapping(), 1)
 
     def test_an_unknown_turn_is_refused(self):
-        for edit in (SplitTurn(9, 1), MergeTurns(9), SetSpeaker(9, 1)):
-            with self.assertRaises(EditError):
-                apply(self.two_turns(), edit)
+        for edit, arguments in ((split_turn, (1,)), (merge_turns, ()), (set_speaker, (1,))):
+            with self.subTest(edit=edit.__name__):
+                with self.assertRaises(EditError):
+                    edit(self.two_turns(), 9, *arguments)
 
 
 class AlignTests(unittest.TestCase):
@@ -351,7 +350,7 @@ class AlignTests(unittest.TestCase):
 class RetextTests(unittest.TestCase):
     def test_the_example_from_the_design(self):
         before = one_turn("Я ходил вобщем по этому поводу", length=0.6)
-        after, mapping = retext(before, 1, "Я ходил, в общем, поэтому поводу")
+        after, replaced = retext(before, 1, "Я ходил, в общем, поэтому поводу")
         validate(after)
         words = after.turns[0].words
         self.assertEqual(after.turns[0].text, "Я ходил, в общем, поэтому поводу")
@@ -365,15 +364,15 @@ class RetextTests(unittest.TestCase):
         self.assertAlmostEqual(words[2].end, 2.1)
         # Two became one.
         self.assertEqual((words[4].origin, words[4].start, words[4].end), ((4, 5), 3.0, 4.6))
-        self.assertEqual(mapping.replaced[3], (words[2].id, words[3].id))
-        self.assertEqual(mapping.replaced[4], (words[4].id,))
-        self.assertEqual(mapping.replaced[5], (words[4].id,))
+        self.assertEqual(replaced[3], (words[2].id, words[3].id))
+        self.assertEqual(replaced[4], (words[4].id,))
+        self.assertEqual(replaced[5], (words[4].id,))
 
     def test_the_turns_own_text_changes_nothing(self):
         before = one_turn("Привет, как дела?")
-        after, mapping = retext(before, 1, before.turns[0].text)
+        after, replaced = retext(before, 1, before.turns[0].text)
         self.assertIs(after, before)
-        self.assertEqual(mapping, Mapping())
+        self.assertEqual(replaced, {})
 
     def test_whitespace_is_not_content(self):
         before = one_turn("Привет, как дела?")
@@ -382,10 +381,10 @@ class RetextTests(unittest.TestCase):
 
     def test_empty_text_removes_the_turn(self):
         before = from_machine_turns([machine_turn(1, "да"), machine_turn(2, "нет", start=5.0)])
-        after, mapping = retext(before, 2, "   ")
+        after, replaced = retext(before, 2, "   ")
         validate(after)
         self.assertEqual([turn.id for turn in after.turns], [1])
-        self.assertEqual(mapping, Mapping({2: ()}))
+        self.assertEqual(replaced, {2: ()})
 
     def test_other_turns_are_the_same_objects(self):
         before = from_machine_turns([machine_turn(1, "да"), machine_turn(2, "нет", start=5.0)])
@@ -470,10 +469,10 @@ class AnySequenceOfEditsTests(unittest.TestCase):
     """Thousands of random edits. After each one the transcript must still
     be sound, and the edit must have been honest about what it touched."""
 
-    def check_step(self, before, after, mapping):
+    def check_step(self, before, after, replaced):
         validate(after)
         if after is before:
-            self.assertEqual(mapping, Mapping())
+            self.assertEqual(replaced, {})
             return
         old = {word.id: word for word in before.words()}
         new = {word.id: word for word in after.words()}
@@ -481,8 +480,8 @@ class AnySequenceOfEditsTests(unittest.TestCase):
         # Identifiers are never reused, and every lost word is accounted for.
         for word_id in new.keys() - old.keys():
             self.assertGreaterEqual(word_id, before.next_word_id)
-        self.assertEqual(old.keys() - new.keys(), mapping.replaced.keys())
-        for successors in mapping.replaced.values():
+        self.assertEqual(old.keys() - new.keys(), replaced.keys())
+        for successors in replaced.values():
             self.assertLessEqual(set(successors), new.keys() - old.keys())
 
         # A word that stayed and was not retyped still says the same thing.
@@ -496,8 +495,8 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                 self.assertEqual(new[word_id].origin, old[word_id].origin)
 
         # New words that replaced old ones are heard inside the old ones' time.
-        for word_id, successors in mapping.replaced.items():
-            lost = [other for other, same in mapping.replaced.items() if same == successors]
+        for word_id, successors in replaced.items():
+            lost = [other for other, same in replaced.items() if same == successors]
             earliest = min(old[other].start for other in lost)
             latest = max(old[other].end for other in lost)
             for successor in successors:
@@ -513,17 +512,17 @@ class AnySequenceOfEditsTests(unittest.TestCase):
             if turn.id != turn_id:
                 self.assertIs(after.turn(turn.id), turn)
 
-    def check_replace_is_local(self, before, after, edit):
+    def check_replace_is_local(self, before, after, turn_id, first, count):
         """Words outside the replaced run are the same objects, except the
         one neighbour that shares its time with an insertion."""
 
-        old_words = before.turn(edit.turn).words
-        if edit.turn not in after.turn_indexes:
-            self.assertEqual(edit.count, len(old_words))
+        old_words = before.turn(turn_id).words
+        if turn_id not in after.turn_indexes:
+            self.assertEqual(count, len(old_words))
             return
-        new_words = after.turn(edit.turn).words
-        head = old_words[: edit.first]
-        tail = old_words[edit.first + edit.count :]
+        new_words = after.turn(turn_id).words
+        head = old_words[:first]
+        tail = old_words[first + count :]
         new_head = new_words[: len(head)]
         new_tail = new_words[len(new_words) - len(tail) :] if tail else ()
         moved = 0
@@ -533,7 +532,7 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                 moved += 1
                 self.assertGreaterEqual(now.start, kept.start)
                 self.assertLessEqual(now.end, kept.end)
-        self.assertLessEqual(moved, 1 if edit.count == 0 else 0)
+        self.assertLessEqual(moved, 1 if count == 0 else 0)
 
     def test_random_edits_keep_the_transcript_sound(self):
         for seed in range(40):
@@ -551,13 +550,12 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                         first = rng.randint(0, len(turn.words))
                         count = rng.randint(0, min(3, len(turn.words) - first))
                         texts = tuple(rng.choice(VOCABULARY) for _ in range(rng.randint(0, 3)))
-                        edit = ReplaceWords(turn.id, first, count, texts)
-                        transcript, mapping = apply(before, edit)
-                        self.check_replace_is_local(before, transcript, edit)
+                        transcript, replaced = replace_words(before, turn.id, first, count, texts)
+                        self.check_replace_is_local(before, transcript, turn.id, first, count)
                         self.check_only_one_turn_touched(before, transcript, turn.id)
                     elif kind == "retext":
                         text = scrambled(rng, turn.text)
-                        transcript, mapping = retext(before, turn.id, text)
+                        transcript, replaced = retext(before, turn.id, text)
                         if text.split():
                             self.assertEqual(transcript.turn(turn.id).text, " ".join(text.split()))
                         else:
@@ -567,7 +565,7 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                         if len(turn.words) < 2:
                             continue
                         at = rng.randint(1, len(turn.words) - 1)
-                        transcript, mapping = apply(before, SplitTurn(turn.id, at))
+                        transcript, replaced = split_turn(before, turn.id, at)
                         self.assertEqual(len(transcript.turns), len(before.turns) + 1)
                     elif kind == "merge":
                         index = before.turn_indexes[turn.id]
@@ -575,7 +573,7 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                             continue
                         following = before.turns[index + 1]
                         try:
-                            transcript, mapping = apply(before, MergeTurns(turn.id))
+                            transcript, replaced = merge_turns(before, turn.id)
                         except EditError:
                             self.assertTrue(
                                 following.speaker != turn.speaker
@@ -586,14 +584,14 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                             transcript.turn(turn.id).words, turn.words + following.words
                         )
                     else:
-                        transcript, mapping = apply(before, SetSpeaker(turn.id, rng.randint(1, 3)))
+                        transcript, replaced = set_speaker(before, turn.id, rng.randint(1, 3))
                     if kind in ("split", "merge", "speaker"):
-                        self.assertEqual(mapping, Mapping())
+                        self.assertEqual(replaced, {})
                         self.assertEqual(
                             {word.id: word for word in transcript.words()},
                             {word.id: word for word in before.words()},
                         )
-                    self.check_step(before, transcript, mapping)
+                    self.check_step(before, transcript, replaced)
                     # Re-entering any turn's own text changes nothing.
                     if transcript.turns:
                         probe = rng.choice(transcript.turns)
@@ -603,35 +601,35 @@ class AnySequenceOfEditsTests(unittest.TestCase):
 class FollowSpanTests(unittest.TestCase):
     def test_an_untouched_span_stays(self):
         before = one_turn("раз два три четыре")
-        after, mapping = retext(before, 1, "раз два три пять")
-        self.assertEqual(follow_span(before, after, mapping, (1, 2)), [(1, 2)])
+        after, replaced = retext(before, 1, "раз два три пять")
+        self.assertEqual(follow_span(before, after, replaced, (1, 2)), [(1, 2)])
 
     def test_a_span_follows_its_words_into_what_replaced_them(self):
         before = one_turn("звонил Иван Петров вчера")
-        after, mapping = retext(before, 1, "звонил Иван Пет ров вчера")
-        [span] = follow_span(before, after, mapping, (2, 3))
+        after, replaced = retext(before, 1, "звонил Иван Пет ров вчера")
+        [span] = follow_span(before, after, replaced, (2, 3))
         self.assertEqual([after.word(word_id).text for word_id in span], ["Иван", "ров"])
 
     def test_a_span_shrinks_when_one_end_is_deleted(self):
         before = one_turn("звонил Иван Петров вчера")
-        after, mapping = retext(before, 1, "звонил Иван вчера")
-        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [(2, 2)])
+        after, replaced = retext(before, 1, "звонил Иван вчера")
+        self.assertEqual(follow_span(before, after, replaced, (2, 3)), [(2, 2)])
 
     def test_a_span_whose_words_are_all_deleted_is_gone(self):
         before = one_turn("звонил Иван Петров вчера")
-        after, mapping = retext(before, 1, "звонил вчера")
-        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [])
+        after, replaced = retext(before, 1, "звонил вчера")
+        self.assertEqual(follow_span(before, after, replaced, (2, 3)), [])
 
     def test_retyped_words_stay_in_place(self):
         before = one_turn("по Морем гуляли")
-        after, mapping = retext(before, 1, "по Марем гуляли")
-        self.assertEqual(mapping, Mapping())
-        self.assertEqual(follow_span(before, after, mapping, (2, 2)), [(2, 2)])
+        after, replaced = retext(before, 1, "по Марем гуляли")
+        self.assertEqual(replaced, {})
+        self.assertEqual(follow_span(before, after, replaced, (2, 2)), [(2, 2)])
 
     def test_a_turn_split_inside_a_span_cuts_it_in_two(self):
         before = one_turn("звонил Иван Петров вчера")
-        after, mapping = apply(before, SplitTurn(1, 2))
-        self.assertEqual(follow_span(before, after, mapping, (2, 3)), [(2, 2), (3, 3)])
+        after, replaced = split_turn(before, 1, 2)
+        self.assertEqual(follow_span(before, after, replaced, (2, 3)), [(2, 2), (3, 3)])
 
 
 # ---------------------------------------------------------------------------
@@ -662,8 +660,8 @@ def proofread_whole(corpus, case):
     machine = from_machine_turns([{"speaker": 1, "words": words}])
     reference, _ = corpus.parse_marked_reference(case.reference_path.read_text(encoding="utf-8"), case.pack)
     text = " ".join(turn.text for turn in reference.turns)
-    proofread, mapping = retext(machine, 1, text)
-    return machine, proofread, mapping, text
+    proofread, replaced = retext(machine, 1, text)
+    return machine, proofread, replaced, text
 
 
 class RealRecordingTests(unittest.TestCase):
@@ -678,7 +676,7 @@ class RealRecordingTests(unittest.TestCase):
         for case in cases:
             with self.subTest(case=case.name):
                 try:
-                    machine, proofread, mapping, text = proofread_whole(corpus, case)
+                    machine, proofread, replaced, text = proofread_whole(corpus, case)
                 except corpus.StageUnavailable as reason:
                     self.skipTest(str(reason))
                 validate(proofread)

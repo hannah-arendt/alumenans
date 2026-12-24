@@ -31,10 +31,10 @@ from alumenans.document import interview as actions
 from alumenans.document.editing import EditError
 from alumenans.document.interview import (
     PERSON,
-    PERSONAL_DATA,
     Decision,
     Entity,
     EntityId,
+    Hint,
     Interview,
     Masked,
     Visible,
@@ -334,13 +334,14 @@ def dismiss(interview: Interview, findings: list[Evidence], spans: list[Span]) -
 
     transcript = interview.transcript
     found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
-    answered = [
-        span for span in spans if any(word.id in found for word in span_words(transcript, span) or ())
-    ]
+    try:
+        answered = [span for span in spans if any(word.id in found for word in span_words(transcript, span))]
+    except LookupError as error:
+        raise EditError(str(error)) from None
     by_hand = {mention.span for mention in interview.mentions} & set(spans) - set(answered)
     for span in by_hand:
         interview = actions.remove_mention(interview, span)
-    return actions.dismiss(interview, answered, PERSONAL_DATA)
+    return actions.dismiss(interview, answered, Hint.PERSONAL_DATA)
 
 
 def _group(interview: Interview, findings: list[Evidence], language: Language, key: str) -> Group:
@@ -458,25 +459,21 @@ def _places(interview: Interview, open: Iterable[Evidence], language: Language) 
 
     transcript = interview.transcript
 
-    def where(span: Span) -> tuple[int, int, int]:
-        turn, first = transcript.positions[span[0]]
-        return turn, first, transcript.positions[span[1]][1]
-
     def as_read(place: Place, category: str, at, entity=None, apart=frozenset()) -> _Read:
         return _Read(place, category, entity, apart, at, _reading(place.text, language))
 
     def words(span: Span, category: str, entity=None, apart=frozenset()) -> _Read:
         text = " ".join(word.text for word in span_words(transcript, span))
         place = Place(span, None, text, entity is not None)
-        return as_read(place, category, where(span)[:2], entity, apart)
+        return as_read(place, category, transcript.locate(span)[:2], entity, apart)
 
     places = [
         words(mention.span, interview.entities[mention.entity].category, mention.entity)
         for mention in interview.mentions
     ]
-    moved_out = [(where(apart.span), apart.entity) for apart in interview.aparts]
+    moved_out = [(transcript.locate(apart.span), apart.entity) for apart in interview.aparts]
     for finding in open:
-        turn, first, last = where(finding.span)
+        turn, first, last = transcript.locate(finding.span)
         apart = frozenset(
             entity
             for (other, low, high), entity in moved_out

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from alumenans import languages
 from alumenans.document.editing import EditError
-from alumenans.document.interview import PROOFREADING, Interview, validate
+from alumenans.document.interview import Hint, Interview, validate
 from alumenans.document.transcript import from_machine_turns
 from alumenans.detection.findings import detect
 from alumenans.operations.interview_view import export, report
@@ -298,7 +298,7 @@ class OpenInterviewTests(unittest.TestCase):
 
     def test_a_dismissal_is_a_step_and_lapses_when_its_words_are_reworded(self):
         interview = self.open()
-        dismissed = interview.dismiss(0, [(2, 3)], PROOFREADING)
+        dismissed = interview.dismiss(0, [(2, 3)], Hint.PROOFREADING)
         self.assertEqual((dismissed["revision"], dismissed["changed"], dismissed["undo"]), (1, [], "proofreading"))
         self.assertEqual(len(interview.value.dismissals), 1)
         self.assert_saved()
@@ -310,7 +310,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(interview.value.dismissals, frozenset())
         self.assert_saved()
         with self.assertRaises(EditError):
-            interview.dismiss(4, [(3, 4)], PROOFREADING)
+            interview.dismiss(4, [(3, 4)], Hint.PROOFREADING)
 
     # -- anonymization -------------------------------------------------------
 
@@ -393,7 +393,7 @@ class OpenInterviewTests(unittest.TestCase):
         reply = interview.set_category(3, "e2", "place:city")
         self.assertEqual(self.decisions(reply)[1], ("e2", "masked", "Город 1", []))
         # Not personal data: the mentions go, and the wording is listed.
-        reply = interview.dismiss(4, [(3, 3), (6, 6)], "personal_data")
+        reply = interview.dismiss(4, [(3, 3), (6, 6)], Hint.PERSONAL_DATA)
         self.assertEqual([group["key"] for group in reply["anonymization"]["groups"]], ["e2"])
         self.assertEqual(reply["anonymization"]["dismissed"], [{"text": "Зарема", "spans": [(3, 3), (6, 6)]}])
         # Put back, the places are free again.
@@ -489,7 +489,7 @@ class OpenInterviewTests(unittest.TestCase):
             interview.anonymized_text("Interview 3")
         self.assertEqual(refused.exception.count, 4)
         interview.mask(1, "w3-3", None)
-        interview.dismiss(2, [(5, 5)], "personal_data")
+        interview.dismiss(2, [(5, 5)], Hint.PERSONAL_DATA)
         interview.leave_visible(3, "s2")
         self.assertEqual(
             interview.anonymized_text("Interview 3"),

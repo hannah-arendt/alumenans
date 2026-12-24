@@ -180,13 +180,18 @@ export async function takeSuggestion(flag){
   keepingScroll(renderProof);
 }
 
-/* The word is right wherever it stands: it goes into the study's words. */
-export function rememberFlaggedWord(flag){
-  void app.study_add_word(flag.text.trim())
+/* The word is right wherever it stands: it goes into the study's words,
+   and the check runs again, because a word the study knows is flagged
+   nowhere. */
+export async function rememberFlaggedWord(flag){
+  // The mark goes at once. If the application does not take the word, the
+  // check brings the flag back.
+  forgetFlags([flag]);
+  await app.study_add_word(flag.text.trim())
     .then(reply => { STUDY_WORDS.list = reply.words || []; })
     .then(renderStudyWords)
     .catch(() => {});
-  return keepFlag(flag);
+  await runProofreading(true);
 }
 
 /* A flag comes with its reasons: the sources of evidence it rests on. */

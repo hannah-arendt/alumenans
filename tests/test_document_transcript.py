@@ -3,7 +3,7 @@
 import unittest
 from dataclasses import replace
 
-from alumenans.document.editing import SplitTurn, apply, retext
+from alumenans.document.editing import retext
 from alumenans.document.transcript import (
     Author,
     InvalidTranscript,
@@ -161,16 +161,12 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual([word.text for word in span_words(transcript, (2, 3))], ["как", "дела?"])
         self.assertEqual([word.text for word in span_words(transcript, (5, 5))], ["А"])
 
-    def test_a_span_with_a_missing_or_reversed_end_is_no_span(self):
+    def test_what_is_not_a_run_of_words_inside_one_turn_is_no_span(self):
         transcript = sample()
-        self.assertIsNone(span_words(transcript, (2, 99)))
-        self.assertIsNone(span_words(transcript, (3, 2)))
-
-    def test_a_span_survives_a_split_of_its_turn(self):
-        transcript, _ = apply(sample(), SplitTurn(1, 2))
-        validate(transcript)
-        self.assertEqual(len(transcript.turns), 3)
-        self.assertEqual([word.text for word in span_words(transcript, (2, 3))], ["как", "дела?"])
+        for span in ((2, 99), (3, 2), (3, 5)):
+            with self.subTest(span=span):
+                with self.assertRaises(LookupError):
+                    span_words(transcript, span)
 
     def test_only_the_edited_turn_counts_as_changed(self):
         before = sample()

@@ -6,6 +6,7 @@ import logging
 from collections.abc import Callable
 
 from alumenans.document.editing import EditError
+from alumenans.document.interview import Hint
 from alumenans.document.transcript import Span
 from alumenans.i18n import t
 from alumenans.lexicon import study_lexicon
@@ -148,9 +149,10 @@ def interview_check(state: Open):
 @update
 def interview_dismiss(state: Open, revision: int, spans: list[Span], kind: str) -> Update:
     """Records that the user disagrees with a hint about each span. `kind`
-    is the kind of hint: a kind of proofreading flag, or "personal_data"."""
+    is the kind of hint: "proofreading" for a proofreading flag, or
+    "personal_data" for a finding of the search."""
 
-    return state.interview.dismiss(revision, spans, kind)
+    return state.interview.dismiss(revision, spans, Hint(kind))
 
 
 # -- anonymization -------------------------------------------------------------

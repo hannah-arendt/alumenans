@@ -6,7 +6,7 @@ from typing import Sequence
 from alumenans import rendering
 from alumenans.detection import groups
 from alumenans.detection.groups import Group
-from alumenans.document.interview import PERSONAL_DATA, Interview
+from alumenans.document.interview import Hint, Interview
 from alumenans.document.transcript import Span, Turn, changed_turns, span_words
 from alumenans.languages import Language
 from alumenans.study.open_interview import OpenInterview, Update
@@ -78,7 +78,7 @@ def _key(interview: Interview, found: Sequence[Group], language: Language) -> di
     shown = rendering.replacements(interview, groups.masks(found), language)
     dismissed: dict[str, list[Span]] = {}
     for dismissal in sorted(
-        (dismissal for dismissal in interview.dismissals if dismissal.of == PERSONAL_DATA),
+        (dismissal for dismissal in interview.dismissals if dismissal.of == Hint.PERSONAL_DATA),
         key=lambda dismissal: transcript.positions[dismissal.span[0]],
     ):
         words = span_words(transcript, dismissal.span)

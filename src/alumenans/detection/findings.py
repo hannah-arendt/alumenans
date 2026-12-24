@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from alumenans.detection.detectors import Detector, DetectorsError
-from alumenans.document.interview import PERSONAL_DATA, Interview
+from alumenans.document.interview import Hint, Interview
 from alumenans.i18n import t
 from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
 from alumenans.languages import Language
@@ -100,10 +100,6 @@ def findings(claims: Iterable[Evidence], transcript: Transcript) -> list[Evidenc
     that share a word the longer is kept. A wording found once is a finding
     wherever it occurs."""
 
-    def place(span: Span) -> tuple[int, int, int]:
-        turn, first = transcript.positions[span[0]]
-        return turn, first, transcript.positions[span[1]][1]
-
     together: dict[Span, list[Evidence]] = {}
     for claim in claims:
         together.setdefault(claim.span, []).append(claim)
@@ -131,17 +127,17 @@ def findings(claims: Iterable[Evidence], transcript: Transcript) -> list[Evidenc
         )
 
     def length(candidate: Evidence) -> int:
-        _, first, last = place(candidate.span)
+        _, first, last = transcript.locate(candidate.span)
         return last - first + 1
 
     kept: dict[tuple[int, int], Evidence] = {}
-    for candidate in sorted(candidates, key=lambda item: (-length(item), -item.score, place(item.span))):
-        turn, first, last = place(candidate.span)
+    for candidate in sorted(candidates, key=lambda item: (-length(item), -item.score, transcript.locate(item.span))):
+        turn, first, last = transcript.locate(candidate.span)
         words = [(turn, index) for index in range(first, last + 1)]
         if not any(word in kept for word in words):
             kept.update(dict.fromkeys(words, candidate))
-    found = sorted(set(kept.values()), key=lambda finding: place(finding.span))
-    return sorted(found + _repeats(transcript, found, kept), key=lambda finding: place(finding.span))
+    found = sorted(set(kept.values()), key=lambda finding: transcript.locate(finding.span))
+    return sorted(found + _repeats(transcript, found, kept), key=lambda finding: transcript.locate(finding.span))
 
 
 def open_findings(interview: Interview, findings: list[Evidence]) -> list[Evidence]:
@@ -151,7 +147,7 @@ def open_findings(interview: Interview, findings: list[Evidence]) -> list[Eviden
     transcript = interview.transcript
     decided = [mention.span for mention in interview.mentions]
     decided += [
-        dismissal.span for dismissal in interview.dismissals if dismissal.of == PERSONAL_DATA
+        dismissal.span for dismissal in interview.dismissals if dismissal.of == Hint.PERSONAL_DATA
     ]
     settled = {word.id for span in decided for word in span_words(transcript, span)}
     return [

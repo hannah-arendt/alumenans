@@ -1,8 +1,12 @@
-"""Changing a transcript: four edits, and free retyping of a turn's text.
+"""Changing a transcript: replacing words, retyping a turn's text, splitting
+and merging turns, and changing a turn's speaker.
 
-Every function here returns a new transcript and leaves the old one as it
-was. With it comes a `Mapping` that says what happened to the words, so that
-anything attached to them (a decision, a code) can follow the edit.
+Every edit is a function that takes a transcript and returns a new one. The
+old transcript stays as it was. With the new transcript comes a `Replaced`
+dictionary that says which words the edit replaced, and by which, so that
+anything attached to them (a decision, a code) can follow the edit. An edit that changes nothing returns
+the same transcript. An edit that does not fit the transcript raises
+`EditError`.
 
 The rules for words, when a run of n old words becomes m new ones:
 
@@ -23,9 +27,9 @@ the one exception of that neighbour.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from difflib import SequenceMatcher
-from typing import Sequence, assert_never
+from typing import Iterable, Sequence
 
 from alumenans.document.transcript import (
     Author,
@@ -58,69 +62,25 @@ class EditError(ValueError):
         self.reason = reason
 
 
-@dataclass(frozen=True, slots=True)
-class ReplaceWords:
-    """Puts `texts` in place of `count` words of a turn, from index `first`.
-
-    The only edit that changes text. `count` may be 0 (insert before the
-    word at `first`) and `texts` may be empty (delete). A turn left without
-    words is removed."""
-
-    turn: TurnId
-    first: int
-    count: int
-    texts: tuple[str, ...]
+# What an edit did to the words that were there before it: each word that
+# no longer exists, with the words that took its place (none if it was
+# deleted). A word that is not in it still exists, though its letters may
+# have changed.
+Replaced = dict[WordId, tuple[WordId, ...]]
 
 
-@dataclass(frozen=True, slots=True)
-class SplitTurn:
-    """Cuts a turn in two before the word at index `at`. The first part
-    keeps the turn's identifier; the second gets a new one."""
-
-    turn: TurnId
-    at: int
-
-
-@dataclass(frozen=True, slots=True)
-class MergeTurns:
-    """Joins a turn with the one after it, which must be by the same
-    speaker. The result keeps the first turn's identifier."""
-
-    turn: TurnId
-
-
-@dataclass(frozen=True, slots=True)
-class SetSpeaker:
-    turn: TurnId
-    speaker: int
-
-
-Edit = ReplaceWords | SplitTurn | MergeTurns | SetSpeaker
-
-
-@dataclass(frozen=True)
-class Mapping:
-    """What an edit did to the words that were there before it.
-
-    `replaced`: each word that no longer exists, with the words that took
-    its place (none if it was deleted). A word that is not in it still
-    exists, though its letters may have changed."""
-
-    replaced: dict[WordId, tuple[WordId, ...]] = field(default_factory=dict)
-
-
-def follow_span(old: Transcript, new: Transcript, mapping: Mapping, span: Span) -> list[Span]:
+def follow_span(old: Transcript, new: Transcript, replaced: Replaced, span: Span) -> list[Span]:
     """Where a span of the transcript before an edit is after it.
 
     Replaced words are followed to the words that took their place. The
     result is one span for each turn the words now lie in, in order: two if
     a turn was split inside the span. Empty if every word of the span was
-    deleted, or the span was not valid."""
+    deleted. Raises `LookupError` if `span` is not a span of `old`."""
 
     # For each turn, the indexes of the first and the last word found there.
     ends: dict[int, tuple[int, int]] = {}
-    for word in span_words(old, span) or ():
-        for word_id in mapping.replaced.get(word.id, (word.id,)):
+    for word in span_words(old, span):
+        for word_id in replaced.get(word.id, (word.id,)):
             turn, at = new.positions[word_id]
             first, last = ends.get(turn, (at, at))
             ends[turn] = (min(first, at), max(last, at))
@@ -131,80 +91,25 @@ def follow_span(old: Transcript, new: Transcript, mapping: Mapping, span: Span) 
 
 
 # ---------------------------------------------------------------------------
-# The four edits
+# The edits
 # ---------------------------------------------------------------------------
 
 
-def apply(transcript: Transcript, edit: Edit) -> tuple[Transcript, Mapping]:
-    """Applies one edit. An edit that changes nothing returns the same
-    transcript."""
+def replace_words(
+    transcript: Transcript, turn_id: TurnId, first: int, count: int, texts: Sequence[str]
+) -> tuple[Transcript, Replaced]:
+    """Puts `texts` in place of `count` words of a turn, starting at the
+    word at index `first`.
 
-    index = transcript.turn_indexes.get(edit.turn)
-    if index is None:
-        raise EditError(f"no turn {edit.turn}")
-    turn = transcript.turns[index]
-    turns = list(transcript.turns)
-    next_word_id = transcript.next_word_id
-    next_turn_id = transcript.next_turn_id
-    mapping = Mapping()
+    `count` may be 0: the new words are then inserted before the word at
+    `first`. `texts` may be empty: the words are then deleted. A turn that
+    is left without words is removed."""
 
-    match edit:
-        case ReplaceWords(first=first, count=count, texts=texts):
-            change = _Rewrite(turn.words, next_word_id)
-            change.replace(first, count, texts)
-            if change.unchanged:
-                return transcript, mapping
-            turns[index : index + 1] = change.turns_like(turn)
-            next_word_id = change.next_word_id
-            mapping = change.mapping()
-        case SplitTurn(at=at):
-            if not 0 < at < len(turn.words):
-                raise EditError(f"turn {turn.id} cannot be split at word {at}")
-            turns[index : index + 1] = [
-                replace(turn, words=turn.words[:at]),
-                Turn(next_turn_id, turn.speaker, turn.words[at:]),
-            ]
-            next_turn_id += 1
-        case MergeTurns():
-            if index + 1 >= len(turns):
-                raise EditError(f"turn {turn.id} is the last one")
-            following = turns[index + 1]
-            if following.speaker != turn.speaker:
-                raise EditError(
-                    f"turns {turn.id} and {following.id} have different speakers", reason="edit.different_speakers"
-                )
-            if following.words[0].start < turn.words[-1].start:
-                # The next turn began while this one was still going: its
-                # words cannot simply be put after this one's.
-                raise EditError(f"turns {turn.id} and {following.id} overlap", reason="edit.turns_overlap")
-            turns[index : index + 2] = [replace(turn, words=turn.words + following.words)]
-        case SetSpeaker(speaker=speaker):
-            if speaker == turn.speaker:
-                return transcript, mapping
-            turns[index] = replace(turn, speaker=speaker)
-        case _:
-            assert_never(edit)
-
-    return (
-        Transcript(
-            turns=in_start_order(turns),
-            next_word_id=next_word_id,
-            next_turn_id=next_turn_id,
-        ),
-        mapping,
-    )
+    index, _ = _find(transcript, turn_id)
+    return _rewrite(transcript, index, [(first, count, texts)])
 
 
-# ---------------------------------------------------------------------------
-# Free retyping
-# ---------------------------------------------------------------------------
-
-
-def retext(
-    transcript: Transcript,
-    turn_id: TurnId,
-    text: str,
-) -> tuple[Transcript, Mapping]:
+def retext(transcript: Transcript, turn_id: TurnId, text: str) -> tuple[Transcript, Replaced]:
     """Makes a turn read `text`, keeping as many words as it can.
 
     This is what free editing comes down to: the person changed the turn's
@@ -213,27 +118,100 @@ def retext(
     follow the rules at the top of this module. Empty text removes the
     turn. Text equal to the turn's own changes nothing."""
 
+    index, turn = _find(transcript, turn_id)
+    runs = align([word.text for word in turn.words], text.split())
+    return _rewrite(transcript, index, reversed(runs))
+
+
+def split_turn(transcript: Transcript, turn_id: TurnId, at: int) -> tuple[Transcript, Replaced]:
+    """Cuts a turn in two before the word at index `at`. The first part
+    keeps the turn's identifier, and the second part gets a new one."""
+
+    index, turn = _find(transcript, turn_id)
+    if not 0 < at < len(turn.words):
+        raise EditError(f"turn {turn.id} cannot be split at word {at}")
+    parts = [
+        replace(turn, words=turn.words[:at]),
+        Turn(transcript.next_turn_id, turn.speaker, turn.words[at:]),
+    ]
+    return _spliced(transcript, index, 1, parts, next_turn_id=transcript.next_turn_id + 1), {}
+
+
+def merge_turns(transcript: Transcript, turn_id: TurnId) -> tuple[Transcript, Replaced]:
+    """Joins a turn with the turn after it. Both must be by the same
+    speaker, and the second must not start before the last word of the
+    first. The result keeps the first turn's identifier."""
+
+    index, turn = _find(transcript, turn_id)
+    if index + 1 >= len(transcript.turns):
+        raise EditError(f"turn {turn.id} is the last one")
+    following = transcript.turns[index + 1]
+    if following.speaker != turn.speaker:
+        raise EditError(
+            f"turns {turn.id} and {following.id} have different speakers", reason="edit.different_speakers"
+        )
+    if following.words[0].start < turn.words[-1].start:
+        # The next turn began while this one was still going: its words
+        # cannot simply be put after this one's.
+        raise EditError(f"turns {turn.id} and {following.id} overlap", reason="edit.turns_overlap")
+    merged = replace(turn, words=turn.words + following.words)
+    return _spliced(transcript, index, 2, [merged]), {}
+
+
+def set_speaker(transcript: Transcript, turn_id: TurnId, speaker: int) -> tuple[Transcript, Replaced]:
+    """Assigns a whole turn to `speaker`."""
+
+    index, turn = _find(transcript, turn_id)
+    if speaker == turn.speaker:
+        return transcript, {}
+    return _spliced(transcript, index, 1, [replace(turn, speaker=speaker)]), {}
+
+
+def _find(transcript: Transcript, turn_id: TurnId) -> tuple[int, Turn]:
+    """Returns the index of a turn and the turn itself. Raises `EditError`
+    if the transcript has no turn with this identifier."""
+
     index = transcript.turn_indexes.get(turn_id)
     if index is None:
         raise EditError(f"no turn {turn_id}")
+    return index, transcript.turns[index]
+
+
+def _rewrite(
+    transcript: Transcript, index: int, runs: Iterable[tuple[int, int, Sequence[str]]]
+) -> tuple[Transcript, Replaced]:
+    """Replaces runs of words in the turn at `index`. A run is (first,
+    count, texts): `count` words from index `first` become `texts`. The
+    runs must come from right to left, so that replacing one run does not
+    shift the indexes of the runs still to do."""
+
     turn = transcript.turns[index]
     change = _Rewrite(turn.words, transcript.next_word_id)
-    runs = align([word.text for word in turn.words], text.split())
-    # From the right, so that the indexes of the runs still to do stay valid.
-    for first, count, texts in reversed(runs):
+    for first, count, texts in runs:
         change.replace(first, count, texts)
     if change.unchanged:
-        return transcript, Mapping()
-    turns = list(transcript.turns)
-    turns[index : index + 1] = change.turns_like(turn)
+        return transcript, {}
     return (
-        Transcript(
-            turns=in_start_order(turns),
-            next_word_id=change.next_word_id,
-            next_turn_id=transcript.next_turn_id,
-        ),
-        change.mapping(),
+        _spliced(transcript, index, 1, change.turns_like(turn), next_word_id=change.next_word_id),
+        change.replaced,
     )
+
+
+def _spliced(
+    transcript: Transcript, index: int, count: int, turns: Sequence[Turn], **counters: int
+) -> Transcript:
+    """Returns the transcript with `count` turns, starting at `index`,
+    replaced by `turns`. `counters` gives the new value of `next_word_id`
+    or `next_turn_id`, if the edit issued identifiers."""
+
+    changed = list(transcript.turns)
+    changed[index : index + count] = turns
+    return replace(transcript, turns=in_start_order(changed), **counters)
+
+
+# ---------------------------------------------------------------------------
+# From retyped text to runs of words
+# ---------------------------------------------------------------------------
 
 
 def align(old: Sequence[str], new: Sequence[str]) -> list[tuple[int, int, tuple[str, ...]]]:
@@ -354,16 +332,13 @@ class _Rewrite:
         self.original = tuple(words)
         self.words = list(words)
         self.next_word_id = next_word_id
-        self.replaced: dict[WordId, tuple[WordId, ...]] = {}
+        self.replaced: Replaced = {}
 
     @property
     def unchanged(self) -> bool:
         return len(self.words) == len(self.original) and all(
             now is before for now, before in zip(self.words, self.original)
         )
-
-    def mapping(self) -> Mapping:
-        return Mapping(dict(self.replaced))
 
     def turns_like(self, turn: Turn) -> list[Turn]:
         """The turn with the new words, or nothing if none are left."""

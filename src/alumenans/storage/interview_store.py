@@ -29,6 +29,7 @@ from alumenans.document.interview import (
     Apart,
     Dismissal,
     Entity,
+    Hint,
     Interview,
     Masked,
     Mention,
@@ -131,7 +132,7 @@ CREATE TABLE aparts (
 );
 
 -- A run of words the program pointed at, where the person said no: to a
--- kind of proofreading flag, or to personal data.
+-- proofreading flag, or to personal data.
 CREATE TABLE dismissals (
     first_word INTEGER NOT NULL,
     last_word  INTEGER NOT NULL,
@@ -304,7 +305,7 @@ class InterviewStore:
                 for first, last, entity in connection.execute("SELECT * FROM aparts")
             ),
             dismissals=frozenset(
-                Dismissal((first, last), of)
+                Dismissal((first, last), Hint(of))
                 for first, last, of in connection.execute("SELECT * FROM dismissals")
             ),
             entities={
@@ -465,7 +466,7 @@ class InterviewStore:
             )
         if differs("dismissals"):
             rewrite(
-                "dismissals", [(*dismissal.span, dismissal.of) for dismissal in interview.dismissals]
+                "dismissals", [(*dismissal.span, dismissal.of.value) for dismissal in interview.dismissals]
             )
         if differs("topics"):
             rewrite("topic_marks", list(interview.topics.items()))

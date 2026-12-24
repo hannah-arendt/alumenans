@@ -26,10 +26,11 @@ that changes nothing returns the same interview, with the same revision.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import Iterable, Sequence
 
 from alumenans.document import editing
-from alumenans.document.editing import Edit, EditError, MergeTurns, ReplaceWords, SplitTurn, follow_span
+from alumenans.document.editing import EditError, Replaced, follow_span
 from alumenans.document.transcript import (
     InvalidTranscript,
     Span,
@@ -43,12 +44,16 @@ from alumenans.text import letters
 
 EntityId = int
 
-# What a dismissal is a "no" to: a proofreading flag, or a finding of
-# personal data.
-PROOFREADING = "proofreading"
-PERSONAL_DATA = "personal_data"
 # The category of a speaker's entity.
 PERSON = "person"
+
+
+class Hint(Enum):
+    """What the program points at in the text: a proofreading flag, or a
+    finding of personal data."""
+
+    PROOFREADING = "proofreading"
+    PERSONAL_DATA = "personal_data"
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,8 +69,7 @@ class Dismissal:
     """The program pointed at these words and the person said no."""
 
     span: Span
-    # PROOFREADING or PERSONAL_DATA.
-    of: str
+    of: Hint
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,12 +143,6 @@ class Interview:
 # ---------------------------------------------------------------------------
 
 
-def edit(interview: Interview, change: Edit) -> Interview:
-    """Applies one edit to the transcript; the decisions follow."""
-
-    return follow(interview, *editing.apply(interview.transcript, change))
-
-
 def retext(interview: Interview, turn_id: TurnId, text: str) -> Interview:
     """Makes a turn read `text`; the decisions follow."""
 
@@ -171,7 +169,7 @@ def replace_spans(interview: Interview, replacements: Sequence[tuple[Span, str]]
                 first -= 1
                 count += 1
                 texts = [turn.words[first].text + "".join(texts)]
-        interview = edit(interview, ReplaceWords(turn.id, first, count, tuple(texts)))
+        interview = follow(interview, *editing.replace_words(interview.transcript, turn.id, first, count, texts))
     return interview
 
 
@@ -180,8 +178,8 @@ def split_at(interview: Interview, turn_id: TurnId, before: str, after: str) -> 
     two between them; the decisions follow. The cut may be inside what
     was one word, and the two texts may differ from what the turn read."""
 
-    at = len(before.split())
-    return edit(retext(interview, turn_id, f"{before} {after}"), SplitTurn(turn_id, at))
+    interview = retext(interview, turn_id, f"{before} {after}")
+    return follow(interview, *editing.split_turn(interview.transcript, turn_id, len(before.split())))
 
 
 def merge_into_previous(interview: Interview, turn_id: TurnId) -> Interview:
@@ -191,10 +189,18 @@ def merge_into_previous(interview: Interview, turn_id: TurnId) -> Interview:
     index = interview.transcript.turn_indexes.get(turn_id)
     if not index:
         raise EditError(f"no turn before turn {turn_id}")
-    return edit(interview, MergeTurns(interview.transcript.turns[index - 1].id))
+    previous = interview.transcript.turns[index - 1]
+    return follow(interview, *editing.merge_turns(interview.transcript, previous.id))
 
 
-def follow(interview: Interview, transcript: Transcript, mapping: editing.Mapping) -> Interview:
+def set_speaker(interview: Interview, turn_id: TurnId, speaker: int) -> Interview:
+    """Assigns a whole turn to `speaker`; the decisions stay where they
+    are."""
+
+    return follow(interview, *editing.set_speaker(interview.transcript, turn_id, speaker))
+
+
+def follow(interview: Interview, transcript: Transcript, replaced: Replaced) -> Interview:
     """The interview after its transcript was edited into `transcript`.
 
     A mention, a dismissal or what is apart moves with its words. It goes
@@ -211,11 +217,11 @@ def follow(interview: Interview, transcript: Transcript, mapping: editing.Mappin
     mentions = [
         Mention(piece, mention.entity)
         for mention in interview.mentions
-        for piece in follow_span(old, transcript, mapping, mention.span)
+        for piece in follow_span(old, transcript, replaced, mention.span)
     ]
     dismissals = set()
     for dismissal in interview.dismissals:
-        pieces = follow_span(old, transcript, mapping, dismissal.span)
+        pieces = follow_span(old, transcript, replaced, dismissal.span)
         now = [word for piece in pieces for word in span_words(transcript, piece)]
         if _heard(now) == _heard(span_words(old, dismissal.span)):
             dismissals.update(Dismissal(piece, dismissal.of) for piece in pieces)
@@ -226,7 +232,7 @@ def follow(interview: Interview, transcript: Transcript, mapping: editing.Mappin
         aparts=frozenset(
             Apart(piece, apart.entity)
             for apart in interview.aparts
-            for piece in follow_span(old, transcript, mapping, apart.span)
+            for piece in follow_span(old, transcript, replaced, apart.span)
         ),
         dismissals=frozenset(dismissals),
         topics={
@@ -329,7 +335,7 @@ def _name(
         dismissals=frozenset(
             dismissal
             for dismissal in interview.dismissals
-            if dismissal.of != PERSONAL_DATA or clear(dismissal.span)
+            if dismissal.of != Hint.PERSONAL_DATA or clear(dismissal.span)
         ),
         speakers={
             speaker: replace(named, entity=entity.id) if speaker in speakers else named
@@ -484,7 +490,7 @@ def name_speaker(interview: Interview, speaker: int, name: str) -> Interview:
     return _changed(interview, speakers=speakers)
 
 
-def dismiss(interview: Interview, spans: Sequence[Span], of: str) -> Interview:
+def dismiss(interview: Interview, spans: Sequence[Span], of: Hint) -> Interview:
     """The person's "no" to what the program said about each span. Words
     that are not personal data name nothing: a mention of exactly those
     words goes. One that only shares words with them stays: the "no" was to
@@ -493,7 +499,7 @@ def dismiss(interview: Interview, spans: Sequence[Span], of: str) -> Interview:
     for span in spans:
         _place(interview.transcript, span)
     mentions = interview.mentions
-    if of == PERSONAL_DATA:
+    if of == Hint.PERSONAL_DATA:
         mentions = frozenset(mention for mention in mentions if mention.span not in spans)
     added = {Dismissal(span, of) for span in spans}
     return _changed(interview, mentions=mentions, dismissals=interview.dismissals | added)
@@ -502,7 +508,7 @@ def dismiss(interview: Interview, spans: Sequence[Span], of: str) -> Interview:
 def restore(interview: Interview, spans: Iterable[Span]) -> Interview:
     """Takes back the "not personal data" said about each span."""
 
-    taken = {Dismissal(span, PERSONAL_DATA) for span in spans}
+    taken = {Dismissal(span, Hint.PERSONAL_DATA) for span in spans}
     return _changed(interview, dismissals=interview.dismissals - taken)
 
 
@@ -571,14 +577,14 @@ def _named(interview: Interview) -> set[EntityId]:
 
 
 def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
-    """Where a span is: the index of its turn, and of its first and last
-    word there."""
+    """Returns where a span is: the index of its turn, and the indexes of
+    its first word and of its last word in that turn. Raises `EditError`
+    if the span is not a run of words inside one turn."""
 
-    first = transcript.positions.get(span[0])
-    last = transcript.positions.get(span[1])
-    if first is None or last is None or first[0] != last[0] or last[1] < first[1]:
-        raise EditError(f"words {span[0]}..{span[1]} are not a run inside one turn", reason="edit.across_turns")
-    return first[0], first[1], last[1]
+    try:
+        return transcript.locate(span)
+    except LookupError as error:
+        raise EditError(str(error), reason="edit.across_turns") from None
 
 
 def _span(transcript: Transcript, place: tuple[int, int, int]) -> Span:
