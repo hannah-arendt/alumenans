@@ -26,6 +26,11 @@ src/tools/
 *.mp4
 *.docx
 *-расшифровка*.txt
+# Terraform's working files (infra/). The lock file is committed.
+.terraform/
+*.tfstate
+*.tfstate.*
+
 # Local working files, never committed
 docs/local/
 

@@ -9,6 +9,8 @@ has broken on people's machines before:
 
 * every bundled package really imports (a missing DLL or a wrong-arch
   `.so` only shows up on import, not in `find_spec`);
+* on Windows, the libraries of the Visual C++ runtime that the packages
+  loaded come from the build and not from the machine;
 * the shipped resources are where the app looks for them;
 * every language pack does its work without downloads (for Russian:
   Natasha, pymorphy3) on a text of its language;
@@ -36,6 +38,7 @@ import time
 import traceback
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Callable
 
 # The third-party modules the program cannot work without. The program does
@@ -59,6 +62,21 @@ REQUIRED_MODULES = (
 # On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
 MAC_ONLY_MODULES = ("objc", "WebKit")
 
+# The libraries of Microsoft's Visual C++ runtime, by the names under which
+# Windows loads them.
+CPP_RUNTIME = (
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "vcruntime140_threads.dll",
+    "msvcp140.dll",
+    "msvcp140_1.dll",
+    "msvcp140_2.dll",
+    "msvcp140_atomic_wait.dll",
+    "msvcp140_codecvt_ids.dll",
+    "concrt140.dll",
+    "vcomp140.dll",
+)
+
 # What must not be readable in an encrypted file.
 SAMPLE = "the title of the self-test study"
 
@@ -76,6 +94,43 @@ def _check_imports() -> str:
     # self-test does not go through it.
     importlib.import_module("alumenans.app")
     return f"{len(required_modules())} modules and the app"
+
+
+def _check_cpp_runtime() -> str:
+    """Checks, on Windows, that every library of the Visual C++ runtime that
+    the packages loaded lies in the Python installation.
+
+    A native package that needs such a library and does not find it in the
+    build takes the copy that Windows has. A machine on which the Visual C++
+    Redistributable is installed hides that the build is incomplete, and a
+    machine without it cannot load the package. A checkout on Windows fails
+    this check for the same reason: it runs on the libraries of the
+    developer's machine."""
+
+    if sys.platform != "win32":
+        return "only on Windows"
+    import ctypes
+    from ctypes import wintypes
+
+    for module in required_modules():
+        importlib.import_module(module)
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetModuleHandleW.restype = wintypes.HMODULE
+    kernel.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    kernel.GetModuleFileNameW.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    installation = Path(sys.base_prefix).resolve()
+    loaded = []
+    for name in CPP_RUNTIME:
+        handle = kernel.GetModuleHandleW(name)
+        if not handle:
+            continue
+        buffer = ctypes.create_unicode_buffer(32768)
+        kernel.GetModuleFileNameW(handle, buffer, len(buffer))
+        library = Path(buffer.value).resolve()
+        if installation not in library.parents:
+            raise AssertionError(f"{library} was loaded from outside {installation}: the build does not contain it")
+        loaded.append(name)
+    return ", ".join(loaded)
 
 
 def _check_resources() -> str:
@@ -253,6 +308,7 @@ def _check_encrypted_storage() -> str:
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bundled packages import", _check_imports),
+    ("Visual C++ runtime in the build", _check_cpp_runtime),
     ("resources present", _check_resources),
     ("language packs (no downloads)", _check_languages),
     ("local HTTP server", _check_http),

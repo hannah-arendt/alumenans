@@ -2,6 +2,7 @@
 it gets there. Nothing here downloads anything."""
 
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -26,9 +27,9 @@ class ModelTests(unittest.TestCase):
             (self.home / path).touch()
 
     def test_a_model_is_ready_when_all_its_files_are_in_its_folder(self):
-        model = Model("speech", {"someone/speech": ("config.json", "speech.onnx")}, {"voices.onnx": "https://x"})
+        model = Model("speech", {"someone/speech": ("config.json",), "someone/voices": ("voices.onnx",)})
         self.assertEqual(model.folder, self.home / "speech")
-        self.put("speech/config.json", "speech/speech.onnx")
+        self.put("speech/config.json")
         self.assertFalse(model.ready())
         self.put("speech/voices.onnx")
         self.assertTrue(model.ready())
@@ -46,16 +47,6 @@ class ModelTests(unittest.TestCase):
         with patch("huggingface_hub.snapshot_download"):
             with self.assertRaises(RuntimeError):
                 models.download(Model("absent", {"someone/absent": ("file",)}))
-
-    def test_a_download_cut_short_is_not_taken_for_the_file(self):
-        class Response(io.BytesIO):
-            headers = {"Content-Length": "10"}
-
-        model = Model("voices", addresses={"voices.onnx": "https://x"})
-        with patch("alumenans.models.urllib.request.urlopen", return_value=Response(b"12345")):
-            with self.assertRaises(RuntimeError):
-                models.download(model)
-        self.assertEqual(list(model.folder.iterdir()), [])
 
     def test_only_the_missing_models_are_downloaded_and_the_progress_is_reported(self):
         there = Model("there", {"someone/there": ("there.onnx",)})
@@ -113,6 +104,19 @@ class ModelTests(unittest.TestCase):
             models.download_missing([absent], lambda message, fraction: None)
 
         self.assertTrue(absent.ready())
+
+    def test_a_failed_download_tells_the_user_that_it_failed_and_then_why(self):
+        reports = io.StringIO()
+        with (
+            patch("alumenans.models.jobs.open_channel", return_value=reports),
+            patch("alumenans.models.download_missing", side_effect=OSError("certificate verify failed")),
+            self.assertLogs("alumenans.models", "ERROR") as logged,
+        ):
+            self.assertEqual(models.main([]), 1)
+
+        message = i18n.t("models.failed") + " certificate verify failed"
+        self.assertEqual(json.loads(reports.getvalue()), {"type": "error", "message": message})
+        self.assertIn("certificate verify failed", logged.output[0])
 
 
 class LanguageModelsTests(unittest.TestCase):

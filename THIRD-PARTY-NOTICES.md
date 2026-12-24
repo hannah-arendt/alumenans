@@ -27,6 +27,17 @@ release is published with that release at https://github.com/hannah-arendt/alume
   OpenSSL, SQLite, libffi, zlib, bzip2, xz and expat. Each is under its
   own permissive license.
 
+## Microsoft Visual C++ runtime (Windows only)
+
+The Windows installer includes libraries of the Microsoft Visual C++
+runtime, unmodified, in the folder of the Python runtime: `vcruntime140.dll`
+and `vcruntime140_1.dll` (they come with the Python runtime), and
+`msvcp140.dll` and `msvcp140_1.dll` (onnxruntime needs them). They are
+Microsoft's software and are not open source. Microsoft permits their
+redistribution with an application, under the license terms of Visual
+Studio: https://visualstudio.microsoft.com/license-terms/. Their text is
+not in the `licenses` folder.
+
 ## FFmpeg (GPL-3.0)
 
 `imageio-ffmpeg` (BSD-2-Clause) bundles an `ffmpeg` program. That build is

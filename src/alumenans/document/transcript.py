@@ -2,8 +2,7 @@
 
 A word is a run of non-space characters, punctuation included ("Hello,"),
 with the time at which it is heard. A turn is a run of words by one speaker.
-A turn's text is its words joined by single spaces, so the text and the
-words are the same information and neither can drift from the other.
+A turn's text is its words joined by single spaces.
 
 Nothing here changes a transcript. `alumenans.document.editing` builds new
 ones; unchanged turns are shared between the old value and the new.

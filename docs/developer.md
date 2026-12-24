@@ -275,6 +275,8 @@ On Windows the uninstaller removes the data folder. On a Mac the user deletes it
 
 A new package that the app cannot start without must be added to `REQUIRED_MODULES` in the same file. Both build scripts read that list.
 
+<!-- TODO: document that a windows checkout would fail self-test -->
+
 ## Tools
 
 ### Module graph
