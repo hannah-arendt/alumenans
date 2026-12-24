@@ -141,8 +141,6 @@ class OpenInterviewTests(unittest.TestCase):
             lambda: interview.split(0, 1, "", "Привет, как дела?"),  # at the start of a turn
             lambda: interview.split(0, 1, "Привет, как дела?", " "),  # at its end
             lambda: interview.merge(0, 1),  # no turn before the first
-            # The second replacement names a word the first one removed.
-            lambda: interview.replace(0, [((2, 3), "что"), ((3, 3), "дело?")]),
         ):
             with self.assertRaises(EditError):
                 action()
@@ -208,29 +206,6 @@ class OpenInterviewTests(unittest.TestCase):
         interview.merge(1, 2)
         self.assertEqual(self.texts()[0], (1, "Привет, как дела? Хорошо. А у тебя?"))
         self.assert_saved()
-
-    # -- replacing -------------------------------------------------------------
-
-    def test_replacements_in_many_places_are_one_step(self):
-        interview = self.open()
-        change = interview.replace(0, [((2, 3), "что нового, друг?"), ((9, 9), "хорошо,")])
-        self.assertEqual([turn["id"] for turn in change["changed"]], [1, 3])
-        self.assertEqual(self.texts()[0], (1, "Привет, что нового, друг?"))
-        self.assertEqual(self.texts()[2], (1, "Тоже хорошо, спасибо."))
-        self.assert_saved()
-        interview.undo()
-        self.assertEqual(self.texts()[0], (1, "Привет, как дела?"))
-        self.assertEqual(self.texts()[2], (1, "Тоже неплохо, спасибо."))
-
-    def test_a_replacement_that_leaves_only_punctuation_gives_it_to_the_word_before(self):
-        interview = self.open()
-        interview.replace(0, [((2, 2), ","), ((8, 8), "…"), ((5, 6), "")])
-        self.assertEqual(
-            self.texts(), [(1, "Привет,, дела?"), (2, "Хорошо. тебя?"), (1, "неплохо, спасибо.")]
-        )
-        self.assert_saved()
-        interview.undo()
-        self.assertEqual(self.texts()[0], (1, "Привет, как дела?"))
 
     # -- undo and redo -----------------------------------------------------------
 
@@ -540,13 +515,10 @@ class OpenInterviewTests(unittest.TestCase):
             for _ in range(40):
                 transcript = interview.value.transcript
                 turn = generator.choice(transcript.turns) if transcript.turns else None
-                word = generator.choice(turn.words).id if turn else 0
-                last = generator.choice(turn.words).id if turn else 0
                 revision = interview.value.revision
                 text = " ".join(generator.choices(vocabulary, k=generator.randint(0, 5)))
                 actions = [
                     lambda: interview.retext(revision, turn.id if turn else 0, text),
-                    lambda: interview.replace(revision, [((word, last), text)]),
                     lambda: interview.split(
                         revision, turn.id if turn else 0, text, generator.choice(vocabulary)
                     ),

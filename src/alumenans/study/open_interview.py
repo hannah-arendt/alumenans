@@ -181,15 +181,6 @@ class OpenInterview:
 
         return self._act(revision, lambda interview: actions.retext(interview, turn_id, text), Tab.PROOFREADING)
 
-    def replace(self, revision: int, replacements: Sequence[tuple[Span, str]]) -> Update:
-        """Replaces the words of each span with new text. All replacements
-        together are one step, so that a correction that was made in many
-        places is undone at once."""
-
-        return self._act(
-            revision, lambda interview: actions.replace_spans(interview, replacements), Tab.PROOFREADING
-        )
-
     def split(self, revision: int, turn_id: TurnId, before: str, after: str) -> Update:
         """Splits a turn in two. `before` and `after` are the texts of the
         two new turns. Together they need not be the text that the turn

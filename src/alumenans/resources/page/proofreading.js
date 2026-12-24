@@ -164,18 +164,21 @@ export async function keepFlag(flag){
   await sendEdit(revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
 }
 
-/* Writes the flag's suggestion in place of the flagged words. */
+/* Writes the flag's suggestion in place of the flagged words: the turn is
+   retyped with the suggestion in it. */
 export async function takeSuggestion(flag){
   await saveTyping();   // what was being typed is saved first
   if (!PROOF.issues.includes(flag)) return;
   // The flag is on the words without the marks around them: a word
   // without its comma, say. What lies around stays.
   const turn = PROOF.turns[flag.turn_index];
-  const whole = turn.words.slice(flag.first, flag.last + 1).map(word => word.text).join(" ");
+  const texts = turn.words.map(word => word.text);
+  const whole = texts.slice(flag.first, flag.last + 1).join(" ");
   const at = whole.indexOf(flag.text);
-  const text = whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length);
+  texts.splice(flag.first, flag.last - flag.first + 1,
+    whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length));
   const reply = await sendEdit(
-    revision => app.interview_replace(revision, [[flag.span, text]]));
+    revision => app.interview_retext(revision, turn.id, texts.join(" ")));
   if (reply.ok) PROOF.issues = PROOF.issues.filter(item => item !== flag);
   keepingScroll(renderProof);
 }

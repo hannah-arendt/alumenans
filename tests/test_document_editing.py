@@ -11,7 +11,6 @@ from alumenans.document.editing import (
     align,
     follow_span,
     merge_turns,
-    replace_words,
     retext,
     set_speaker,
     split_turn,
@@ -58,10 +57,12 @@ def described(transcript, turn_index=0):
     ]
 
 
-class ReplaceWordsTests(unittest.TestCase):
+class WordRulesTests(unittest.TestCase):
+    """What retyping does to the words, when a run of n words becomes m."""
+
     def test_a_change_of_punctuation_or_case_keeps_everything(self):
         before = one_turn("привет как дела")
-        after, replaced = replace_words(before, 1, 0, 1, ("Привет,",))
+        after, replaced = retext(before, 1, "Привет, как дела")
         validate(after)
         word = after.turns[0].words[0]
         self.assertEqual((word.id, word.text, word.start, word.end), (1, "Привет,", 0.0, 0.8))
@@ -72,7 +73,7 @@ class ReplaceWordsTests(unittest.TestCase):
 
     def test_retyped_letters_keep_the_word_and_its_time_but_not_what_the_model_said_of_it(self):
         before = one_turn("по Морем гуляли")
-        after, replaced = replace_words(before, 1, 1, 1, ("Марем",))
+        after, replaced = retext(before, 1, "по Марем гуляли")
         validate(after)
         word = after.turns[0].words[1]
         self.assertEqual((word.id, word.text, word.start, word.end), (2, "Марем", 1.0, 1.8))
@@ -84,7 +85,7 @@ class ReplaceWordsTests(unittest.TestCase):
 
     def test_one_word_split_in_two_shares_its_time_by_letters(self):
         before = one_turn("ну вобщем да", length=0.6)
-        after, replaced = replace_words(before, 1, 1, 1, ("в", "общем"))
+        after, replaced = retext(before, 1, "ну в общем да")
         validate(after)
         self.assertEqual(
             described(after),
@@ -97,37 +98,33 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertEqual(replaced, {2: (4, 5)})
 
     def test_two_words_joined_take_the_time_of_both(self):
-        after, replaced = replace_words(one_turn("а по этому да"), 1, 1, 2, ("поэтому",))
+        after, replaced = retext(one_turn("а по этому да"), 1, "а поэтому да")
         validate(after)
         self.assertEqual(described(after)[1], (5, "поэтому", 1.0, 2.8))
         self.assertEqual(after.turns[0].words[1].origin, (2, 3))
         self.assertEqual(replaced, {2: (5,), 3: (5,)})
 
     def test_two_words_become_three(self):
-        after, replaced = replace_words(one_turn("раз двадва три"), 1, 1, 2, ("а", "б", "в"))
+        # The old words and the new ones have no letters in common, so they
+        # are replaced together.
+        after, replaced = retext(one_turn("раз кот пёс"), 1, "раз мяч жир луг")
         validate(after)
         self.assertEqual(
             described(after),
-            [(1, "раз", 0.0, 0.8), (4, "а", 1.0, 1.6), (5, "б", 1.6, 2.2), (6, "в", 2.2, 2.8)],
+            [(1, "раз", 0.0, 0.8), (4, "мяч", 1.0, 1.6), (5, "жир", 1.6, 2.2), (6, "луг", 2.2, 2.8)],
         )
         self.assertEqual(replaced, {2: (4, 5, 6), 3: (4, 5, 6)})
 
     def test_deleted_words_leave_a_gap_and_the_neighbours_alone(self):
         before = one_turn("раз два три четыре")
-        after, replaced = replace_words(before, 1, 1, 2, ())
+        after, replaced = retext(before, 1, "раз четыре")
         validate(after)
         self.assertEqual(described(after), [(1, "раз", 0.0, 0.8), (4, "четыре", 3.0, 3.8)])
         self.assertIs(after.turns[0].words[0], before.turns[0].words[0])
         self.assertEqual(replaced, {2: (), 3: ()})
 
-    def test_deleting_every_word_removes_the_turn(self):
-        before = from_machine_turns([machine_turn(1, "да"), machine_turn(2, "нет", start=5.0)])
-        after, _ = replace_words(before, 1, 0, 1, ())
-        validate(after)
-        self.assertEqual([turn.id for turn in after.turns], [2])
-
     def test_a_typed_word_takes_the_silence_between_its_neighbours(self):
-        after, replaced = replace_words(one_turn("раз три"), 1, 1, 0, ("два",))
+        after, replaced = retext(one_turn("раз три"), 1, "раз два три")
         validate(after)
         self.assertEqual(
             described(after), [(1, "раз", 0.0, 0.8), (3, "два", 0.8, 1.0), (2, "три", 1.0, 1.8)]
@@ -138,7 +135,7 @@ class ReplaceWordsTests(unittest.TestCase):
 
     def test_without_silence_the_word_before_shares_its_time(self):
         before = one_turn("раз три", step=1.0, length=1.0)
-        after, _ = replace_words(before, 1, 1, 0, ("два",))
+        after, _ = retext(before, 1, "раз два три")
         validate(after)
         self.assertEqual(
             described(after), [(1, "раз", 0.0, 0.5), (3, "два", 0.5, 1.0), (2, "три", 1.0, 2.0)]
@@ -146,17 +143,17 @@ class ReplaceWordsTests(unittest.TestCase):
         self.assertIs(after.turns[0].words[2], before.turns[0].words[1])
 
     def test_at_the_start_of_a_turn_the_word_after_shares_its_time(self):
-        after, _ = replace_words(one_turn("три четыре", start=4.0), 1, 0, 0, ("два",))
+        after, _ = retext(one_turn("три четыре", start=4.0), 1, "два три четыре")
         validate(after)
         self.assertEqual(described(after)[:2], [(3, "два", 4.0, 4.4), (1, "три", 4.4, 4.8)])
 
     def test_at_the_end_of_a_turn_the_last_word_shares_its_time(self):
-        after, _ = replace_words(one_turn("раз два"), 1, 2, 0, ("три",))
+        after, _ = retext(one_turn("раз два"), 1, "раз два три")
         validate(after)
         self.assertEqual(described(after)[1:], [(2, "два", 1.0, 1.4), (3, "три", 1.4, 1.8)])
 
     def test_a_typed_dash_takes_no_time(self):
-        after, _ = replace_words(one_turn("да нет", length=1.0), 1, 1, 0, ("—",))
+        after, _ = retext(one_turn("да нет", length=1.0), 1, "да — нет")
         validate(after)
         self.assertEqual(
             described(after), [(1, "да", 0.0, 1.0), (3, "—", 1.0, 1.0), (2, "нет", 1.0, 2.0)]
@@ -175,28 +172,9 @@ class ReplaceWordsTests(unittest.TestCase):
                 }
             ]
         )
-        after, _ = replace_words(before, 1, 0, 1, ("по", "этому"))
+        after, _ = retext(before, 1, "по этому да")
         validate(after)
         self.assertLessEqual(after.turns[0].words[1].start, 2.0)
-
-    def test_the_same_words_again_change_nothing(self):
-        before = one_turn("раз два три")
-        after, replaced = replace_words(before, 1, 0, 3, ("раз", "два", "три"))
-        self.assertIs(after, before)
-        self.assertEqual(replaced, {})
-
-    def test_what_does_not_fit_is_refused(self):
-        transcript = one_turn("раз два")
-        for arguments in (
-            (9, 0, 1, ("а",)),
-            (1, 1, 2, ("а",)),
-            (1, -1, 1, ("а",)),
-            (1, 0, 1, ("два слова",)),
-            (1, 0, 1, ("",)),
-        ):
-            with self.subTest(arguments=arguments):
-                with self.assertRaises(EditError):
-                    replace_words(transcript, *arguments)
 
 
 class TurnEditTests(unittest.TestCase):
@@ -281,7 +259,7 @@ class TurnEditTests(unittest.TestCase):
         self.assertEqual([turn.text for turn in after.turns], ["раз два", "мгм", "три четыре"])
 
     def test_deleting_the_start_of_an_overlapped_turn_can_move_it(self):
-        after, _ = replace_words(self.overlapping(), 1, 0, 2, ())
+        after, _ = retext(self.overlapping(), 1, "три четыре")
         validate(after)
         self.assertEqual([turn.text for turn in after.turns], ["мгм", "три четыре"])
 
@@ -290,7 +268,7 @@ class TurnEditTests(unittest.TestCase):
             merge_turns(self.overlapping(), 1)
 
     def test_an_unknown_turn_is_refused(self):
-        for edit, arguments in ((split_turn, (1,)), (merge_turns, ()), (set_speaker, (1,))):
+        for edit, arguments in ((retext, ("а",)), (split_turn, (1,)), (merge_turns, ()), (set_speaker, (1,))):
             with self.subTest(edit=edit.__name__):
                 with self.assertRaises(EditError):
                     edit(self.two_turns(), 9, *arguments)
@@ -311,6 +289,7 @@ class AlignTests(unittest.TestCase):
         self.assertEqual(self.runs("раз три", "раз два три"), [(1, 0, ("два",))])
         self.assertEqual(self.runs("раз два три", "раз три"), [(1, 1, ())])
         self.assertEqual(self.runs("раз", "раз два"), [(1, 0, ("два",))])
+        self.assertEqual(self.runs("три", "два три"), [(0, 0, ("два",))])
         self.assertEqual(self.runs("раз", ""), [(0, 1, ())])
 
     def test_a_repeated_word_loses_one_copy(self):
@@ -512,27 +491,30 @@ class AnySequenceOfEditsTests(unittest.TestCase):
             if turn.id != turn_id:
                 self.assertIs(after.turn(turn.id), turn)
 
-    def check_replace_is_local(self, before, after, turn_id, first, count):
-        """Words outside the replaced run are the same objects, except the
-        one neighbour that shares its time with an insertion."""
+    def check_runs_are_local(self, before, after, turn_id, runs):
+        """Words outside the replaced runs are the same objects, except one
+        neighbour for each run that only inserts: it shares its time with
+        the new words."""
 
-        old_words = before.turn(turn_id).words
         if turn_id not in after.turn_indexes:
-            self.assertEqual(count, len(old_words))
             return
-        new_words = after.turn(turn_id).words
-        head = old_words[:first]
-        tail = old_words[first + count :]
-        new_head = new_words[: len(head)]
-        new_tail = new_words[len(new_words) - len(tail) :] if tail else ()
+        new_words = iter(after.turn(turn_id).words)
+        kept = []
+        done = 0
+        for first, count, texts in runs:
+            kept += [(old, next(new_words)) for old in before.turn(turn_id).words[done:first]]
+            for _ in texts:
+                next(new_words)
+            done = first + count
+        kept += [(old, next(new_words)) for old in before.turn(turn_id).words[done:]]
         moved = 0
-        for kept, now in list(zip(head, new_head)) + list(zip(tail, new_tail)):
-            self.assertEqual((now.id, now.text), (kept.id, kept.text))
-            if now is not kept:
+        for old, now in kept:
+            self.assertEqual((now.id, now.text), (old.id, old.text))
+            if now is not old:
                 moved += 1
-                self.assertGreaterEqual(now.start, kept.start)
-                self.assertLessEqual(now.end, kept.end)
-        self.assertLessEqual(moved, 1 if count == 0 else 0)
+                self.assertGreaterEqual(now.start, old.start)
+                self.assertLessEqual(now.end, old.end)
+        self.assertLessEqual(moved, sum(1 for _, count, _ in runs if count == 0))
 
     def test_random_edits_keep_the_transcript_sound(self):
         for seed in range(40):
@@ -543,19 +525,14 @@ class AnySequenceOfEditsTests(unittest.TestCase):
                 if not transcript.turns:
                     break
                 turn = rng.choice(transcript.turns)
-                kind = rng.choice(("replace", "replace", "retext", "retext", "split", "merge", "speaker"))
+                kind = rng.choice(("retext", "retext", "retext", "retext", "split", "merge", "speaker"))
                 with self.subTest(seed=seed, step=step, kind=kind):
                     before = transcript
-                    if kind == "replace":
-                        first = rng.randint(0, len(turn.words))
-                        count = rng.randint(0, min(3, len(turn.words) - first))
-                        texts = tuple(rng.choice(VOCABULARY) for _ in range(rng.randint(0, 3)))
-                        transcript, replaced = replace_words(before, turn.id, first, count, texts)
-                        self.check_replace_is_local(before, transcript, turn.id, first, count)
-                        self.check_only_one_turn_touched(before, transcript, turn.id)
-                    elif kind == "retext":
+                    if kind == "retext":
                         text = scrambled(rng, turn.text)
                         transcript, replaced = retext(before, turn.id, text)
+                        runs = align([word.text for word in turn.words], text.split())
+                        self.check_runs_are_local(before, transcript, turn.id, runs)
                         if text.split():
                             self.assertEqual(transcript.turn(turn.id).text, " ".join(text.split()))
                         else:

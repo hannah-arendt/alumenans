@@ -230,33 +230,33 @@ class InterviewStoreTests(unittest.TestCase):
             ),
         )
 
-    def test_the_decisions_read_back(self):
+    def test_the_annotations_read_back(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
-        decided = add_entity(decided, [(6, 7)], "place:city", Visible())
-        decided = rename(keep_apart(decided, 1, [(4, 4)]), 2, "The town")
-        decided = dismiss(decided, [(2, 3)], Hint.PROOFREADING)
-        decided = dismiss(decided, [(2, 3), (9, 9)], Hint.PERSONAL_DATA)
-        decided = set_topic(set_topic(decided, 2, ""), 3, "Work")
-        decided = add_mentions(name_speaker(decided, 2, "Maria"), [], 1, speakers=[2])
-        decided = name_speaker(keep_apart(decided, 1, speakers=[2]), 1, "Anna")
-        decided = add_mentions(decided, [], 1, speakers=[1])
-        self.assertEqual((len(decided.aparts), decided.speakers[2].apart), (1, {1}))
-        validate(decided)
-        self.store.save(decided, start)
-        self.assertEqual(self.reopened().load(), decided)
+        annotated = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
+        annotated = add_entity(annotated, [(6, 7)], "place:city", Visible())
+        annotated = rename(keep_apart(annotated, 1, [(4, 4)]), 2, "The town")
+        annotated = dismiss(annotated, [(2, 3)], Hint.PROOFREADING)
+        annotated = dismiss(annotated, [(2, 3), (9, 9)], Hint.PERSONAL_DATA)
+        annotated = set_topic(set_topic(annotated, 2, ""), 3, "Work")
+        annotated = add_mentions(name_speaker(annotated, 2, "Maria"), [], 1, speakers=[2])
+        annotated = name_speaker(keep_apart(annotated, 1, speakers=[2]), 1, "Anna")
+        annotated = add_mentions(annotated, [], 1, speakers=[1])
+        self.assertEqual((len(annotated.aparts), annotated.speakers[2].apart), (1, {1}))
+        validate(annotated)
+        self.store.save(annotated, start)
+        self.assertEqual(self.reopened().load(), annotated)
 
-    def test_only_the_decisions_that_differ_are_rewritten(self):
+    def test_only_the_annotations_that_differ_are_rewritten(self):
         machine = machine_transcript()
         self.store.create(machine, DETAILS)
         start = Interview(transcript=machine)
-        decided = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
-        self.store.save(decided, start)
+        annotated = add_entity(start, [(1, 1), (4, 4)], "person", Masked("Персона 1"))
+        self.store.save(annotated, start)
         connection = self.store.connect()
         before = connection.total_changes
-        self.store.save(dismiss(decided, [(2, 3)], Hint.PROOFREADING), decided)
+        self.store.save(dismiss(annotated, [(2, 3)], Hint.PROOFREADING), annotated)
         # The order of 3 turns, the counters, one dismissal.
         self.assertEqual(connection.total_changes - before, 3 + 1 + 1)
 

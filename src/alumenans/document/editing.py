@@ -1,10 +1,10 @@
-"""Changing a transcript: replacing words, retyping a turn's text, splitting
-and merging turns, and changing a turn's speaker.
+"""Changing a transcript: retyping a turn's text, splitting and merging
+turns, and changing a turn's speaker.
 
 Every edit is a function that takes a transcript and returns a new one. The
 old transcript stays as it was. With the new transcript comes a `Replaced`
 dictionary that says which words the edit replaced, and by which, so that
-anything attached to them (a decision, a code) can follow the edit. An edit that changes nothing returns
+anything attached to them (an annotation) can follow the edit. An edit that changes nothing returns
 the same transcript. An edit that does not fit the transcript raises
 `EditError`.
 
@@ -29,7 +29,7 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from difflib import SequenceMatcher
-from typing import Iterable, Sequence
+from typing import Sequence
 
 from alumenans.document.transcript import (
     Author,
@@ -95,20 +95,6 @@ def follow_span(old: Transcript, new: Transcript, replaced: Replaced, span: Span
 # ---------------------------------------------------------------------------
 
 
-def replace_words(
-    transcript: Transcript, turn_id: TurnId, first: int, count: int, texts: Sequence[str]
-) -> tuple[Transcript, Replaced]:
-    """Puts `texts` in place of `count` words of a turn, starting at the
-    word at index `first`.
-
-    `count` may be 0: the new words are then inserted before the word at
-    `first`. `texts` may be empty: the words are then deleted. A turn that
-    is left without words is removed."""
-
-    index, _ = _find(transcript, turn_id)
-    return _rewrite(transcript, index, [(first, count, texts)])
-
-
 def retext(transcript: Transcript, turn_id: TurnId, text: str) -> tuple[Transcript, Replaced]:
     """Makes a turn read `text`, keeping as many words as it can.
 
@@ -119,8 +105,17 @@ def retext(transcript: Transcript, turn_id: TurnId, text: str) -> tuple[Transcri
     turn. Text equal to the turn's own changes nothing."""
 
     index, turn = _find(transcript, turn_id)
+    change = _Rewrite(turn.words, transcript.next_word_id)
     runs = align([word.text for word in turn.words], text.split())
-    return _rewrite(transcript, index, reversed(runs))
+    # From the right, so that the indexes of the runs still to do stay valid.
+    for first, count, texts in reversed(runs):
+        change.replace(first, count, texts)
+    if change.unchanged:
+        return transcript, {}
+    return (
+        _spliced(transcript, index, 1, change.turns_like(turn), next_word_id=change.next_word_id),
+        change.replaced,
+    )
 
 
 def split_turn(transcript: Transcript, turn_id: TurnId, at: int) -> tuple[Transcript, Replaced]:
@@ -175,26 +170,6 @@ def _find(transcript: Transcript, turn_id: TurnId) -> tuple[int, Turn]:
     if index is None:
         raise EditError(f"no turn {turn_id}")
     return index, transcript.turns[index]
-
-
-def _rewrite(
-    transcript: Transcript, index: int, runs: Iterable[tuple[int, int, Sequence[str]]]
-) -> tuple[Transcript, Replaced]:
-    """Replaces runs of words in the turn at `index`. A run is (first,
-    count, texts): `count` words from index `first` become `texts`. The
-    runs must come from right to left, so that replacing one run does not
-    shift the indexes of the runs still to do."""
-
-    turn = transcript.turns[index]
-    change = _Rewrite(turn.words, transcript.next_word_id)
-    for first, count, texts in runs:
-        change.replace(first, count, texts)
-    if change.unchanged:
-        return transcript, {}
-    return (
-        _spliced(transcript, index, 1, change.turns_like(turn), next_word_id=change.next_word_id),
-        change.replaced,
-    )
 
 
 def _spliced(
@@ -346,11 +321,9 @@ class _Rewrite:
         return [replace(turn, words=tuple(self.words))] if self.words else []
 
     def replace(self, first: int, count: int, texts: Sequence[str]) -> None:
-        if count < 0 or first < 0 or first + count > len(self.words):
-            raise EditError(f"no words {first}..{first + count} in a turn of {len(self.words)}")
-        for text in texts:
-            if not text or text.split() != [text]:
-                raise EditError(f"not a single word: {text!r}")
+        """Puts `texts` in place of `count` words, starting at the word at
+        index `first`. With no old words it inserts, and with no new words
+        it deletes."""
 
         old = self.words[first : first + count]
         if len(texts) == count:

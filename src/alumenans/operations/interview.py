@@ -90,15 +90,6 @@ def interview_split(state: Open, revision: int, turn_id: int, before: str, after
 
 
 @update
-def interview_replace(state: Open, revision: int, replacements: list[tuple[Span, str]]) -> Update:
-    """Replaces the words of each span with new text, as one step. A
-    replacement is a span, given as its first and its last word, and the
-    text to put in its place."""
-
-    return state.interview.replace(revision, replacements)
-
-
-@update
 def interview_merge(state: Open, revision: int, turn_id: int) -> Update:
     return state.interview.merge(revision, turn_id)
 

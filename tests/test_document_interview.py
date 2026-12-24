@@ -1,4 +1,4 @@
-"""The interview value: what a person decided, how it follows edits of the
+"""The interview value: a person's annotations, how they follow edits of the
 text, and what must hold after any sequence of actions."""
 
 import random
@@ -30,7 +30,6 @@ from alumenans.document.interview import (
     remove_mention,
     remove_topic,
     rename,
-    replace_spans,
     restore,
     retext,
     set_category,
@@ -63,24 +62,6 @@ def texts(interview):
 
 
 class CompoundEditTests(unittest.TestCase):
-    def test_spans_are_replaced_one_after_another(self):
-        after = replace_spans(interview_of("so uh we went", "uh yes"), [((2, 2), "um"), ((5, 5), "oh well")])
-        validate(after)
-        self.assertEqual(texts(after), ["so um we went", "oh well yes"])
-
-    def test_punctuation_alone_goes_to_the_word_in_front(self):
-        after = replace_spans(interview_of("so uh, we went"), [((2, 2), ",")])
-        validate(after)
-        self.assertEqual(texts(after), ["so, we went"])
-
-    def test_punctuation_alone_at_the_start_of_a_turn_is_dropped(self):
-        after = replace_spans(interview_of("uh, we went"), [((1, 1), ",")])
-        self.assertEqual(texts(after), ["we went"])
-
-    def test_a_span_across_turns_is_not_replaced(self):
-        with self.assertRaises(EditError):
-            replace_spans(interview_of("one two", "three"), [((2, 3), "x")])
-
     def test_a_turn_is_cut_where_the_text_is_cut_also_inside_a_word(self):
         after = split_at(interview_of("goodmorning to you"), 1, "good", "morning to you")
         validate(after)
@@ -153,9 +134,10 @@ class FollowTests(unittest.TestCase):
         before = interview_of("Иван Петров Анна Смирнова")
         before = add_entity(before, [(1, 2)], "person", Visible())
         before = add_entity(before, [(3, 4)], "person", Visible())
-        # Two words become three: each old word maps to all three new ones.
-        after = checked(replace_spans(before, [((2, 3), "Пет ров Аня")]))
-        self.assertEqual(mentioned(after), [("Иван Пет ров Аня", 1), ("Смирнова", 2)])
+        # Two words become three that share no letters with them, so the
+        # words are replaced together: each old word maps to all three.
+        after = checked(retext(before, 1, "Иван Жук Мяч Луг Смирнова"))
+        self.assertEqual(mentioned(after), [("Иван Жук Мяч Луг", 1), ("Смирнова", 2)])
 
     def test_a_dismissal_stays_while_its_words_read_the_same(self):
         before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], Hint.PROOFREADING)
@@ -356,7 +338,7 @@ class AnonymizationTests(unittest.TestCase):
         self.assertEqual(checked(join_entities(both, 2, 1)).aparts, frozenset())
 
 
-class OtherDecisionTests(unittest.TestCase):
+class OtherAnnotationTests(unittest.TestCase):
     def test_dismissals_are_kept_per_span_and_what_they_say_no_to(self):
         start = interview_of("ну вот вот так", "да")
         after = checked(dismiss(start, [(2, 3), (5, 5)], Hint.PROOFREADING))
@@ -528,7 +510,7 @@ class AnySequenceOfActionsTests(unittest.TestCase):
         self.assertLessEqual(still, covered(after))
         return after
 
-    def decision(self, rng, before):
+    def annotation(self, rng, before):
         span = random_span(rng, before.transcript)
         entities = sorted(before.entities)
         kind = rng.choice(
@@ -574,7 +556,7 @@ class AnySequenceOfActionsTests(unittest.TestCase):
                     if rng.random() < 0.5:
                         interview = self.text_edit(rng, before)
                     else:
-                        interview = self.decision(rng, before)
+                        interview = self.annotation(rng, before)
                     validate(interview)
                     if interview is not before:
                         self.assertEqual(interview.revision, before.revision + 1)

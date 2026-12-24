@@ -1,4 +1,4 @@
-"""The interview: the transcript and everything a person decided about it.
+"""The interview: the transcript and a person's annotations of it.
 
 One immutable value. Besides the transcript it holds:
 
@@ -17,7 +17,7 @@ One immutable value. Besides the transcript it holds:
 
 Only what the person said is here. What the program finds, and how it
 groups what nobody decided on, is computed from the transcript and laid
-over these decisions (`alumenans.detection`).
+over these annotations (`alumenans.detection`).
 
 Every function returns a new interview and leaves the old one as it was. One
 that changes nothing returns the same interview, with the same revision.
@@ -144,38 +144,14 @@ class Interview:
 
 
 def retext(interview: Interview, turn_id: TurnId, text: str) -> Interview:
-    """Makes a turn read `text`; the decisions follow."""
+    """Makes a turn read `text`; the annotations follow."""
 
     return follow(interview, *editing.retext(interview.transcript, turn_id, text))
 
 
-def replace_spans(interview: Interview, replacements: Sequence[tuple[Span, str]]) -> Interview:
-    """Puts new text in place of the words of each span, one span after
-    another; the decisions follow. Each span lies inside one turn.
-
-    Text that is only punctuation, a comma say, is not a word by itself:
-    it is attached to the word in front of the span. At the start of a
-    turn there is no such word, and the punctuation is dropped."""
-
-    for span, text in replacements:
-        index, first, last = _place(interview.transcript, span)
-        turn = interview.transcript.turns[index]
-        count = last - first + 1
-        texts = text.split()
-        if texts and not any(letters(word) for word in texts):
-            if first == 0:
-                texts = []
-            else:
-                first -= 1
-                count += 1
-                texts = [turn.words[first].text + "".join(texts)]
-        interview = follow(interview, *editing.replace_words(interview.transcript, turn.id, first, count, texts))
-    return interview
-
-
 def split_at(interview: Interview, turn_id: TurnId, before: str, after: str) -> Interview:
     """Makes a turn read `before` followed by `after`, and cuts it in
-    two between them; the decisions follow. The cut may be inside what
+    two between them; the annotations follow. The cut may be inside what
     was one word, and the two texts may differ from what the turn read."""
 
     interview = retext(interview, turn_id, f"{before} {after}")
@@ -184,7 +160,7 @@ def split_at(interview: Interview, turn_id: TurnId, before: str, after: str) -> 
 
 def merge_into_previous(interview: Interview, turn_id: TurnId) -> Interview:
     """Joins a turn to the one before it, which must be by the same
-    speaker; the decisions follow."""
+    speaker; the annotations follow."""
 
     index = interview.transcript.turn_indexes.get(turn_id)
     if not index:
@@ -194,7 +170,7 @@ def merge_into_previous(interview: Interview, turn_id: TurnId) -> Interview:
 
 
 def set_speaker(interview: Interview, turn_id: TurnId, speaker: int) -> Interview:
-    """Assigns a whole turn to `speaker`; the decisions stay where they
+    """Assigns a whole turn to `speaker`; the annotations stay where they
     are."""
 
     return follow(interview, *editing.set_speaker(interview.transcript, turn_id, speaker))
