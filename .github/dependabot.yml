@@ -1,0 +1,16 @@
+version: 2
+
+# The workflows pin actions to commits; this keeps the pins current.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A release that was tampered with is usually found within days.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci:"
+    groups:
+      actions:
+        patterns: ["*"]

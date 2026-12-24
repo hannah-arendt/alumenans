@@ -12,7 +12,7 @@ PY             := $(VENV)/bin/python
 T              ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help venv install linux-gui test pytest run self-test walk modules corpus corpus-push corpus-pull corpus-status corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private tf-services tf-state-bucket tf-init tf-validate tf-plan tf-apply winvm-start winvm-password winvm-connect winvm-stop winvm-fresh worker-help set-version wheel clean
+.PHONY: help venv install linux-gui test pytest run self-test zizmor walk modules corpus corpus-push corpus-pull corpus-status corpus-push-public corpus-push-private corpus-pull-public corpus-pull-private tf-services tf-state-bucket tf-init tf-validate tf-plan tf-apply winvm-start winvm-password winvm-connect winvm-stop winvm-fresh worker-help set-version wheel clean
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -46,6 +46,14 @@ run: $(PY) ## Launch the app
 
 self-test: $(PY) ## Check the install works, without a window or models (what CI runs)
 	PYTHONPATH=src $(PY) -m alumenans --self-test
+
+# The token is for the checks that ask GitHub, such as known vulnerabilities.
+# Without a signed-in gh, zizmor skips those and runs the rest. The version is
+# fixed, because zizmor is given that token: keep it the one that the
+# zizmor-action in ci.yml runs (its log names it).
+zizmor: ## Check the GitHub Actions workflows (CI runs this too; checks more when gh is signed in)
+	@GH_TOKEN="$$(gh auth token)" && export GH_TOKEN || { unset GH_TOKEN; echo "No GitHub token: skipping the checks that ask GitHub"; }; \
+	  uvx zizmor@1.33.1 --pedantic --strict-collection .
 
 walk: $(PY) ## Walk through the real page in a hidden window, in a temporary study (after a change to how the page and Python talk)
 	PYTHONPATH=src $(PY) tools/walk.py
