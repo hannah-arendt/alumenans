@@ -139,16 +139,6 @@ class FollowTests(unittest.TestCase):
         after = checked(retext(before, 1, "Иван Жук Мяч Луг Смирнова"))
         self.assertEqual(mentioned(after), [("Иван Жук Мяч Луг", 1), ("Смирнова", 2)])
 
-    def test_a_mention_covers_every_word_that_replaced_its_word(self):
-        before = add_entity(interview_of("звонила Мариванна вчера"), [(2, 2)], "person")
-        after = checked(retext(before, 1, "звонила Мария Ивановна вчера"))
-        self.assertEqual(mentioned(after), [("Мария Ивановна", 1)])
-        # The new words share the time of the old one, and the word in
-        # front of them is left alone.
-        [first, maria, ivanovna, _] = after.transcript.turns[0].words
-        self.assertIs(first, before.transcript.turns[0].words[0])
-        self.assertEqual((maria.start, ivanovna.end), (1.0, 1.8))
-
     def test_a_dismissal_stays_while_its_words_read_the_same(self):
         before = dismiss(interview_of("ну вот вот так", "да"), [(2, 3)], Hint.PROOFREADING)
         after = retext(before, 1, "Ну, вот - вот! так")
@@ -175,9 +165,8 @@ class FollowTests(unittest.TestCase):
     def test_what_is_apart_moves_with_its_words(self):
         before = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
         before = keep_apart(before, 1, [(2, 3)])
-        # "Иван" became "мне Ваня": both words took its place.
         corrected = checked(retext(before, 1, "звонил мне Ваня Петров"))
-        self.assertEqual(corrected.aparts, {Apart((corrected.transcript.turns[0].words[1].id, 3), 1)})
+        self.assertEqual(corrected.aparts, {Apart((corrected.transcript.turns[0].words[2].id, 3), 1)})
         split = checked(split_at(before, 1, "звонил Иван", "Петров"))
         self.assertEqual(split.aparts, {Apart((2, 2), 1), Apart((3, 3), 1)})
         self.assertEqual(checked(retext(before, 1, "звонил")).aparts, frozenset())

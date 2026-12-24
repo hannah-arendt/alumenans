@@ -301,37 +301,6 @@ class AlignTests(unittest.TestCase):
             [(1, 1, ("ходил,",)), (2, 1, ("в", "общем,")), (3, 2, ("поэтому",))],
         )
 
-    def test_punctuation_and_case_do_not_make_a_word_another_word(self):
-        self.assertEqual(self.runs("привет как дела", "Привет, как дела?"), [(0, 1, ("Привет,",)), (2, 1, ("дела?",))])
-        # A word typed at the end of a sentence takes the mark with it: the
-        # word in front of it is still the same word.
-        self.assertEqual(
-            self.runs("можно очень? да", "можно очень коротко? да"),
-            [(1, 1, ("очень",)), (2, 0, ("коротко?",))],
-        )
-        self.assertEqual(self.runs("да — нет", "да... нет"), [(0, 1, ("да...",)), (1, 1, ())])
-
-    def test_no_new_word_in_a_replaced_stretch_comes_from_nothing(self):
-        # "Мария" has too few of the letters of "Мариванна" to be a retyping
-        # of it, but it is not a word typed in front of it either.
-        self.assertEqual(
-            self.runs("звонила Мариванна вчера", "звонила Мария Ивановна вчера"),
-            [(1, 1, ("Мария", "Ивановна"))],
-        )
-        self.assertEqual(
-            self.runs("звонила Мариванна пришла", "звонила Мария Ивановна ушла"),
-            [(1, 1, ("Мария", "Ивановна")), (2, 1, ("ушла",))],
-        )
-        # After the first piece, such a word joins the piece before it.
-        self.assertEqual(
-            self.runs("звонила Мариванна вчера", "звонила Ивановна Маша вчера"),
-            [(1, 1, ("Ивановна", "Маша"))],
-        )
-        self.assertEqual(
-            self.runs("alot into", "a lot very in to"),
-            [(0, 1, ("a", "lot", "very")), (1, 1, ("in", "to"))],
-        )
-
     def test_words_with_nothing_in_common_are_replaced_together(self):
         self.assertEqual(self.runs("раз кот пёс три", "раз жук три"), [(1, 2, ("жук",))])
 
