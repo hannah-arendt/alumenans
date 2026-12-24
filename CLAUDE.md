@@ -45,7 +45,9 @@ CI (`.github/workflows/ci.yml`, on every PR and push to `main`, and by hand for 
 - Windows: builds the installer, installs it silently, checks the Start-menu shortcut, then runs `--self-test` with the installed `python.exe` and `pythonw.exe`.
 - macOS: the app is built on a Windows runner, as in real life, then unpacked with `ditto` on macos-15, the oldest Apple Silicon runner GitHub hosts (the app's minimum, macOS 14, is no longer available as arm64), where `Contents/MacOS/ALumenans --self-test` is run through the real launcher.
 
-When every one of these jobs has passed, the `publish` job of `ci.yml` copies both builds to the public bucket `al-alumenans-builds`, under the commit and as the newest build of the branch (`infra/README.md` gives the addresses). It is not part of the required check, and a pull request from a fork is not published.
+`ci.yml` also runs zizmor on the workflows (`make zizmor` does so locally), and any finding fails the required check. Pin every action to a commit, with its version in a comment (Dependabot updates both), and pass values to scripts through `env`, never as `${{ }}` inside `run`.
+
+When every one of the build jobs has passed, the `publish` job of `ci.yml` copies both builds to the public bucket `al-alumenans-builds`, under the commit and as the newest build of the branch (`infra/README.md` gives the addresses). It is not part of the required check, and a pull request from a fork is not published.
 
 Releases (`.github/workflows/release.yml`) are started by hand from the Actions tab and never bumped in PRs:
 - The version is picked by `tools/version.py next`: the code's version if it is newer than every release and tag (so setting e.g. 1.0.0 by hand is respected), otherwise the newest release with the minor number raised.

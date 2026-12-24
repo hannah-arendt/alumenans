@@ -18,7 +18,25 @@ concurrency:
 
 jobs:
   build:
-    uses: ./.github/workflows/build.yml
+    uses: $/.github/workflows/build.yml
+
+  # Not in build.yml, so that a new finding never holds up a release.
+  zizmor:
+    name: Check the workflows (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # Each version of the action pins the zizmor it runs.
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1  # v0.9.2
+        with:
+          # Findings fail the job and are shown on the lines of the pull
+          # request, instead of going to the Security tab.
+          advanced-security: false
+          annotations: true
+          persona: pedantic  # as `make zizmor` does
 
   # Copies both builds to the public bucket that infra/builds.tf describes,
   # once every build job has succeeded. A build is stored twice: under its
@@ -33,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      id-token: write
+      id-token: write  # to sign in to Google Cloud
     env:
       BUCKET: al-alumenans-builds
       BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -43,14 +61,14 @@ jobs:
       # A composite upload would need permission to read the bucket's settings.
       CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED: "false"
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           path: artifacts
 
       # The token that GitHub issues to this job is exchanged for access to the
       # bucket (workload identity federation), so no key is stored anywhere.
       # `terraform -chdir=infra output` prints the provider's name.
-      - uses: google-github-actions/auth@v3
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77  # v3.1.0
         with:
           project_id: al-alumenans
           workload_identity_provider: projects/447098475832/locations/global/workloadIdentityPools/github/providers/github-actions
@@ -73,19 +91,21 @@ jobs:
 
   # The one check the main ruleset requires, so jobs added to build.yml are
   # covered without touching the ruleset. always() matters: a skipped required
-  # check counts as passing, so this job must run and fail when build did not
-  # succeed (failed, cancelled or skipped). Keep the name stable; the ruleset
-  # matches it.
+  # check counts as passing, so this job must run and fail when a job it needs
+  # did not succeed (failed, cancelled or skipped). Keep the name stable; the
+  # ruleset matches it.
   ci-passed:
     name: CI passed
     if: always()
-    needs: [build]
+    needs: [build, zizmor]
     runs-on: ubuntu-latest
     steps:
-      - name: Fail unless every build job succeeded
-        if: needs.build.result != 'success'
+      - name: Fail unless every job succeeded
+        if: needs.build.result != 'success' || needs.zizmor.result != 'success'
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          ZIZMOR_RESULT: ${{ needs.zizmor.result }}
         run: |
           echo "build result: $BUILD_RESULT"
+          echo "zizmor result: $ZIZMOR_RESULT"
           exit 1
