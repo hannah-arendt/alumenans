@@ -3,7 +3,7 @@
 import re
 from functools import lru_cache
 
-from alumenans.detection.detectors import Found, patterns
+from alumenans.anonymization.detectors import Found, patterns
 from alumenans.languages.ru.dictionary import analyzer
 from alumenans.text import WORD
 

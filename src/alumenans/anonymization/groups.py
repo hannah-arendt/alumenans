@@ -26,11 +26,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from alumenans.detection.findings import Evidence, open_findings
+from alumenans.anonymization import PERSON, base
+from alumenans.anonymization.findings import Evidence, open_findings
 from alumenans.document import interview as actions
 from alumenans.document.editing import EditError
 from alumenans.document.interview import (
-    PERSON,
     Decision,
     Entity,
     EntityId,
@@ -419,7 +419,7 @@ class _Read:
 
     @property
     def kind(self) -> str:
-        return _base(self.category)
+        return base(self.category)
 
 
 def _reading(text: str, language: Language) -> Reading:
@@ -500,7 +500,7 @@ def _home(place: _Read, places: list[_Read], interview: Interview) -> EntityId |
         for other in places
         if other.entity is not None
         and other.entity not in place.apart
-        and _base(interview.entities[other.entity].category) == place.kind
+        and base(interview.entities[other.entity].category) == place.kind
         and _alike(place.reading, other.reading, place.kind)
     ]
     nearest = _nearest(place, fits)
@@ -538,12 +538,6 @@ def _among_themselves(loose: list[_Read]) -> list[list[_Read]]:
             of[id(place)].remove(place)
             of[id(whole)].append(place)
     return [sorted(group, key=lambda place: place.at) for group in gathered if group]
-
-
-def _base(category: str) -> str:
-    """The category without its kind: "place:city" is a "place"."""
-
-    return category.split(":")[0]
 
 
 # ---------------------------------------------------------------------------

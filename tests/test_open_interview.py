@@ -12,7 +12,7 @@ from alumenans import languages
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Hint, Interview, validate
 from alumenans.document.transcript import from_machine_turns
-from alumenans.detection.findings import detect
+from alumenans.anonymization.findings import detect
 from alumenans.operations.interview_view import export, report
 from alumenans.study.open_interview import OpenFindings, OpenInterview, StaleRevision, Update
 from alumenans.storage.cipher import StudySecret

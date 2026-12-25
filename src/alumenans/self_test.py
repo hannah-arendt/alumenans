@@ -147,7 +147,7 @@ def _check_languages() -> str:
     the detectors that need no download, the dictionary and the forms."""
 
     from alumenans import languages
-    from alumenans.detection.findings import claims
+    from alumenans.anonymization.findings import claims
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
     from alumenans.proofreading import check

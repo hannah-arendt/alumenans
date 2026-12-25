@@ -17,7 +17,7 @@ One immutable value. Besides the transcript it holds:
 
 Only what the person said is here. What the program finds, and how it
 groups what nobody decided on, is computed from the transcript and laid
-over these annotations (`alumenans.detection`).
+over these annotations (`alumenans.anonymization`).
 
 Every function returns a new interview and leaves the old one as it was. One
 that changes nothing returns the same interview, with the same revision.
@@ -43,9 +43,6 @@ from alumenans.document.transcript import validate as validate_transcript
 from alumenans.text import letters
 
 EntityId = int
-
-# The category of a speaker's entity.
-PERSON = "person"
 
 
 class Hint(Enum):

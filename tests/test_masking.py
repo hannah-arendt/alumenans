@@ -3,8 +3,8 @@ that are masked, and in front of a speaker's turns."""
 
 import unittest
 
-from alumenans import languages, rendering
-from alumenans.detection import groups
+from alumenans import languages
+from alumenans.anonymization import groups, masking
 from alumenans.document.interview import (
     Interview,
     Masked,
@@ -62,7 +62,7 @@ class RenderingTests(unittest.TestCase):
     def shown(self, interview, language=RU):
         """What stands in place of each masked mention, in the order of the text."""
 
-        shown = rendering.replacements(interview, masks(interview, language), language)
+        shown = masking.replacements(interview, masks(interview, language), language)
         return [shown[span] for span in sorted(shown)]
 
     def test_a_pseudonym_takes_the_form_of_the_words_it_replaces_and_keeps_their_punctuation(self):
@@ -91,7 +91,7 @@ class RenderingTests(unittest.TestCase):
 
     def test_a_speaker_stands_under_the_pseudonym_once_the_name_is_masked(self):
         def label(interview, speaker=2):
-            return rendering.speaker_label(interview, speaker, masks(interview), RU)
+            return masking.speaker_label(interview, speaker, masks(interview), RU)
 
         named = name_speaker(self.decided(), 2, "Ирина Михайлова")
         self.assertEqual(label(named), "Ирина Михайлова")
@@ -106,7 +106,7 @@ class RenderingTests(unittest.TestCase):
         interview = set_topic(name_speaker(self.decided(), 2, "Ирина Михайлова"), 3, "Город")
         interview = set_topic(add_mentions(interview, [], 1, speakers=[2]), 2, "")
         self.assertEqual(
-            rendering.text(interview, masks(interview), RU, "Interview 3"),
+            masking.text(interview, masks(interview), RU, "Interview 3"),
             "Interview 3\n\n"
             "Спикер 1: Вчера я звонила Персоне 1, а «Организация 2» молчит.\n\n"
             "[00:00:10]\n\n"
@@ -121,7 +121,7 @@ class RenderingTests(unittest.TestCase):
         interview = rename(interview, 2, "Фонд «Ромашка»")
 
         def given_away(name):
-            return rendering.given_away(interview, RU, name)
+            return masking.given_away(interview, RU, name)
 
         self.assertEqual(given_away("Interview 3"), [])
         # A masked word in another form, a speaker's name, the name given to an entity.
@@ -136,13 +136,13 @@ class RenderingTests(unittest.TestCase):
     def test_only_a_masked_entity_is_given_away(self):
         interview = name_speaker(self.decided(), 1, "Олег")
         # A speaker's name that names no entity yet.
-        self.assertEqual(rendering.given_away(interview, RU, "Олег"), [])
+        self.assertEqual(masking.given_away(interview, RU, "Олег"), [])
         # A speaker and a town with a name of its own, both left visible.
         interview = add_entity(interview, [], "person", Visible(), speakers=[1])
         interview = rename(interview, 4, "Татарстан")
-        self.assertEqual(rendering.given_away(interview, RU, "Олег, Татарстан"), [])
+        self.assertEqual(masking.given_away(interview, RU, "Олег, Татарстан"), [])
         interview = set_decision(set_decision(interview, 4, Masked()), 5, Masked())
-        self.assertEqual(rendering.given_away(interview, RU, "Олег, Татарстан"), ["Олег", "Татарстан"])
+        self.assertEqual(masking.given_away(interview, RU, "Олег, Татарстан"), ["Олег", "Татарстан"])
 
 
 if __name__ == "__main__":

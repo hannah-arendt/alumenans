@@ -27,8 +27,7 @@ class Found(NamedTuple):
 
     start: int
     stop: int
-    # "person", "org", "place", "contact", "age", "birth". A place may say
-    # its kind: "place:city".
+    # One of `anonymization.ALL_CATEGORIES`.
     category: str
     # From 0 to 1: how sure the detector is; 1 for one that cannot say.
     # Below 0, it speaks against: this is not of that category.
@@ -180,7 +179,7 @@ GLINER = Model(
 def gliner_model():
     """GLiNER, loaded on first use from the program's own folder."""
 
-    from alumenans.detection.gliner import load
+    from alumenans.anonymization.gliner import load
 
     return load(GLINER.folder)
 

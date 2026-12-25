@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from alumenans import i18n, languages, models
-from alumenans.detection.detectors import GLINER
+from alumenans.anonymization.detectors import GLINER
 from alumenans.models import Model
 
 

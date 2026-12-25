@@ -4,8 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from alumenans import languages
-from alumenans.detection.detectors import CONTACTS
-from alumenans.detection.findings import detect
+from alumenans.anonymization.detectors import CONTACTS
+from alumenans.anonymization.findings import detect
 
 from test_detection_findings import found_by, transcript_of, worded
 

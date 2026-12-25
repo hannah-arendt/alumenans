@@ -324,7 +324,7 @@ This has two consequences:
 - **No hint is ever out of date.** After an edit the flags are computed again from the new transcript. `OpenInterview` keeps the findings of the last search in memory, together with the transcript that was searched, and uses them only while that transcript is the current one.
 - **A better detector needs no migration.** A change to a detector or to a threshold applies to every interview, including those that were made before the change.
 
-Both kinds of hint are computed in the same way. Several sources look at the text, and each returns `Evidence`: a span, the name of the source and a score. Then one policy function, which holds every threshold, decides which spans become flags or findings. Proofreading is in `proofreading.py`, and the search for personal data is in `detection/`.
+Both kinds of hint are computed in the same way. Several sources look at the text, and each returns `Evidence`: a span, the name of the source and a score. Then one policy function, which holds every threshold, decides which spans become flags or findings. Proofreading is in `proofreading.py`, and the search for personal data is in `anonymization/`.
 
 ### Steps and undo
 

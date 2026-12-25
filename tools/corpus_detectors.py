@@ -67,12 +67,12 @@ def _code(language) -> str:
     from alumenans.paths import PACKAGE_DIR
 
     pack = PACKAGE_DIR / "languages" / language.code
-    files = [*(PACKAGE_DIR / "detection").glob("*.py"), *pack.rglob("*.py"), *pack.rglob("*.txt")]
+    files = [*(PACKAGE_DIR / "anonymization").glob("*.py"), *pack.rglob("*.py"), *pack.rglob("*.txt")]
     return "".join(path.read_text(encoding="utf-8") for path in sorted(files))
 
 
 def read_case(number: int, case: corpus.Case) -> Read:
-    from alumenans.detection.detectors import gliner
+    from alumenans.anonymization.detectors import gliner
     from alumenans.document.transcript import from_machine_turns
 
     language = case.pack
@@ -165,8 +165,8 @@ def run(read: Read, setup: Setup) -> list[dict]:
 
 
 def _run(read: Read, setup: Setup) -> list[dict]:
-    from alumenans.detection import findings
-    from alumenans.detection.detectors import Detector, Found
+    from alumenans.anonymization import findings
+    from alumenans.anonymization.detectors import Detector, Found
     from alumenans.document.transcript import span_words, word_ranges
 
     def kept(name):

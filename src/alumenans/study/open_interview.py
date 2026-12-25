@@ -16,10 +16,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Callable, Sequence
 
-from alumenans import rendering
-from alumenans.detection import groups
-from alumenans.detection.findings import Evidence, detect, open_findings
-from alumenans.detection.groups import Group
+from alumenans.anonymization import groups, masking
+from alumenans.anonymization.findings import Evidence, detect, open_findings
+from alumenans.anonymization.groups import Group
 from alumenans.document import interview as actions
 from alumenans.document.editing import EditError
 from alumenans.document.interview import EntityId, Hint, Interview
@@ -157,9 +156,9 @@ class OpenInterview:
     def given_away(self, name: str) -> list[str]:
         """Returns the words of `name` that are masked in the interview. A
         file with such a word in its name would reveal it. See
-        `rendering.given_away`."""
+        `masking.given_away`."""
 
-        return rendering.given_away(self._value, self._language, name)
+        return masking.given_away(self._value, self._language, name)
 
     def close(self) -> None:
         """Closes the interview file."""
@@ -362,12 +361,12 @@ class OpenInterview:
                 left = sum(len(group.free) for group in found)
                 if left:
                     raise OpenFindings(left)
-                return rendering.text(interview, groups.masks(found), self._language, title), interview.revision
+                return masking.text(interview, groups.masks(found), self._language, title), interview.revision
 
     # -- internals ---------------------------------------------------------------
 
     def _decide(self, revision: int, command: Callable, group: str, *more) -> Update:
-        """Makes a step with one of the commands of `detection.groups`.
+        """Makes a step with one of the commands of `anonymization.groups`.
         `group` is the key of a group, or the key of a place for a
         command on a place."""
 

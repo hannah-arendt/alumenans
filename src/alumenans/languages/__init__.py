@@ -15,8 +15,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Mapping
 
+from alumenans.anonymization import ALL_CATEGORIES
+
 if TYPE_CHECKING:
-    from alumenans.detection.detectors import Detector
+    from alumenans.anonymization.detectors import Detector
     from alumenans.lexicon import Vocabulary
     from alumenans.models import Speech
 
@@ -25,12 +27,7 @@ if TYPE_CHECKING:
 # data, each kind of place, and a speaker. A default pseudonym is what is
 # written into the text in place of a name of that category. One in
 # brackets is used as it is; the others get a number ("Person 1").
-PSEUDONYM_KEYS = (
-    "person", "org", "contact", "age", "birth", "other",
-    # The search finds a place; the person may say which kind it is.
-    "place", "place:country", "place:region", "place:city", "place:district", "place:address",
-    "speaker",
-)
+PSEUDONYM_KEYS = (*ALL_CATEGORIES, "speaker")
 
 
 class UnknownLanguage(LookupError):

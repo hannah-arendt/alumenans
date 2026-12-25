@@ -61,6 +61,10 @@ class VocabularyFileTests(unittest.TestCase):
             )),
         )
 
+    def test_a_heading_that_is_no_category_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, "names.txt: 'persn'"):
+            self.read("=== persn ===\nBoris Akunin\n")
+
 
 if __name__ == "__main__":
     unittest.main()

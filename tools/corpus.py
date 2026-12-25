@@ -285,7 +285,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
     findings, each with the turn it is in and its place in that turn's
     text, and what the program suggests doing with them."""
 
-    from alumenans.detection import findings, groups
+    from alumenans.anonymization import findings, groups
     from alumenans.document.interview import Interview
     from alumenans.document.transcript import span_words, word_ranges
 
@@ -362,8 +362,8 @@ def stage_grouping(case: Case) -> dict:
     person opens the key and has decided nothing yet: every mark is a
     finding of the mark's category. What the search finds plays no part."""
 
-    from alumenans.detection import groups
-    from alumenans.detection.findings import Evidence
+    from alumenans.anonymization import groups
+    from alumenans.anonymization.findings import Evidence
     from alumenans.document.interview import Interview
     from alumenans.document.transcript import words_in_range
 
@@ -587,7 +587,7 @@ def marked_reference(interview, language) -> str:
     mention marked with its entity's category, kind and number. Whether the
     entity is masked makes no difference, as it makes none in the reference."""
 
-    from alumenans import rendering
+    from alumenans.anonymization import masking
     from alumenans.document.transcript import span_words
     from alumenans.text import bare
 
@@ -604,7 +604,7 @@ def marked_reference(interview, language) -> str:
         )
     speaker = language.default_pseudonyms["speaker"]
     lines = [
-        f"[{_precise_clock(turn.start)}] {speaker} {turn.speaker}: {rendering.turn_text(turn, marked)}"
+        f"[{_precise_clock(turn.start)}] {speaker} {turn.speaker}: {masking.turn_text(turn, marked)}"
         for turn in transcript.turns
     ]
     end = max((turn.end for turn in transcript.turns), default=0.0)

@@ -328,7 +328,7 @@ the anonymization models (GLiNER, Natasha) load in the app.
   validation, sentence endings and turn boundaries. Most transcription
   tests target it.
 
-### Anonymization: `detection.findings.detect`
+### Anonymization: `anonymization.findings.detect`
 
 `detect` puts together what four sources find in each turn:
 
@@ -368,7 +368,7 @@ src/alumenans/            the package
   session.py              the session as one value: its states, and the one function that runs an operation
   operations/             what the window can ask of Python, each naming the states it runs in
   window.py               the pywebview window and its system dialogs
-  detection/              personal-data search: contact patterns, public names, models, a filter
+  anonymization/          personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   self_test.py            --self-test checks, and the modules a build must contain
   transcription/          worker process, its manager, model-free core logic

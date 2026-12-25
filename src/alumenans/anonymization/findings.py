@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from alumenans.detection.detectors import Detector, DetectorsError
+from alumenans.anonymization import base
+from alumenans.anonymization.detectors import Detector, DetectorsError
 from alumenans.document.interview import Hint, Interview
 from alumenans.i18n import t
 from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
@@ -38,8 +39,7 @@ class Evidence:
 
     # Whole words, inside one turn.
     span: Span
-    # "person", "org", "place", "contact", "age", "birth". A place may say
-    # its kind: "place:city".
+    # One of `anonymization.ALL_CATEGORIES`.
     category: str
     # The name of a detector, REPEAT or POLICY.
     source: str
@@ -108,13 +108,13 @@ def findings(claims: Iterable[Evidence], transcript: Transcript) -> list[Evidenc
     for span, same_words in together.items():
         support: dict[str, float] = {}
         for claim in same_words:
-            support[_base(claim.category)] = support.get(_base(claim.category), 0.0) + claim.score
+            support[base(claim.category)] = support.get(base(claim.category), 0.0) + claim.score
         # The categories something speaks for. On a tie, the one claimed first.
-        claimed = dict.fromkeys(_base(claim.category) for claim in same_words if claim.score > 0)
+        claimed = dict.fromkeys(base(claim.category) for claim in same_words if claim.score > 0)
         category = max(claimed, key=support.get, default=None)
         if category is None or support[category] <= 0:
             continue
-        because = tuple(claim for claim in same_words if _base(claim.category) == category)
+        because = tuple(claim for claim in same_words if base(claim.category) == category)
         candidates.append(
             Evidence(
                 span,
@@ -155,12 +155,6 @@ def open_findings(interview: Interview, findings: list[Evidence]) -> list[Eviden
         for finding in findings
         if any(word.id not in settled for word in span_words(transcript, finding.span))
     ]
-
-
-def _base(category: str) -> str:
-    """The category without its kind: "place:city" → "place"."""
-
-    return category.split(":")[0]
 
 
 def _repeats(transcript: Transcript, found: list[Evidence], taken: Iterable[tuple[int, int]]) -> list[Evidence]:

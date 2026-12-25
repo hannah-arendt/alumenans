@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from alumenans.detection import gliner
-from alumenans.detection.gliner import Answer, Gliner
+from alumenans.anonymization import gliner
+from alumenans.anonymization.gliner import Answer, Gliner
 
 
 def table(words, prompts, **scores):

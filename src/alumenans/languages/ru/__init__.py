@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from alumenans import lexicon
-from alumenans.detection.detectors import CONTACTS, Detector, gliner, names_list
+from alumenans.anonymization.detectors import CONTACTS, Detector, gliner, names_list
 from alumenans.languages import Dictionary, Language
 from alumenans.models import Model, Speech
 from alumenans.languages.ru import detectors, dictionary, forms

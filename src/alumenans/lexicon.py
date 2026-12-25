@@ -13,6 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
+from alumenans.anonymization import ALL_CATEGORIES
 from alumenans.languages import Language
 from alumenans.text import bare, key
 
@@ -24,9 +25,9 @@ class Entry:
 
     # The ways to write it, the usual one first.
     spellings: tuple[str, ...]
-    # The category of personal data that it names, as the search for
-    # personal data writes categories: "person", "org". None if it is not
-    # known whether the entry is personal data.
+    # The category of personal data that it names: one of
+    # `anonymization.ALL_CATEGORIES`. None if it is not known whether the
+    # entry is personal data.
     category: str | None = None
 
 
@@ -90,7 +91,8 @@ def read_vocabulary(path: Path) -> Vocabulary:
     spellings of it after commas. A heading between "===" gives the
     category of the entries under it: "=== person ===". The entries above
     the first heading have no category, so a file without headings is a
-    plain list of words."""
+    plain list of words. Raises ValueError if a heading names no category
+    of `anonymization.ALL_CATEGORIES`."""
 
     entries = []
     category = None
@@ -98,6 +100,8 @@ def read_vocabulary(path: Path) -> Vocabulary:
         line = line.strip()
         if line.startswith("==="):
             category = line.strip("= ")
+            if category not in ALL_CATEGORIES:
+                raise ValueError(f"{path.name}: {category!r} is not a category of personal data")
         elif spellings := tuple(filter(None, map(str.strip, line.split(",")))):
             entries.append(Entry(spellings, category))
     return Vocabulary(tuple(entries))

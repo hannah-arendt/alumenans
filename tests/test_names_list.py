@@ -8,7 +8,7 @@ list from the very start still stayed in the transcript.
 import unittest
 
 from alumenans import languages, lexicon
-from alumenans.detection.detectors import names_list
+from alumenans.anonymization.detectors import names_list
 from alumenans.lexicon import Entry, Vocabulary
 
 RU = languages.get("ru")

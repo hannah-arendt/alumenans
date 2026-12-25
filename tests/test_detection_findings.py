@@ -5,10 +5,10 @@ import unittest
 from unittest.mock import patch
 
 from alumenans import languages
-from alumenans.detection.detectors import CONTACTS, Detector, DetectorsError, Found
-from alumenans.detection.findings import POLICY, Evidence, claims, detect, findings, open_findings
-from alumenans.detection import groups as key
-from alumenans.detection.groups import groups, mark, masks
+from alumenans.anonymization.detectors import CONTACTS, Detector, DetectorsError, Found
+from alumenans.anonymization.findings import POLICY, Evidence, claims, detect, findings, open_findings
+from alumenans.anonymization import groups as key
+from alumenans.anonymization.groups import groups, mark, masks
 from alumenans.document.editing import EditError
 from alumenans.document.interview import (
     Hint,
