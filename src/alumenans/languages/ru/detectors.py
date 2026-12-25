@@ -5,6 +5,7 @@ from functools import lru_cache
 
 from alumenans.anonymization.detectors import Found, patterns
 from alumenans.languages.ru.dictionary import analyzer
+from alumenans.languages.ru.embedding import embedding
 from alumenans.text import WORD
 
 # What GLiNER is asked to look for, and the category of each answer. A
@@ -51,9 +52,9 @@ def natasha_models():
     """Natasha's sentence splitter and recognizer, loaded on first use.
     Their files ship inside the package."""
 
-    from natasha import NewsEmbedding, NewsNERTagger, Segmenter
+    from natasha import NewsNERTagger, Segmenter
 
-    return Segmenter(), NewsNERTagger(NewsEmbedding())
+    return Segmenter(), NewsNERTagger(embedding())
 
 
 NATASHA_CATEGORIES = {"PER": "person", "ORG": "org", "LOC": "place"}

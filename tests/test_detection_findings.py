@@ -2,7 +2,8 @@
 after the person's decisions; and the groups it is shown in."""
 
 import unittest
-from unittest.mock import patch
+from dataclasses import replace
+from functools import cache
 
 from alumenans import languages
 from alumenans.anonymization.detectors import CONTACTS, Detector, DetectorsError, Found
@@ -29,6 +30,14 @@ from alumenans.document.transcript import from_machine_turns, span_words
 
 
 RU = languages.get("ru")
+
+
+@cache
+def without_models(language):
+    """The language with only the detectors that need no model. A test
+    searches with it, so that it finds the same wherever it runs."""
+
+    return replace(language, detectors=tuple(d for d in language.detectors if not d.models))
 
 
 def transcript_of(*texts):
@@ -179,10 +188,6 @@ class OpenFindingsTests(unittest.TestCase):
 
 
 class GroupTests(unittest.TestCase):
-    def setUp(self):
-        # No model is downloaded here: the detectors that need one do not run.
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
-
     def grouped(self, interview, findings):
         """Each group as (its fixed places, its free places, its entity,
         its category, its pseudonym)."""
@@ -379,28 +384,30 @@ class GroupTests(unittest.TestCase):
     def test_words_marked_by_hand_are_fixed_in_an_entity_that_reads_alike_or_a_new_one(self):
         transcript = transcript_of("Ирина Михайлова и Ирине звонили из Восхода.")
         start = add_entity(Interview(transcript=transcript), [(1, 2)], "person")
-        known = mark(start, (4, 4), "person", RU)
+        known, entity = mark(start, (4, 4), "person", RU)
+        self.assertEqual(entity, 1)
         self.assertEqual({mention.entity for mention in known.mentions}, {1})
-        new = mark(start, (7, 7), "org", RU)
+        new, entity = mark(start, (7, 7), "org", RU)
+        self.assertEqual(entity, 2)
         self.assertEqual(new.entities[2].decision, Masked())
         # Not in one of another category, and not in one it was moved out of.
-        self.assertEqual(mark(start, (4, 4), "org", RU).entities.keys(), {1, 2})
+        self.assertEqual(mark(start, (4, 4), "org", RU)[0].entities.keys(), {1, 2})
         out = keep_apart(known, 1, [(4, 4)])
-        self.assertEqual(mark(out, (4, 4), "person", RU).entities.keys(), {1, 2})
+        self.assertEqual(mark(out, (4, 4), "person", RU)[0].entities.keys(), {1, 2})
 
     def test_a_decision_outlives_the_finding_and_a_new_finding_is_open(self):
         transcript = transcript_of("Вчера звонила Зарема Ахмедова из Казани.")
         interview = Interview(transcript=transcript)
-        [name, place] = groups(interview, detect(transcript, RU), RU)
+        [name, place] = groups(interview, detect(transcript, without_models(RU)), RU)
         self.assertEqual((name.places[0].span, name.category, name.pseudonym), ((3, 4), "person", "Персона 1"))
         interview = add_entity(interview, [(3, 4)], name.category)
         interview = add_entity(interview, [place.places[0].span], place.category)
-        self.assertEqual(open_findings(interview, detect(interview.transcript, RU)), [])
+        self.assertEqual(open_findings(interview, detect(interview.transcript, without_models(RU))), [])
 
         edited = retext(interview, 1, "Вчера звонила Зарема Ахмедова из Казани. Зарема приедет в Казань.")
         self.assertEqual(len(edited.mentions), 2)
         self.assertEqual(
-            self.grouped(edited, detect(edited.transcript, RU)),
+            self.grouped(edited, detect(edited.transcript, without_models(RU))),
             [
                 (["Зарема Ахмедова"], ["Зарема"], 1, "person", "Персона 1"),
                 (["Казани."], ["Казань."], 2, "place", "Место 1"),
@@ -559,7 +566,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(self.shown(thrown)[0], ("e1", Masked(), ["w1-1", "w6-6?"]))
 
     def test_words_no_detector_found_are_fixed_again_when_moved_out(self):
-        marked = mark(mark(self.start, (15, 15), "person", RU), (3, 3), "person", RU)
+        marked, _ = mark(mark(self.start, (15, 15), "person", RU)[0], (3, 3), "person", RU)
         marked = add_mentions(marked, [(3, 3)], 1)
         self.assertEqual(self.shown(marked)[1], ("e1", Masked(), ["w3-3", "w15-15"]))
         out, entity = key.move_out(marked, self.findings, RU, "w3-3")
@@ -611,7 +618,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(key.differing(after, before).key, "w1-2")
 
     def test_what_is_not_personal_data_is_answered_where_it_was_found_and_only_goes_where_it_was_not(self):
-        marked = mark(self.start, (15, 15), "other", RU)
+        marked, _ = mark(self.start, (15, 15), "other", RU)
         saved = add_entity(marked, [(4, 4)], "person")
         thrown = key.dismiss(saved, self.findings, [(4, 4), (9, 9), (15, 15)])
         self.assertEqual(thrown.mentions, frozenset())

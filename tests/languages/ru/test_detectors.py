@@ -1,13 +1,12 @@
 """The Russian pack's detectors of personal data."""
 
 import unittest
-from unittest.mock import patch
 
 from alumenans import languages
 from alumenans.anonymization.detectors import CONTACTS
 from alumenans.anonymization.findings import detect
 
-from test_detection_findings import found_by, transcript_of, worded
+from test_detection_findings import found_by, transcript_of, without_models, worded
 
 RU = languages.get("ru")
 DETECTORS = {detector.name: detector for detector in RU.detectors}
@@ -22,7 +21,7 @@ def found_in(transcript):
 
     return [
         (wording, finding.category, "+".join(claim.source for claim in finding.because))
-        for finding in detect(transcript, RU)
+        for finding in detect(transcript, without_models(RU))
         for wording in worded(transcript, [finding.span])
     ]
 
@@ -86,10 +85,6 @@ class PublicNamesTests(unittest.TestCase):
 
 
 class SearchTests(unittest.TestCase):
-    def setUp(self):
-        # No model is downloaded here: the detectors that need one do not run.
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
-
     def test_findings_are_whole_words_in_the_order_of_the_text(self):
         transcript = transcript_of(
             "Меня зовут Ирина Михайлова, я работаю в компании «Ромашка».",

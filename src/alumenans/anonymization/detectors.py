@@ -12,13 +12,11 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import TYPE_CHECKING, Callable, Iterable, Mapping, NamedTuple
+from typing import Callable, Iterable, Mapping, NamedTuple
 
+from alumenans.lexicon import Reading, Vocabulary, agree
 from alumenans.models import Model
 from alumenans.text import WORD
-
-if TYPE_CHECKING:
-    from alumenans.lexicon import Vocabulary
 
 
 class Found(NamedTuple):
@@ -95,7 +93,7 @@ NAME_WORDS = 3
 
 def names_list(
     vocabulary: Vocabulary,
-    base_forms: Callable[[str], frozenset[str]],
+    reading: Callable[[str], Reading],
     name: str = "public_names",
 ) -> Detector:
     """Makes a detector of the names in a vocabulary.
@@ -106,32 +104,32 @@ def names_list(
     data.
 
     A name in a text is rarely in the form in which the vocabulary has it,
-    so the two are compared as the lexicon compares words: they are forms
-    of one word when any of their possible base forms (`base_forms`)
-    agree."""
+    so the two are compared by their readings (`lexicon.agree`).
+    `reading` returns the reading of a text in the language of the
+    vocabulary (`lexicon.reading`)."""
 
     @lru_cache(maxsize=1)
-    def index() -> dict[str, list]:
+    def index() -> dict[str, list[tuple[Reading, str]]]:
         """The names by what the base form of their first word may be: for
-        each such form, the names as (the possible base forms of each word,
-        the category), in the order of the vocabulary."""
+        each such form, the names as (reading, category), in the order of
+        the vocabulary."""
 
-        names: dict[str, list] = {}
+        names: dict[str, list[tuple[Reading, str]]] = {}
         for entry in vocabulary.entries:
             if entry.category is None:
                 continue
             for spelling in entry.spellings:
-                words = WORD.findall(spelling)
-                if words and len(words) <= NAME_WORDS:
-                    forms = tuple(base_forms(word) for word in words)
-                    for form in forms[0]:
-                        names.setdefault(form, []).append((forms, entry.category))
+                listed = reading(spelling)
+                if listed and len(listed) <= NAME_WORDS:
+                    for form in listed[0]:
+                        names.setdefault(form, []).append((listed, entry.category))
         return names
 
     def read(text: str) -> list[Found]:
         names = index()
+        # A reading has the possible base forms of each word of WORD.
         words = list(WORD.finditer(text))
-        forms = [base_forms(word.group()) for word in words]
+        forms = reading(text)
         found = []
         taken: set[int] = set()
         # The longer names first: a full name before its part.
@@ -145,8 +143,7 @@ def names_list(
                         category
                         for form in sorted(forms[start])
                         for listed, category in names.get(form, ())
-                        if len(listed) == length
-                        and all(one & other for one, other in zip(listed, forms[start : start + length]))
+                        if agree(listed, forms[start : start + length])
                     ),
                     None,
                 )

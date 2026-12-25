@@ -18,6 +18,8 @@ from alumenans.study.open_interview import OpenFindings, OpenInterview, StaleRev
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import Details, InterviewStore
 
+from test_detection_findings import without_models
+
 
 def machine_turn(speaker, text, start, step=1.0):
     return {
@@ -75,7 +77,9 @@ class OpenInterviewTests(unittest.TestCase):
         )
         machine = from_machine_turns(turns)
         self.store.create(machine, Details())
-        self.interview = Told(OpenInterview(self.store, Interview(transcript=machine), languages.get("ru")))
+        # The search runs with the detectors that need no model.
+        language = without_models(languages.get("ru"))
+        self.interview = Told(OpenInterview(self.store, Interview(transcript=machine), language))
         return self.interview
 
     def texts(self):
@@ -293,7 +297,6 @@ class OpenInterviewTests(unittest.TestCase):
         """An interview of two turns: words 1-5 and 6-8. Zarema (3) and
         Kazan (5) are found in the first, Zarema (6) in the second."""
 
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         return self.open(
             machine_turn(1, "Вчера звонила Зарема из Казани.", 0.0),
             machine_turn(2, "Зарема приедет завтра.", 10.0),

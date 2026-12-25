@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from alumenans.api import AppApi
 from alumenans import i18n, languages
+from alumenans.anonymization.findings import detect
 from alumenans.jobs import Ended
 from alumenans.session import Chosen, Locked, Open, Preparing, Transcribing, Unlocked
 from alumenans.study.open_study import OpenStudy
@@ -21,6 +22,8 @@ from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import InterviewStore
 from alumenans.storage.study_store import study_path_for
 from alumenans.window import Window
+
+from test_detection_findings import without_models
 
 
 def transcription(*turns):
@@ -127,6 +130,13 @@ class AppApiTests(unittest.TestCase):
         self.media = self.home / "интервью.m4a"
         self.media.touch()
         self.transcriber = self.enterContext(patch("alumenans.operations.recording._transcriber", FakeTranscriber()))
+        # The search runs with the detectors that need no model.
+        self.enterContext(
+            patch(
+                "alumenans.study.open_interview.detect",
+                lambda transcript, language: detect(transcript, without_models(language)),
+            )
+        )
         self.window = Window()
         self.api = AppApi(self.window)
         self.session = self.api._session
@@ -599,7 +609,6 @@ class AppApiTests(unittest.TestCase):
     def anonymized(self):
         """An open interview in which a name was found and masked."""
 
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."), name="Анна")
         [group] = self.api.interview_anonymization()["anonymization"]["groups"]
         return group
@@ -686,7 +695,6 @@ class AppApiTests(unittest.TestCase):
         self.assertFalse(self.api.delete_interview(line["key"])["ok"])
 
     def test_the_window_decides_on_a_group_of_the_key(self):
-        self.enterContext(patch("alumenans.models.Model.ready", return_value=False))
         self.transcribed((1, "Как вас зовут?"), (2, "Меня зовут Анна."))
         [group] = self.api.interview_anonymization()["anonymization"]["groups"]
         self.assertEqual((group["name"], group["decision"]), ("Анна", None))

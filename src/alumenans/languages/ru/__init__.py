@@ -26,7 +26,7 @@ LANGUAGE = Language(
         CONTACTS,
         detectors.RUSSIAN_CONTACTS,
         Detector("natasha", detectors.natasha, load=detectors.natasha_models),
-        names_list(PUBLIC_NAMES, lambda word: lexicon.base_forms(word, LANGUAGE)),
+        names_list(PUBLIC_NAMES, lambda text: lexicon.reading(text, LANGUAGE)),
         gliner(detectors.GLINER_PROMPTS, detectors.GLINER_THRESHOLD),
         Detector("part_of_speech", detectors.part_of_speech),
     ),

@@ -20,7 +20,7 @@ def found(detector, text):
 
 class NamesListTests(unittest.TestCase):
     def listed(self, entries, text):
-        detector = names_list(Vocabulary(tuple(entries)), lambda word: lexicon.base_forms(word, RU))
+        detector = names_list(Vocabulary(tuple(entries)), lambda text: lexicon.reading(text, RU))
         return found(detector, text)
 
     def test_a_name_is_found_under_the_category_of_its_entry(self):

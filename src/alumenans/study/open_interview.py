@@ -306,12 +306,11 @@ class OpenInterview:
         they read alike with. If there is none, they make a new entity,
         which is masked."""
 
-        def change(interview: Interview) -> tuple[Interview, EntityId]:
-            marked = groups.mark(interview, span, category, self._language)
-            [entity] = [mention.entity for mention in marked.mentions if mention.span == span]
-            return marked, entity
-
-        return self._act(revision, change, tab=Tab.ANONYMIZATION)
+        return self._act(
+            revision,
+            lambda interview: groups.mark(interview, span, category, self._language),
+            tab=Tab.ANONYMIZATION,
+        )
 
     def dismiss(self, revision: int, spans: Sequence[Span], of: Hint) -> Update:
         """Records that the user disagrees with a hint about each span.

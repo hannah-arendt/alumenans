@@ -58,15 +58,14 @@ def detect(transcript: Transcript, language: Language) -> list[Evidence]:
     Loads the detectors of the language first, which takes a few seconds
     the first time. Raises DetectorsError if one of them does not load."""
 
-    detectors = [detector for detector in language.detectors if detector.available]
-    for detector in detectors:
+    for detector in language.detectors:
         if detector.load:
             try:
                 detector.load()
             except Exception as error:
                 reason = str(error)[:300] or type(error).__name__
                 raise DetectorsError(t("detection.load_failed", error=reason)) from error
-    return findings(claims(transcript, detectors), transcript)
+    return findings(claims(transcript, language.detectors), transcript)
 
 
 def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Evidence]:

@@ -15,7 +15,7 @@ from typing import Iterable
 
 from alumenans.anonymization import ALL_CATEGORIES
 from alumenans.languages import Language
-from alumenans.text import bare, key
+from alumenans.text import WORD, bare, key
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +120,25 @@ def base_forms(word: str, language: Language) -> frozenset[str]:
     a dictionary a word is a form of itself only."""
 
     return _base_forms(_plain(word, language), language)
+
+
+# A wording as it is compared with another: for each of its words, what
+# the base form of that word may be.
+Reading = tuple[frozenset[str], ...]
+
+
+def reading(wording: str, language: Language) -> Reading:
+    """Returns the reading of a wording: the possible base forms of each
+    of its words (`alumenans.text.WORD`), in their order."""
+
+    return tuple(base_forms(word, language) for word in WORD.findall(wording))
+
+
+def agree(one: Reading, other: Reading) -> bool:
+    """Whether two wordings are forms of one wording: they have the same
+    number of words and, word by word, some base form in common."""
+
+    return len(one) == len(other) and all(left & right for left, right in zip(one, other))
 
 
 def filler(word: str, language: Language) -> str | None:

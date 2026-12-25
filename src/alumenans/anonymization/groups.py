@@ -39,17 +39,13 @@ from alumenans.document.interview import (
     Masked,
     Visible,
 )
-from alumenans.document.transcript import Span, span_words
+from alumenans.document.transcript import Span, Transcript, span_words
 from alumenans.languages import Language
-from alumenans.lexicon import base_forms
-from alumenans.text import WORD, bare, key as word_key
+from alumenans.lexicon import Reading, agree, reading
+from alumenans.text import bare, key as word_key
 
 # The source of the evidence that stands for words marked by hand.
 HAND = "hand"
-
-# A wording as the grouping reads it: for each of its words, what the base
-# form of that word may be.
-Reading = tuple[frozenset[str], ...]
 
 # The categories in which a name can be given in part. Ages and dates do not
 # come in parts.
@@ -274,9 +270,7 @@ def move_out(
     if moved.span is None:
         return actions.keep_apart(interview, entity, speakers=[moved.speaker]), entity
     interview = actions.keep_apart(interview, entity, [moved.span])
-    transcript = interview.transcript
-    found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
-    if not any(word.id in found for word in span_words(transcript, moved.span)):
+    if not _found(interview.transcript, findings, [moved.span]):
         home = _reads_like(interview, moved.span, group.category, language)
         if home is None:
             interview = actions.add_entity(interview, [moved.span], group.category)
@@ -332,16 +326,22 @@ def dismiss(interview: Interview, findings: list[Evidence], spans: list[Span]) -
     Words that no detector found have nothing to say no to: what the person
     marked there only goes."""
 
-    transcript = interview.transcript
-    found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
     try:
-        answered = [span for span in spans if any(word.id in found for word in span_words(transcript, span))]
+        answered = _found(interview.transcript, findings, spans)
     except LookupError as error:
         raise EditError(str(error)) from None
     by_hand = {mention.span for mention in interview.mentions} & set(spans) - set(answered)
     for span in by_hand:
         interview = actions.remove_mention(interview, span)
     return actions.dismiss(interview, answered, Hint.PERSONAL_DATA)
+
+
+def _found(transcript: Transcript, findings: list[Evidence], spans: Iterable[Span]) -> list[Span]:
+    """Returns the spans that have a word of a finding: the search found
+    them, so the user can say no to them."""
+
+    found = {word.id for finding in findings for word in span_words(transcript, finding.span)}
+    return [span for span in spans if any(word.id in found for word in span_words(transcript, span))]
 
 
 def _group(interview: Interview, findings: list[Evidence], language: Language, key: str) -> Group:
@@ -380,13 +380,17 @@ def _decided(interview: Interview, group: Group, decision: Decision) -> tuple[In
     return actions.set_decision(interview, entity, decision), entity
 
 
-def mark(interview: Interview, span: Span, category: str, language: Language) -> Interview:
+def mark(
+    interview: Interview, span: Span, category: str, language: Language
+) -> tuple[Interview, EntityId]:
     """The person points at words the program did not find. No detector
     found the place, so it cannot be free: it is fixed in the entity of
     this category that it reads alike with, else in a new one, which is
     masked. So is every other place where the same words stand."""
 
-    return actions.mark(interview, span, category, _reads_like(interview, span, category, language))
+    home = _reads_like(interview, span, category, language)
+    entity = interview.next_entity_id if home is None else home
+    return actions.mark(interview, span, category, home), entity
 
 
 def _reads_like(interview: Interview, span: Span, category: str, language: Language) -> EntityId | None:
@@ -422,17 +426,6 @@ class _Read:
         return base(self.category)
 
 
-def _reading(text: str, language: Language) -> Reading:
-    return tuple(base_forms(word, language) for word in WORD.findall(text))
-
-
-def _same(one: Reading, other: Reading) -> bool:
-    """Whether two wordings are forms of one: word by word, some base form
-    in common."""
-
-    return len(one) == len(other) and all(left & right for left, right in zip(one, other))
-
-
 def _part_of(part: Reading, whole: Reading, kind: str) -> bool:
     """Whether the first wording is a single word of the second, a name of
     this kind given in part."""
@@ -443,7 +436,7 @@ def _part_of(part: Reading, whole: Reading, kind: str) -> bool:
 def _alike(one: Reading, other: Reading, kind: str) -> bool:
     """Whether two wordings of this kind may name one thing."""
 
-    return _same(one, other) or _part_of(one, other, kind) or _part_of(other, one, kind)
+    return agree(one, other) or _part_of(one, other, kind) or _part_of(other, one, kind)
 
 
 def _nearest(place: _Read, fits: list[_Read]) -> _Read | None:
@@ -460,7 +453,7 @@ def _places(interview: Interview, open: Iterable[Evidence], language: Language) 
     transcript = interview.transcript
 
     def as_read(place: Place, category: str, at, entity=None, apart=frozenset()) -> _Read:
-        return _Read(place, category, entity, apart, at, _reading(place.text, language))
+        return _Read(place, category, entity, apart, at, reading(place.text, language))
 
     def words(span: Span, category: str, entity=None, apart=frozenset()) -> _Read:
         text = " ".join(word.text for word in span_words(transcript, span))
@@ -520,7 +513,7 @@ def _among_themselves(loose: list[_Read]) -> list[list[_Read]]:
             (
                 group
                 for group in gathered
-                if group[0].kind == place.kind and any(_same(place.reading, other.reading) for other in group)
+                if group[0].kind == place.kind and any(agree(place.reading, other.reading) for other in group)
             ),
             None,
         )
