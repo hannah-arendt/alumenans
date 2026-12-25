@@ -8,9 +8,10 @@ from alumenans.languages import Dictionary, Language
 from alumenans.models import Model, Speech
 from alumenans.languages.ru import detectors, dictionary, forms
 
-# People and organizations that are publicly known. The list was made by
-# and for one community of researchers; its real place is not the language.
-PUBLIC_NAMES = lexicon.read_vocabulary(Path(__file__).with_name("public-names.txt"))
+# People and organizations from the Russian NGO sector.
+# The proper place for this vocabulary is a community repository,
+# but we don't have those yet, so for now it's attached to the Russian pack.
+RU_NGO = lexicon.read_vocabulary(Path(__file__).with_name("ru-ngo.txt"))
 
 LANGUAGE = Language(
     code="ru",
@@ -21,12 +22,12 @@ LANGUAGE = Language(
         "хм", "мхм", "мг", "мгм", "угу", "ага",
     }),
     dictionary=Dictionary(dictionary.knows, dictionary.base_forms),
-    vocabularies=(PUBLIC_NAMES,),
+    vocabularies=(RU_NGO,),
     detectors=(
         CONTACTS,
         detectors.RUSSIAN_CONTACTS,
         Detector("natasha", detectors.natasha, load=detectors.natasha_models),
-        names_list(PUBLIC_NAMES, lambda text: lexicon.reading(text, LANGUAGE)),
+        names_list(RU_NGO, lambda text: lexicon.reading(text, LANGUAGE)),
         gliner(detectors.GLINER_PROMPTS, detectors.GLINER_THRESHOLD),
         Detector("part_of_speech", detectors.part_of_speech),
     ),

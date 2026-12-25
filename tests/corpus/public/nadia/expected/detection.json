@@ -89,7 +89,7 @@
    "turn": 7
   },
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "org",
    "start": 201,
    "stop": 209,
@@ -97,7 +97,7 @@
    "turn": 7
   },
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "person",
    "start": 0,
    "stop": 6,

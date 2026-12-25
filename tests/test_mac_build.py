@@ -64,7 +64,7 @@ class BuildTests(unittest.TestCase):
             "transcription/worker.py",
             "resources/page/index.html",
             "resources/page/main.js",
-            "languages/ru/public-names.txt",
+            "languages/ru/ru-ngo.txt",
         ):
             with self.subTest(wanted=wanted):
                 self.assertIn(wanted, names)

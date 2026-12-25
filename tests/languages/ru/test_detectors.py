@@ -48,7 +48,7 @@ class ContactTests(unittest.TestCase):
 
 class PublicNamesTests(unittest.TestCase):
     def find(self, text):
-        return found(DETECTORS["public_names"], text)
+        return found(DETECTORS["vocabulary"], text)
 
     def test_the_shipped_list_has_both_categories(self):
         # If reading the sections breaks, one of the two goes missing.

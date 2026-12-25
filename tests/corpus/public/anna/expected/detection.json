@@ -1,7 +1,7 @@
 {
  "findings": [
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "person",
    "start": 0,
    "stop": 6,

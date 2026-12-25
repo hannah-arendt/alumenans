@@ -37,6 +37,20 @@ class NamesListTests(unittest.TestCase):
             [("Greenpeace", "org")],
         )
 
+    def test_a_name_is_found_however_many_words_it_has(self):
+        fund = "Всемирный фонд дикой природы"
+        self.assertEqual(
+            self.listed([Entry((fund,), "org")], "Она работала во Всемирном фонде дикой природы."),
+            [("Всемирном фонде дикой природы", "org")],
+        )
+
+    def test_a_longer_name_is_found_before_a_shorter_one_that_shares_its_words(self):
+        entries = [Entry(("Фонд",), "org"), Entry(("Всемирный фонд дикой природы",), "org")]
+        self.assertEqual(
+            self.listed(entries, "Всемирный фонд дикой природы и Фонд."),
+            [("Всемирный фонд дикой природы", "org"), ("Фонд", "org")],
+        )
+
     def test_other_spellings_are_names_too(self):
         self.assertEqual(
             self.listed(

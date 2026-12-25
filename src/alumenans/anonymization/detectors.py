@@ -86,15 +86,10 @@ CONTACTS = patterns(
 )
 
 
-# A name of a vocabulary has at most this many words: trying every run of
-# words of a text gets more expensive with each one more.
-NAME_WORDS = 3
-
-
 def names_list(
     vocabulary: Vocabulary,
     reading: Callable[[str], Reading],
-    name: str = "public_names",
+    name: str = "vocabulary",
 ) -> Detector:
     """Makes a detector of the names in a vocabulary.
 
@@ -109,31 +104,34 @@ def names_list(
     vocabulary (`lexicon.reading`)."""
 
     @lru_cache(maxsize=1)
-    def index() -> dict[str, list[tuple[Reading, str]]]:
+    def index() -> tuple[dict[str, list[tuple[Reading, str]]], list[int]]:
         """The names by what the base form of their first word may be: for
         each such form, the names as (reading, category), in the order of
-        the vocabulary."""
+        the vocabulary. With them, the numbers of words that the names
+        have, the largest first."""
 
         names: dict[str, list[tuple[Reading, str]]] = {}
+        lengths: set[int] = set()
         for entry in vocabulary.entries:
             if entry.category is None:
                 continue
             for spelling in entry.spellings:
                 listed = reading(spelling)
-                if listed and len(listed) <= NAME_WORDS:
+                if listed:
+                    lengths.add(len(listed))
                     for form in listed[0]:
                         names.setdefault(form, []).append((listed, entry.category))
-        return names
+        return names, sorted(lengths, reverse=True)
 
     def read(text: str) -> list[Found]:
-        names = index()
+        names, lengths = index()
         # A reading has the possible base forms of each word of WORD.
         words = list(WORD.finditer(text))
         forms = reading(text)
         found = []
         taken: set[int] = set()
         # The longer names first: a full name before its part.
-        for length in range(NAME_WORDS, 0, -1):
+        for length in lengths:
             for start in range(len(words) - length + 1):
                 here = range(start, start + length)
                 if not taken.isdisjoint(here):
