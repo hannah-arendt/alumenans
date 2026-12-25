@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from alumenans import lexicon
-from alumenans.anonymization.detectors import CONTACTS, Detector, gliner, names_list
+from alumenans.anonymization.detectors import CONTACTS, Detector, against, fillers, gliner, names_list
 from alumenans.languages import Dictionary, Language
 from alumenans.models import Model, Speech
 from alumenans.languages.ru import detectors, dictionary, forms
@@ -29,7 +29,8 @@ LANGUAGE = Language(
         Detector("natasha", detectors.natasha, load=detectors.natasha_models),
         names_list(RU_NGO, lambda text: lexicon.reading(text, LANGUAGE)),
         gliner(detectors.GLINER_PROMPTS, detectors.GLINER_THRESHOLD),
-        Detector("part_of_speech", detectors.part_of_speech),
+        against("part_of_speech", detectors.not_a_name, ("person", "place")),
+        fillers(lambda word: lexicon.filler(word, LANGUAGE) is not None),
     ),
     in_form_of=forms.in_form_of,
     speech=Speech(

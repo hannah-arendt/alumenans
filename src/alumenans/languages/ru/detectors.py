@@ -1,12 +1,10 @@
 """What finds personal data in Russian text, beyond the shared pieces."""
 
-import re
 from functools import lru_cache
 
 from alumenans.anonymization.detectors import Found, patterns
 from alumenans.languages.ru.dictionary import analyzer
 from alumenans.languages.ru.embedding import embedding
-from alumenans.text import WORD
 
 # What GLiNER is asked to look for, and the category of each answer. A
 # place is asked for by kind: the model tells a city from a country, and
@@ -80,31 +78,16 @@ def natasha(text: str) -> list[Found]:
 # The parts of speech, in pymorphy3's names, that a name is not.
 NOT_A_NAME = frozenset({"ADVB", "CONJ", "GRND", "INFN", "INTJ", "NPRO", "PRCL", "PREP", "VERB"})
 
-# How strongly a part of speech speaks against a name. It outweighs two
-# detectors that agree: on the corpus, where two saw a name in such a word
-# it was a filler sound each time.
-NOT_A_NAME_SCORE = -2.0
-
 
 @lru_cache(maxsize=100_000)
-def _not_a_name(word: str) -> bool:
+def not_a_name(word: str) -> bool:
+    """Whether the most likely part of speech of the word, according to
+    the dictionary, is one that a name cannot be (`NOT_A_NAME`). Neither
+    the case of the word nor its position in the sentence matters.
+
+    The recognizers often take a pronoun, a verb or an interjection for
+    the name of a person. The opposite test would be of no use: most nouns
+    are not personal data."""
+
     parsed = analyzer().parse(word)
     return bool(parsed) and parsed[0].tag.POS in NOT_A_NAME
-
-
-def part_of_speech(text: str) -> list[Found]:
-    """Speaks against a person or a place in each word that the dictionary
-    reads first as a verb, a particle and so on.
-
-    The recognizers take a capitalized verb or interjection at the start
-    of a sentence for a name. It says nothing for a name: a noun is not
-    personal data."""
-
-    found = []
-    # What stands between two spaces is spoken against as a whole, so only
-    # where it is one word: not a word run together with another.
-    for piece in re.finditer(r"\S+", text):
-        words = WORD.findall(piece.group())
-        if len(words) == 1 and _not_a_name(words[0]):
-            found += [Found(piece.start(), piece.end(), category, NOT_A_NAME_SCORE) for category in ("person", "place")]
-    return found

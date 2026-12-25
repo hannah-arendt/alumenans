@@ -4,7 +4,8 @@ data.
 A language lists its own detectors (`Language.detectors`); nothing here
 decides which a language has. This module holds the type and the pieces
 that are not about any language, for a pack to use or not: the contact
-patterns, a detector of the names in a vocabulary, and one that asks GLiNER.
+patterns, a detector of the names in a vocabulary, one that asks GLiNER,
+and detectors that only speak against.
 """
 
 from __future__ import annotations
@@ -14,9 +15,10 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable, Iterable, Mapping, NamedTuple
 
+from alumenans.anonymization import CATEGORIES
 from alumenans.lexicon import Reading, Vocabulary, agree
 from alumenans.models import Model
-from alumenans.text import WORD
+from alumenans.text import WORD, bare
 
 
 class Found(NamedTuple):
@@ -160,6 +162,44 @@ def names_list(
         return found
 
     return Detector(name, read)
+
+
+# The score with which a detector speaks against a category. It outweighs
+# two detectors that agree, because each of them scores at most 1. On the
+# Russian corpus, where two detectors saw a name in a word that was spoken
+# against, the word was a filler sound each time.
+AGAINST = -2.0
+
+
+def against(name: str, test: Callable[[str], bool], categories: Iterable[str] = CATEGORIES) -> Detector:
+    """Makes a detector that only speaks against. Of every word that
+    passes `test`, it says that the word is of none of `categories`.
+
+    The detector looks at each run of characters between two spaces,
+    because a claim covers such a run as a whole. It tests the run without
+    the punctuation at its edges, and only if that is a single word
+    (`text.WORD`): not a number, and not two words that are written
+    together."""
+
+    categories = tuple(categories)
+
+    def read(text: str) -> list[Found]:
+        return [
+            Found(piece.start(), piece.end(), category, AGAINST)
+            for piece in re.finditer(r"\S+", text)
+            if WORD.fullmatch(word := bare(piece.group())) and test(word)
+            for category in categories
+        ]
+
+    return Detector(name, read)
+
+
+def fillers(is_filler: Callable[[str], bool], name: str = "filler") -> Detector:
+    """Makes a detector that speaks against every category in each filler
+    sound, because a filler is not personal data. `is_filler` says whether
+    a word is a filler of the language (`lexicon.filler`)."""
+
+    return against(name, is_filler)
 
 
 # GLiNER, a model that finds in a text what it is asked for in words, in

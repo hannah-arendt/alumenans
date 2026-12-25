@@ -5,8 +5,8 @@ import unittest
 from dataclasses import replace
 from functools import cache
 
-from alumenans import languages
-from alumenans.anonymization.detectors import CONTACTS, Detector, DetectorsError, Found
+from alumenans import languages, lexicon
+from alumenans.anonymization.detectors import CONTACTS, Detector, DetectorsError, Found, against, fillers
 from alumenans.anonymization.findings import POLICY, Evidence, claims, detect, findings, open_findings
 from alumenans.anonymization import groups as key
 from alumenans.anonymization.groups import groups, mark, masks
@@ -176,6 +176,43 @@ class DetectTests(unittest.TestCase):
         )
         # What only speaks against makes no finding.
         self.assertEqual(found_by(text, against), [])
+
+class AgainstTests(unittest.TestCase):
+    def test_a_word_that_is_spoken_against_is_no_finding_though_two_detectors_agree(self):
+        self.assertEqual(
+            found_by(
+                "Well, Anna called Tver.",
+                [("Well", "person"), ("Anna", "person"), ("Tver", "person")],
+                [("Well", "person", 0.9), ("Tver", "place", 0.9)],
+                # It speaks against a person only, so the place stays.
+                against("not_a_name", lambda word: word in ("Well", "Tver"), ("person",)),
+            ),
+            [("Anna", "person", "0"), ("Tver.", "place", "1")],
+        )
+
+    def test_only_a_single_word_is_tested_and_without_the_punctuation_at_its_edges(self):
+        tested = []
+        detector = against("all", lambda word: tested.append(word) or True, ("person",))
+        text = 'Well, "um" in the 22-nd half-way yes/no.'
+        found = detector.read(text)
+        # Not a number with an ending, and not two words written together.
+        self.assertEqual(tested, ["Well", "um", "in", "the", "half-way"])
+        # What it speaks against is everything between two spaces.
+        self.assertEqual([text[item.start : item.stop] for item in found], ["Well,", '"um"', "in", "the", "half-way"])
+        self.assertTrue(all(item.score < 0 and item.category == "person" for item in found))
+
+    def test_a_filler_is_not_personal_data_of_any_category(self):
+        language = languages.Language("xx", {}, fillers=frozenset({"um"}))
+        self.assertEqual(
+            found_by(
+                "Umm, Anna called u-um yesterday.",
+                [("Umm", "person"), ("Anna", "person"), ("u-um", "org")],
+                [("Umm", "person", 0.9), ("u-um", "org", 0.9)],
+                fillers(lambda word: lexicon.filler(word, language) is not None),
+            ),
+            [("Anna", "person", "0")],
+        )
+
 
 class OpenFindingsTests(unittest.TestCase):
     def test_a_finding_is_settled_when_every_word_of_it_is_decided(self):
