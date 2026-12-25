@@ -37,7 +37,7 @@ class UnknownLanguage(LookupError):
 @dataclass(frozen=True)
 class Dictionary:
     """The words of a language. Both questions are asked about one word in
-    key form (`alumenans.text.key`)."""
+    normalized form (`alumenans.text.normalized`)."""
 
     # Whether this is a word of the language, in any of its forms.
     knows: Callable[[str], bool]
@@ -54,7 +54,7 @@ class Language:
     # Letters that are compared as one, each mapped to the one it is taken
     # for.
     same_letters: Mapping[str, str]
-    # Sounds that are not words, each in key form and in one spelling:
+    # Sounds that are not words, each in normalized form and in one spelling:
     # without hyphens and without a letter repeated.
     fillers: frozenset[str] = frozenset()
     # None for a language the program has no dictionary of.

@@ -428,7 +428,7 @@ class GroupTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
-    """What a person does to a group of the key."""
+    """What a person does to a group of the anonymization key."""
 
     def setUp(self):
         transcript = transcript_of(

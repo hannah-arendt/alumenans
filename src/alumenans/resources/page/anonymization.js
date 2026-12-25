@@ -1,4 +1,4 @@
-/* The anonymization tab: the transcript with its chips, and the key. */
+/* The anonymization tab: the transcript with its chips, and the anonymization key. */
 
 import {$, esc, escAttr, isTypingTarget} from "./dom.js";
 import {app} from "./client.js";
@@ -24,10 +24,10 @@ import {
 } from "./groups.js";
 import {watchTurns, wordSpans, wordsBetween} from "./marks.js";
 
-/* The tab shows the open interview. The key (the groups the interview
-   names, each with its places, and what was said not to be personal data)
-   comes from the application with every reply; the page draws it and
-   sends back what the person does. Selecting a group is the page's own
+/* The tab shows the open interview. The anonymization key (the groups the
+   interview names, each with its places, and what was said not to be
+   personal data) comes from the application with every reply; the page
+   draws it and sends back what the person does. Selecting a group is the page's own
    and saves nothing. */
 export const ANON = {
   view:null,           // what the application last sent; null until this text was searched
@@ -183,7 +183,7 @@ function wordElement(text, turn, index){
       .find(chip => at(chip.dataset.first) <= index && index <= at(chip.dataset.last));
 }
 
-/* ---------- the key ---------- */
+/* ---------- the anonymization key ---------- */
 
 function rowHtml(group, places, inKind){
   const chosen = ANON.selected === group.key;
@@ -278,8 +278,8 @@ function renderKey(){
   if (again) again.focus();
 }
 
-/* The field of the key an element is, if it is one: a group's pseudonym or
-   its name. */
+/* The field of the anonymization key an element is, if it is one: a group's
+   pseudonym or its name. */
 const fieldOf = element =>
   element && element.matches && element.matches(".key-pseudonym, .key-rename") ? element : null;
 
@@ -314,7 +314,7 @@ export function renderAnon(){
 /* ---------- selecting ---------- */
 
 /* Shows a group where the person is not looking: its first chip in the
-   text ("text"), its row in the key ("key"), or both. */
+   text ("text"), its row in the anonymization key ("key"), or both. */
 function reveal(key, where){
   const group = groupOf(key);
   if (!group) return;
@@ -574,8 +574,8 @@ export function markHintClicked(){
 }
 
 /* A right-click: on selected words, what to mark them as; on a chip or a
-   row of the key, what can be done to its group. Elsewhere the ordinary
-   menu. */
+   row of the anonymization key, what can be done to its group. Elsewhere the
+   ordinary menu. */
 export function openAnonMenu(event){
   const on = event.target.closest(".chip, .key-row[data-g]");
   /* A right-click selects the word under it by itself. Words selected
@@ -784,7 +784,7 @@ export function dragMoved(event){
     target.classList.add("drop");
     target.dataset.says = tr(DROP_SAYS[held.drop.command]);
   }
-  /* Near its edge the key scrolls under what is held. */
+  /* Near its edge the anonymization key scrolls under what is held. */
   const key = $("key");
   const box = key.getBoundingClientRect();
   if (event.clientY < box.top + 50) key.scrollTop -= 14;

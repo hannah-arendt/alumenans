@@ -15,7 +15,7 @@ from typing import Iterable
 
 from alumenans.anonymization import ALL_CATEGORIES
 from alumenans.languages import Language
-from alumenans.text import WORD, bare, key
+from alumenans.text import WORD, bare, normalized
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,11 +151,11 @@ def filler(word: str, language: Language) -> str | None:
 
 
 def _plain(word: str, language: Language) -> str:
-    return key(bare(word), language)
+    return normalized(bare(word), language)
 
 
 @lru_cache(maxsize=100_000)
 def _base_forms(plain: str, language: Language) -> frozenset[str]:
     if language.dictionary is None:
         return frozenset({plain})
-    return frozenset({plain}) | {key(form, language) for form in language.dictionary.base_forms(plain)}
+    return frozenset({plain}) | {normalized(form, language) for form in language.dictionary.base_forms(plain)}

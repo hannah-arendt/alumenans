@@ -346,7 +346,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assert_saved()
 
     def decisions(self, reply):
-        """Each group of the key as (key, decision, pseudonym, the keys of
+        """Each group of the anonymization key as (key, decision, pseudonym, the keys of
         its free places)."""
 
         return [

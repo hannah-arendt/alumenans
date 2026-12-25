@@ -359,7 +359,7 @@ def _reference_turns(reference) -> list[dict]:
 
 def stage_grouping(case: Case) -> dict:
     """The groups the program makes of the reference's marks, as when a
-    person opens the key and has decided nothing yet: every mark is a
+    person opens the anonymization key and has decided nothing yet: every mark is a
     finding of the mark's category. What the search finds plays no part."""
 
     from alumenans.anonymization import groups

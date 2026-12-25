@@ -1,11 +1,11 @@
-/* The key of the anonymization: what of it needs no window.
+/* The anonymization key: what of it needs no window.
 
    The application sends the groups in the order of the text. A group has
    places: runs of words, or a speaker's name. A place is fixed when the
    person put it in the group, and free otherwise; a group nobody saved has
    no decision and only free places. */
 
-/* The categories of the key, in its order. A place may have a kind. */
+/* The categories of the anonymization key, in its order. A place may have a kind. */
 export const CATEGORIES = [
   {key:"person", name:"cat.person"},
   {key:"org", name:"cat.org"},
@@ -27,14 +27,14 @@ export const ALL_CATEGORIES = CATEGORIES.flatMap(
   category => [category, ...(category.kinds || []).map(kind => ({...kind, kind:true}))]
 );
 
-/* The category without its kind; what the key does not know is "other". */
+/* The category without its kind; what the anonymization key does not know is "other". */
 export function baseCategory(category){
   const base = String(category || "").split(":")[0];
   return CATEGORIES.some(known => known.key === base) ? base : "other";
 }
 
-/* The category as the key files it: a kind it does not know is a plain
-   category. */
+/* The category as the anonymization key files it: a kind it does not know is
+   a plain category. */
 export function filedUnder(category){
   return ALL_CATEGORIES.some(known => known.key === category) ? category : baseCategory(category);
 }
@@ -42,8 +42,8 @@ export function filedUnder(category){
 export const hasFree = group => group.places.some(place => !place.fixed);
 export const hasSpeaker = group => group.places.some(place => place.speaker != null);
 
-/* How a place looks, on a chip and in the key: "free" while nobody decided
-   on it, else its group's decision, "masked" or "visible". */
+/* How a place looks, on a chip and in the anonymization key: "free" while
+   nobody decided on it, else its group's decision, "masked" or "visible". */
 export const lookOf = (group, place) => place.fixed ? group.decision : "free";
 
 /* How a group's row looks: its decision, or "free" for one nobody saved. */

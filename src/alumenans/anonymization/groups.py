@@ -1,4 +1,4 @@
-"""The groups an interview names: what the key of the anonymization shows.
+"""The groups an interview names: what the anonymization key shows.
 
 A place is a run of words that names something, or a speaker's name, which
 is read as if it stood before each of that speaker's turns. A place is
@@ -42,7 +42,7 @@ from alumenans.document.interview import (
 from alumenans.document.transcript import Span, Transcript, span_words
 from alumenans.languages import Language
 from alumenans.lexicon import Reading, agree, reading
-from alumenans.text import bare, key as word_key
+from alumenans.text import bare, normalized
 
 # The categories in which a name can be given in part. Ages and dates do not
 # come in parts.
@@ -148,7 +148,7 @@ def masks(groups: Iterable[Group]) -> dict[EntityId, str]:
 
 
 def name(group: Group, language: Language) -> str:
-    """What the group is called in the key: the name the person gave it,
+    """What the group is called in the anonymization key: the name the person gave it,
     else the longest of its wordings that is in base form, else the longest
     of all. It is chosen from the wordings and never generated: a generated
     base form can be wrong, and a name that stands nowhere in the text
@@ -166,9 +166,9 @@ def _in_base_form(wording: str, language: Language) -> bool:
 
     if language.dictionary is None:
         return True
-    plain = [word_key(bare(word), language) for word in wording.split()]
+    plain = [normalized(bare(word), language) for word in wording.split()]
     return all(
-        word in {word_key(form, language) for form in language.dictionary.base_forms(word)}
+        word in {normalized(form, language) for form in language.dictionary.base_forms(word)}
         for word in plain
     )
 

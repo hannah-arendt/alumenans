@@ -5,7 +5,8 @@
    whether a menu is open; whether the caret is in the search field; in proofreading, whether the caret is in a turn,
    whether words are selected there, whether there is a recording to play,
    and whether the keyboard is a Mac's, where the keys that delete are
-   written otherwise; in anonymization, whether a field of the key is being typed in,
+   written otherwise; in anonymization, whether a field of the anonymization
+   key is being typed in,
    whether there is an undecided group to go to (`more`), and the selected
    group, if any: whether somebody decided on it, whether it was left
    visible, how many new places it has, and whether a speaker's name is in

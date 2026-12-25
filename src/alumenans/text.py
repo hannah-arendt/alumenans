@@ -39,7 +39,7 @@ def letters(text: str) -> str:
 def bare(text: str) -> str:
     """The word without the punctuation at its edges: "Hello," → "Hello".
 
-    The page's search.js has a copy of this function and of `key`: a change
+    The page's search.js has a copy of this function and of `normalized`: a change
     to one is a change to both, and tests/test_page_logic.py compares them.
     They agree on the letters of the languages that have packs."""
 
@@ -52,7 +52,7 @@ def bare(text: str) -> str:
     return text[first:last]
 
 
-def key(word: str, language: Language) -> str:
+def normalized(word: str, language: Language) -> str:
     """The form in which two words are compared: without case, and with
     the letters the language writes two ways made one.
 

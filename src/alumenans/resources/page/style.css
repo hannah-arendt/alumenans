@@ -492,7 +492,7 @@ kbd{
 
 .empty{padding:24px 22px; font-size:13.5px; color:var(--ink-soft); line-height:1.6}
 
-/* ---------- the key ---------- */
+/* ---------- the anonymization key ---------- */
 .key{flex:1; min-height:0; overflow-y:auto; padding-bottom:60px; font-size:13.5px}
 .key-head{
   position:sticky; top:0; z-index:2; background:var(--paper-raised);

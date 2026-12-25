@@ -140,7 +140,7 @@ class ContractTests(unittest.TestCase):
         listed = re.search(r"^export const CATEGORIES = \[(.*?)^\];", MODULES["groups.js"], re.S | re.M).group(1)
         keys = re.findall(r'\{key:"([\w:]+)"', listed)
         self.assertEqual(sorted(keys), sorted(ALL_CATEGORIES))
-        # The key shows the categories in the application's order.
+        # The anonymization key shows the categories in the application's order.
         self.assertEqual([key for key in keys if ":" not in key], list(CATEGORIES))
 
     def test_every_operation_is_asked_for(self):

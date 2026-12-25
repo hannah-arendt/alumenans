@@ -39,7 +39,7 @@ def report(update: Update, language: Language) -> dict:
             (speaker, masking.speaker_label(interview, speaker, masks, language))
             for speaker in {turn.speaker for turn in transcript.turns}
         ),
-        "anonymization": None if found is None else _key(interview, found, language),
+        "anonymization": None if found is None else _anonymization_key(interview, found, language),
         # The tab of the step that undo would take back, and the tab of
         # the step that redo would make again.
         "undo": update.undo_tab,
@@ -68,10 +68,11 @@ def export(interview: OpenInterview) -> dict:
     }
 
 
-def _key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
-    """Describes the groups of personal data, in the order of the text,
-    each with its places. Also lists the spans that the user dismissed as
-    not personal data, by their wording. A span is (first word, last word)."""
+def _anonymization_key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
+    """Describes the anonymization key: the groups of personal data, in the
+    order of the text, each with its places. Also lists the spans that the
+    user dismissed as not personal data, by their wording. A span is (first
+    word, last word)."""
 
     transcript = interview.transcript
     shown = masking.replacements(interview, groups.masks(found), language)
