@@ -376,7 +376,7 @@ def stage_grouping(case: Case) -> dict:
             first, count = words_in_range(turn, mark["start"], mark["stop"])
             span = (turn.words[first].id, turn.words[first + count - 1].id)
             marked[span] = dict(mark, turn=index)
-    found = [Evidence(span, ":".join(filter(None, (mark["cat"], mark["kind"]))), groups.HAND) for span, mark in marked.items()]
+    found = [Evidence(span, ":".join(filter(None, (mark["cat"], mark["kind"]))), "reference") for span, mark in marked.items()]
     return {
         "groups": [
             {

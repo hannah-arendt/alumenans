@@ -44,9 +44,6 @@ from alumenans.languages import Language
 from alumenans.lexicon import Reading, agree, reading
 from alumenans.text import bare, key as word_key
 
-# The source of the evidence that stands for words marked by hand.
-HAND = "hand"
-
 # The categories in which a name can be given in part. Ages and dates do not
 # come in parts.
 IN_PARTS = {"person", "org", "place"}
@@ -397,9 +394,7 @@ def _reads_like(interview: Interview, span: Span, category: str, language: Langu
     """The entity that words of this category would show in if they were a
     free place; None if they read like none."""
 
-    places = _places(interview, [Evidence(span, category, HAND)], language)
-    asked = next(place for place in places if place.entity is None and place.place.span == span)
-    return _home(asked, places, interview)
+    return _home(_free(interview, span, category, language), _places(interview, [], language), interview)
 
 
 # ---------------------------------------------------------------------------
@@ -447,40 +442,54 @@ def _nearest(place: _Read, fits: list[_Read]) -> _Read | None:
     return before[-1] if before else fits[0] if fits else None
 
 
+def _words(
+    interview: Interview,
+    span: Span,
+    category: str,
+    language: Language,
+    entity: EntityId | None = None,
+    apart: frozenset[EntityId] = frozenset(),
+) -> _Read:
+    """The words of a span as a place: fixed in `entity`, or free if there
+    is none."""
+
+    transcript = interview.transcript
+    text = " ".join(word.text for word in span_words(transcript, span))
+    place = Place(span, None, text, entity is not None)
+    return _Read(place, category, entity, apart, transcript.locate(span)[:2], reading(text, language))
+
+
+def _free(interview: Interview, span: Span, category: str, language: Language) -> _Read:
+    """The words of a span as a free place. It is kept apart from every
+    entity that the user moved one of its words out of."""
+
+    transcript = interview.transcript
+    turn, first, last = transcript.locate(span)
+    apart = frozenset(
+        moved.entity
+        for moved in interview.aparts
+        for other, low, high in [transcript.locate(moved.span)]
+        if other == turn and low <= last and first <= high
+    )
+    return _words(interview, span, category, language, apart=apart)
+
+
 def _places(interview: Interview, open: Iterable[Evidence], language: Language) -> list[_Read]:
     """Every place, fixed and free, in the order of the text."""
 
-    transcript = interview.transcript
-
-    def as_read(place: Place, category: str, at, entity=None, apart=frozenset()) -> _Read:
-        return _Read(place, category, entity, apart, at, reading(place.text, language))
-
-    def words(span: Span, category: str, entity=None, apart=frozenset()) -> _Read:
-        text = " ".join(word.text for word in span_words(transcript, span))
-        place = Place(span, None, text, entity is not None)
-        return as_read(place, category, transcript.locate(span)[:2], entity, apart)
-
     places = [
-        words(mention.span, interview.entities[mention.entity].category, mention.entity)
+        _words(interview, mention.span, interview.entities[mention.entity].category, language, mention.entity)
         for mention in interview.mentions
     ]
-    moved_out = [(transcript.locate(apart.span), apart.entity) for apart in interview.aparts]
-    for finding in open:
-        turn, first, last = transcript.locate(finding.span)
-        apart = frozenset(
-            entity
-            for (other, low, high), entity in moved_out
-            if other == turn and low <= last and first <= high
-        )
-        places.append(words(finding.span, finding.category, apart=apart))
+    places += [_free(interview, finding.span, finding.category, language) for finding in open]
     first_turn: dict[int, int] = {}
-    for index, turn in enumerate(transcript.turns):
+    for index, turn in enumerate(interview.transcript.turns):
         first_turn.setdefault(turn.speaker, index)
     for speaker, named in interview.speakers.items():
         category = interview.entities[named.entity].category if named.entity else PERSON
         place = Place(None, speaker, named.name, named.entity is not None)
         at = (first_turn.get(speaker, -1), -1)
-        places.append(as_read(place, category, at, named.entity, named.apart))
+        places.append(_Read(place, category, named.entity, named.apart, at, reading(named.name, language)))
     return sorted(places, key=lambda place: (place.at, place.entity is None))
 
 
