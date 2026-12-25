@@ -1,28 +1,30 @@
 """GLiNER, run on ONNX Runtime: a model that is given a text and prompts,
-and scores every run of up to `WIDEST` words of the text against every
-prompt.
-
-What is here is the model's own arithmetic, the same as in the `gliner`
-package that trained it: how a text is cut into words, how the prompts and
-the words are laid out for the network, and which of its scores are
-answers. It knows nothing of categories or detectors.
+and scores every run of up to `WIDEST` words of the text against every prompt.
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Iterator, NamedTuple, Sequence
 
 import numpy as np
 
 # A word as the model was trained to see one. Not the program's own word
 # pattern: a punctuation mark is a word here.
 WORD = re.compile(r"\w+(?:[-_]\w+)*|\S")
-# The longest run of words the model scores, and the most words it reads
-# in one go: what is past them is not read.
+# The longest run of words the model scores: `max_width` in the model's
+# configuration.
 WIDEST = 12
-MOST_WORDS = 384
+# The most words the model is given in one go. The model's own limit is 384
+# words (`max_len` in its configuration), but in pieces that are fuller
+# than this it names the kind of a place worse: a city becomes an address
+# or a country (measured with `tools/corpus.py detectors`).
+MOST_WORDS = 256
+# Punctuation marks that end a sentence.
+# This list is enough for the languages we currently have packs for;
+# TODO: once we add a language that uses other marks, let each language pack supply its own list.
+STOPS = frozenset(".!?\N{HORIZONTAL ELLIPSIS}")
 # What a prompt begins with, and what ends the prompts.
 PROMPT, END = "<<ENT>>", "<<SEP>>"
 
@@ -56,17 +58,39 @@ def chosen(scores: np.ndarray, threshold: float) -> list[tuple[int, int, int, fl
     return sorted(kept)
 
 
+def pieces(words: list[re.Match], most: int = MOST_WORDS) -> Iterator[list[re.Match]]:
+    """The words in the pieces that the model reads one at a time, each of
+    at most `most` words. A piece ends after the last mark that ends a
+    sentence, so that the model reads whole sentences. A piece that has no
+    such mark ends where it is full."""
+
+    while len(words) > most:
+        cut = next((place + 1 for place in reversed(range(most)) if words[place].group() in STOPS), most)
+        yield words[:cut]
+        words = words[cut:]
+    if words:
+        yield words
+
+
 class Gliner:
     def __init__(self, tokenizer, session) -> None:
         self._tokenizer = tokenizer
         self._session = session
 
     def read(self, text: str, prompts: Sequence[str], threshold: float) -> list[Answer]:
-        """What in the text answers a prompt, in characters of the text."""
+        """What in the text answers a prompt, in characters of the text.
+        A text of more than `MOST_WORDS` words is read piece by piece
+        (`pieces`), and no answer reaches from one piece into the next."""
 
-        words = list(WORD.finditer(text))[:MOST_WORDS]
-        if not words:
-            return []
+        return [
+            answer
+            for words in pieces(list(WORD.finditer(text)))
+            for answer in self._read(words, prompts, threshold)
+        ]
+
+    def _read(self, words: list[re.Match], prompts: Sequence[str], threshold: float) -> list[Answer]:
+        """The answers in words that the model reads in one go."""
+
         asked = [piece for prompt in prompts for piece in (PROMPT, prompt)] + [END]
         encoding = self._tokenizer.encode(asked + [word.group() for word in words], is_pretokenized=True)
         # The network reads pieces of words. The first piece of each word

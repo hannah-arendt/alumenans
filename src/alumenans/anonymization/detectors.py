@@ -186,13 +186,9 @@ def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -
     each prompt finds; the model's answers under `threshold` are dropped."""
 
     def read(text: str) -> list[Found]:
-        model = gliner_model()
-        found = []
-        # Cut into pieces: the model can't digest a long text in one go.
-        step = 1200
-        for start in range(0, len(text), step):
-            for answer in model.read(text[start : start + step], list(prompts), threshold):
-                found.append(Found(start + answer.start, start + answer.stop, prompts[answer.prompt], answer.score))
-        return found
+        return [
+            Found(answer.start, answer.stop, prompts[answer.prompt], answer.score)
+            for answer in gliner_model().read(text, list(prompts), threshold)
+        ]
 
     return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))

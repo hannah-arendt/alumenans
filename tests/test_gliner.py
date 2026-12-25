@@ -32,13 +32,17 @@ class Tokenizer:
 
 
 class Network:
-    def __init__(self, scores):
+    """Answers each call with the next of its tables of scores, and keeps
+    what each call gave it."""
+
+    def __init__(self, *scores):
         self.scores = scores
-        self.given = None
+        self.given = []
 
     def run(self, names, given):
-        self.given = given
-        return [np.log(self.scores / (1 - self.scores))[None]]
+        self.given.append(given)
+        scores = self.scores[len(self.given) - 1]
+        return [np.log(scores / (1 - scores))[None]]
 
 
 class ChosenTests(unittest.TestCase):
@@ -55,6 +59,27 @@ class ChosenTests(unittest.TestCase):
         self.assertEqual(gliner.chosen(scores, 0.4), [])
 
 
+class PiecesTests(unittest.TestCase):
+    def pieces(self, text, most):
+        words = list(gliner.WORD.finditer(text))
+        return [" ".join(word.group() for word in piece) for piece in gliner.pieces(words, most)]
+
+    def test_a_text_that_fits_is_one_piece(self):
+        self.assertEqual(self.pieces("One two. Three!", 5), ["One two . Three !"])
+
+    def test_a_longer_text_is_cut_after_the_last_sentence_that_fits(self):
+        self.assertEqual(
+            self.pieces("One two. Three? Five six seven. Eight", 7),
+            ["One two . Three ?", "Five six seven . Eight"],
+        )
+
+    def test_a_piece_without_the_end_of_a_sentence_is_cut_where_it_is_full(self):
+        self.assertEqual(self.pieces("one two three four five", 2), ["one two", "three four", "five"])
+
+    def test_no_words_are_no_pieces(self):
+        self.assertEqual(self.pieces("  \n", 5), [])
+
+
 class ReadTests(unittest.TestCase):
     def test_an_answer_is_given_in_characters_of_the_text(self):
         network = Network(table(5, 2, _0_1_1=0.9, _4_4_0=0.7))
@@ -66,7 +91,7 @@ class ReadTests(unittest.TestCase):
     def test_the_network_is_given_the_prompts_then_the_words_numbered_at_their_first_piece(self):
         network = Network(table(3, 1))
         Gliner(Tokenizer(), network).read("Anna-Maria, here", ["person"], 0.4)
-        given = network.given
+        given = network.given[0]
         # "<<ENT>>" is three pieces, "person" two, "<<SEP>>" three; then
         # "Anna-Maria" in four, "," and "here" in two.
         self.assertEqual(given["words_mask"].tolist(), [[0] * 9 + [1, 0, 0, 0, 2, 3, 0] + [0]])
@@ -79,10 +104,12 @@ class ReadTests(unittest.TestCase):
     def test_a_text_without_words_is_not_shown_to_the_network(self):
         self.assertEqual(Gliner(Tokenizer(), None).read("  \n", ["person"], 0.4), [])
 
-    def test_past_the_most_words_the_model_reads_nothing(self):
-        network = Network(table(gliner.MOST_WORDS, 1))
-        Gliner(Tokenizer(), network).read("a " * (gliner.MOST_WORDS + 5), ["person"], 0.4)
-        self.assertEqual(network.given["text_lengths"].tolist(), [[gliner.MOST_WORDS]])
+    def test_a_text_of_more_words_than_the_model_reads_in_one_go_is_read_piece_by_piece(self):
+        text = "a " * (gliner.MOST_WORDS - 1) + ". Ann Lee"
+        network = Network(table(gliner.MOST_WORDS, 1), table(2, 1, _0_1_0=0.9))
+        answers = Gliner(Tokenizer(), network).read(text, ["person"], 0.4)
+        self.assertEqual([given["text_lengths"].tolist() for given in network.given], [[[gliner.MOST_WORDS]], [[2]]])
+        self.assertEqual([text[answer.start : answer.stop] for answer in answers], ["Ann Lee"])
 
 
 if __name__ == "__main__":
