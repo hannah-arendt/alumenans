@@ -69,7 +69,8 @@ def detect(transcript: Transcript, language: Language) -> list[Evidence]:
 
 
 def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Evidence]:
-    """What the detectors say of each turn, on whole words. A detector
+    """What the detectors say of each turn, on whole words. An answer that
+    is less sure than its detector's threshold is not heard, and a detector
     that says the same of the same words twice is heard once."""
 
     detectors = tuple(detectors)
@@ -77,6 +78,8 @@ def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Eviden
     for turn in transcript.turns:
         for detector in detectors:
             for item in detector.read(turn.text):
+                if abs(item.score) < detector.threshold:
+                    continue
                 first, count = words_in_range(turn, item.start, item.stop)
                 if not count:
                     continue

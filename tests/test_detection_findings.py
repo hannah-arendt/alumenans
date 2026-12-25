@@ -131,6 +131,18 @@ class DetectTests(unittest.TestCase):
             (Evidence((4, 4), "place", "a", 0.5), Evidence((4, 4), "place:city", "b", 0.7)),
         )
 
+    def test_an_answer_that_is_less_sure_than_the_threshold_of_its_detector_is_no_claim(self):
+        transcript = transcript_of("We moved to Tver.")
+
+        def heard(threshold, score):
+            detector = Detector("a", lambda text: [Found(12, 16, "place", score)], threshold=threshold)
+            return [claim.score for claim in claims(transcript, [detector])]
+
+        self.assertEqual(heard(0.6, 0.5), [])
+        self.assertEqual(heard(0.5, 0.5), [0.5])
+        # A detector that speaks against is as sure as its score is far from zero.
+        self.assertEqual(heard(0.6, -0.7), [-0.7])
+
     def test_a_finding_takes_the_kind_of_place_another_detector_saw_in_the_same_words(self):
         text = "Мы переехали из Грузии в Тверь, в Нижний Новгород."
         self.assertEqual(

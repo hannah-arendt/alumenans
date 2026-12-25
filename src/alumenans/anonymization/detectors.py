@@ -10,7 +10,7 @@ patterns, a detector of the names in a vocabulary, and one that asks GLiNER.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable, Iterable, Mapping, NamedTuple
 
@@ -48,9 +48,9 @@ class Detector:
     # before the detector reads, so that a model that does not load is
     # reported as that.
     load: Callable[[], object] | None = None
-    # Of a detector that asks GLiNER: the prompts and the threshold it asks
-    # with, for measuring it at other thresholds.
-    asks: tuple[Mapping[str, str], float] | None = field(default=None, compare=False)
+    # The least score at which an answer of the detector counts. `read`
+    # may return answers that are less sure than this.
+    threshold: float = 0.0
 
     @property
     def available(self) -> bool:
@@ -181,14 +181,21 @@ def gliner_model():
     return load(GLINER.folder)
 
 
+# A detector that asks GLiNER returns the answers that are at least this
+# sure, also when its threshold is higher. The less sure answers cost nothing
+# more, and with them other thresholds can be measured without asking the
+# model again.
+GLINER_LEAST = 0.3
+
+
 def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -> Detector:
     """A detector that asks GLiNER. `prompts` gives the category of what
-    each prompt finds; the model's answers under `threshold` are dropped."""
+    each prompt finds, and `threshold` is the threshold of the detector."""
 
     def read(text: str) -> list[Found]:
         return [
             Found(answer.start, answer.stop, prompts[answer.prompt], answer.score)
-            for answer in gliner_model().read(text, list(prompts), threshold)
+            for answer in gliner_model().read(text, list(prompts), min(threshold, GLINER_LEAST))
         ]
 
-    return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))
+    return Detector(name, read, models=(GLINER,), load=gliner_model, threshold=threshold)
