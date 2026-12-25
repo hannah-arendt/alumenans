@@ -83,7 +83,7 @@ class Masked:
     """The entity's mentions are replaced by a pseudonym."""
 
     # The one the person typed, in its base form. None: the one that is
-    # worked out for the entity, from its category and its place in the
+    # worked out for the entity, from its category and its position in the
     # text.
     pseudonym: str | None = None
 
@@ -234,8 +234,8 @@ def _side_by_side(transcript: Transcript, mentions: Iterable[Mention]) -> frozen
 
     kept = []
     free = (-1, 0)  # the turn of the mention before, and the first word after it
-    placed = [(*_place(transcript, mention.span), mention.entity) for mention in mentions]
-    for turn, first, last, entity in sorted(placed):
+    located = [(*_located(transcript, mention.span), mention.entity) for mention in mentions]
+    for turn, first, last, entity in sorted(located):
         if turn == free[0]:
             first = max(first, free[1])
         if first > last:
@@ -284,18 +284,18 @@ def _name(
     data" said about any of its words."""
 
     transcript = interview.transcript
-    places = [_place(transcript, span) for span in spans]
+    located = [_located(transcript, span) for span in spans]
     speakers = set(speakers)
-    if not places and not speakers:
+    if not located and not speakers:
         raise EditError("an entity needs a mention")
     if speakers - interview.speakers.keys():
         raise EditError("a speaker without a name names nothing")
-    if any(_overlap(a, b) for index, a in enumerate(places) for b in places[:index]):
+    if any(_overlap(a, b) for index, a in enumerate(located) for b in located[:index]):
         raise EditError("the new mentions overlap", reason="edit.mentions_overlap")
 
     def clear(span: Span) -> bool:
-        place = _place(transcript, span)
-        return not any(_overlap(place, taken) for taken in places)
+        where = _located(transcript, span)
+        return not any(_overlap(where, taken) for taken in located)
 
     return _changed(
         interview,
@@ -303,7 +303,7 @@ def _name(
         next_entity_id=max(interview.next_entity_id, entity.id + 1),
         mentions=frozenset(
             [mention for mention in interview.mentions if clear(mention.span)]
-            + [Mention(_span(transcript, place), entity.id) for place in places]
+            + [Mention(_span(transcript, where), entity.id) for where in located]
         ),
         dismissals=frozenset(
             dismissal
@@ -322,16 +322,16 @@ def mark(
 ) -> Interview:
     """The person points at words the program did not find: they name
     `entity` or, without one, a new entity that is masked. So does every
-    other place where the same words stand and nothing is mentioned yet:
-    the person should not have to hunt for the other places."""
+    other occurrence of the same words where nothing is mentioned yet: the
+    person should not have to hunt for the others."""
 
     transcript = interview.transcript
-    chosen = _place(transcript, span)
-    mentioned = [_place(transcript, mention.span) for mention in interview.mentions]
+    chosen = _located(transcript, span)
+    mentioned = [_located(transcript, mention.span) for mention in interview.mentions]
     spans = [span]
     for other in same_wording(transcript, span):
-        place = _place(transcript, other)
-        if not _overlap(place, chosen) and not any(_overlap(place, taken) for taken in mentioned):
+        where = _located(transcript, other)
+        if not _overlap(where, chosen) and not any(_overlap(where, taken) for taken in mentioned):
             spans.append(other)
     if entity is None:
         return add_entity(interview, spans, category)
@@ -355,7 +355,7 @@ def keep_apart(
     _entity(interview, entity)
     spans = list(spans)
     for span in spans:
-        _place(interview.transcript, span)
+        _located(interview.transcript, span)
     named = dict(interview.speakers)
     for speaker in speakers:
         if speaker not in named:
@@ -470,7 +470,7 @@ def dismiss(interview: Interview, spans: Sequence[Span], of: Hint) -> Interview:
     another wording."""
 
     for span in spans:
-        _place(interview.transcript, span)
+        _located(interview.transcript, span)
     mentions = interview.mentions
     if of == Hint.PERSONAL_DATA:
         mentions = frozenset(mention for mention in mentions if mention.span not in spans)
@@ -518,7 +518,7 @@ def _changed(interview: Interview, **fields) -> Interview:
     mentioned: dict[EntityId, list[tuple[int, int, int]]] = {}
     if after.aparts:
         for mention in after.mentions:
-            mentioned.setdefault(mention.entity, []).append(_place(transcript, mention.span))
+            mentioned.setdefault(mention.entity, []).append(_located(transcript, mention.span))
     after = replace(
         after,
         entities={key: entity for key, entity in after.entities.items() if key in named},
@@ -527,8 +527,8 @@ def _changed(interview: Interview, **fields) -> Interview:
             for apart in after.aparts
             if apart.entity in named
             and not any(
-                _within(_place(transcript, apart.span), place)
-                for place in mentioned.get(apart.entity, ())
+                _within(_located(transcript, apart.span), where)
+                for where in mentioned.get(apart.entity, ())
             )
         ),
         speakers={
@@ -549,7 +549,7 @@ def _named(interview: Interview) -> set[EntityId]:
     }
 
 
-def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
+def _located(transcript: Transcript, span: Span) -> tuple[int, int, int]:
     """Returns where a span is: the index of its turn, and the indexes of
     its first word and of its last word in that turn. Raises `EditError`
     if the span is not a run of words inside one turn."""
@@ -560,13 +560,13 @@ def _place(transcript: Transcript, span: Span) -> tuple[int, int, int]:
         raise EditError(str(error), reason="edit.across_turns") from None
 
 
-def _span(transcript: Transcript, place: tuple[int, int, int]) -> Span:
-    words = transcript.turns[place[0]].words
-    return words[place[1]].id, words[place[2]].id
+def _span(transcript: Transcript, where: tuple[int, int, int]) -> Span:
+    words = transcript.turns[where[0]].words
+    return words[where[1]].id, words[where[2]].id
 
 
 def _within(one: tuple[int, int, int], other: tuple[int, int, int]) -> bool:
-    """Whether every word of one place is a word of the other."""
+    """Whether every word of one run of words is a word of the other."""
 
     return one[0] == other[0] and other[1] <= one[1] and one[2] <= other[2]
 
@@ -586,9 +586,9 @@ def validate(interview: Interview) -> None:
     transcript = interview.transcript
     validate_transcript(transcript)
     try:
-        mentions = sorted(_place(transcript, mention.span) for mention in interview.mentions)
+        mentions = sorted(_located(transcript, mention.span) for mention in interview.mentions)
         for marked in interview.dismissals | interview.aparts:
-            _place(transcript, marked.span)
+            _located(transcript, marked.span)
     except EditError as error:
         raise InvalidInterview(str(error)) from None
     for one, other in zip(mentions, mentions[1:]):

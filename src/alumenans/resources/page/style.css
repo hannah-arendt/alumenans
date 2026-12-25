@@ -427,14 +427,14 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 .scan-note{color:var(--ink-soft); font-size:12.5px}
 
 
-/* ---------- the chips: one place each ---------- */
+/* ---------- the chips: one occurrence each ---------- */
 [data-cat=person]{--c:var(--person)} [data-cat=org]{--c:var(--org)} [data-cat=place]{--c:var(--place)}
 [data-cat=contact]{--c:var(--contact)} [data-cat=age]{--c:var(--age)} [data-cat=birth]{--c:var(--date)}
 [data-cat=other]{--c:var(--other)}
 
 /* The lines stand wide enough apart for the label above a chip. */
 .anonymizer-view .proof-turn-text{line-height:2.3}
-/* One look for a place, wherever it is shown. Dashed: free, nobody
+/* One look for an occurrence, wherever it is shown. Dashed: free, nobody
    decided. Filled: fixed and masked. A solid outline: fixed and left
    visible. */
 .chip{
@@ -533,7 +533,7 @@ kbd{
   content:attr(data-says); margin-left:auto; font-weight:400; text-transform:none; letter-spacing:0;
 }
 .key-grip{cursor:grab; color:#c4c7bd; font-size:14px; padding:0 2px; touch-action:none; user-select:none; flex:none}
-.key-row:hover .key-grip, .key-place:hover .key-grip{color:var(--ink-soft)}
+.key-row:hover .key-grip, .key-occurrence:hover .key-grip{color:var(--ink-soft)}
 .key-ghost{
   position:fixed; z-index:60; pointer-events:none; background:#fff; border:1.5px solid var(--c); color:var(--c);
   border-radius:6px; padding:2px 8px; box-shadow:0 4px 14px rgba(0,0,0,.18); font-size:13.5px;
@@ -578,18 +578,18 @@ kbd{
   background:color-mix(in srgb, var(--c) 5%, #fff);
 }
 .key-wordings{font-size:12.5px; color:var(--ink-soft); margin-bottom:4px}
-.key-places{max-height:250px; overflow-y:auto}
-.key-place{
+.key-occurrences{max-height:250px; overflow-y:auto}
+.key-occurrence{
   display:flex; gap:6px; align-items:baseline; font-size:12.5px;
   padding:2px 0; color:var(--ink-soft); cursor:pointer;
 }
-.key-place > span:not([class]){flex:1}
+.key-occurrence > span:not([class]){flex:1}
 .key button.key-out{border:0; background:none; color:var(--ink-soft); padding:0 4px; font-size:15px; line-height:1}
 .key button.key-out:hover{color:var(--c); background:none}
 .key-hint{font-size:12px; color:var(--ink-soft); margin-top:4px}
-.key-place:hover{color:var(--ink)}
-.key-place b{color:var(--c)}
-.key-place.free b{border-bottom:1.5px dashed var(--c)}
+.key-occurrence:hover{color:var(--ink)}
+.key-occurrence b{color:var(--c)}
+.key-occurrence.free b{border-bottom:1.5px dashed var(--c)}
 .key-actions{display:flex; gap:6px; margin-top:8px; flex-wrap:wrap}
 .key-actions button{white-space:nowrap}
 .key-actions small{opacity:.7}

@@ -1,18 +1,18 @@
 """The groups an interview names: what the anonymization key shows.
 
-A place is a run of words that names something, or a speaker's name, which
-is read as if it stood before each of that speaker's turns. A place is
-fixed when the person put it in an entity; otherwise it is free: an open
+An occurrence is a run of words that names something, or a speaker's name,
+which is read as if it stood before each of that speaker's turns. An occurrence
+is fixed when the person put it in an entity; otherwise it is free: an open
 finding, or the name of a speaker that no entity holds yet.
 
-A group is how places are shown together: an entity's places plus the free
-places that read like them, or free places alone. Fixed places stay where
-the person put them. Free places are grouped by how they read, around the
-fixed ones, each time anew: groups are computed when they are shown and
-never stored. So is the pseudonym of a group for which the person typed
-none.
+A group is how occurrences are shown together: an entity's occurrences plus the
+free occurrences that read like them, or free occurrences alone. Fixed
+occurrences stay where the person put them. Free occurrences are grouped by how
+they read, around the fixed ones, each time anew: groups are computed when they
+are shown and never stored. So is the pseudonym of a group for which the person
+typed none.
 
-Two places read alike when they are forms of one wording ("Zemfira" in two
+Two occurrences read alike when they are forms of one wording ("Zemfira" in two
 cases: word by word, some base form in common, the question proofreading
 asks of a word), or when one is a single word of the other, a name given in
 part. The second sign is the most useful and the most dangerous: with two
@@ -50,7 +50,7 @@ IN_PARTS = {"person", "org", "place"}
 
 
 @dataclass(frozen=True, slots=True)
-class Place:
+class Occurrence:
     # The words; None for a speaker's name.
     span: Span | None
     # The speaker whose name it is; None for words of the text.
@@ -75,12 +75,12 @@ def entity_key(entity: EntityId) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Group:
-    # None for a group nobody saved: all its places are free.
+    # None for a group nobody saved: all its occurrences are free.
     entity: Entity | None
     category: str
     # In the order of the text.
-    places: tuple[Place, ...]
-    # What its places are replaced by if it is masked: the pseudonym the
+    occurrences: tuple[Occurrence, ...]
+    # What its occurrences are replaced by if it is masked: the pseudonym the
     # person typed, or the one worked out for it.
     pseudonym: str
     # Where it is first named: the index of the turn and of the word there.
@@ -93,39 +93,39 @@ class Group:
     @property
     def key(self) -> str:
         """What the page calls it by: "e5" for entity 5; a group nobody
-        saved is called by its first place."""
+        saved is called by its first occurrence."""
 
-        return entity_key(self.entity.id) if self.entity else self.places[0].key
+        return entity_key(self.entity.id) if self.entity else self.occurrences[0].key
 
     @property
-    def free(self) -> tuple[Place, ...]:
-        return tuple(place for place in self.places if not place.fixed)
+    def free(self) -> tuple[Occurrence, ...]:
+        return tuple(occurrence for occurrence in self.occurrences if not occurrence.fixed)
 
     @property
     def wordings(self) -> list[str]:
         """How it is called, each wording once, in the order of the text."""
 
-        return list(dict.fromkeys(bare(place.text) for place in self.places))
+        return list(dict.fromkeys(bare(occurrence.text) for occurrence in self.occurrences))
 
 
 def groups(interview: Interview, open: Iterable[Evidence], language: Language) -> list[Group]:
     """The groups of the interview, given the findings the person has not
     decided on, in the order in which they are first named in the text.
 
-    A free place goes to the entity that has a place it reads alike with:
-    the nearest such place before it in the text, else the first after it.
-    Entities it was moved out of are left out. The free places that fit no
-    entity are grouped among themselves, by the same rule."""
+    A free occurrence goes to the entity that has an occurrence it reads alike
+    with: the nearest such occurrence before it in the text, else the first
+    after it. Entities it was moved out of are left out. The free occurrences
+    that fit no entity are grouped among themselves, by the same rule."""
 
-    places = _places(interview, open, language)
+    occurrences = _occurrences(interview, open, language)
     gathered: dict[EntityId, list[_Read]] = {entity: [] for entity in interview.entities}
     loose = []
-    for place in places:
-        home = place.entity if place.entity is not None else _home(place, places, interview)
+    for occurrence in occurrences:
+        home = occurrence.entity if occurrence.entity is not None else _home(occurrence, occurrences, interview)
         if home is None:
-            loose.append(place)
+            loose.append(occurrence)
         else:
-            gathered[home].append(place)
+            gathered[home].append(occurrence)
     found = [(interview.entities[entity], members) for entity, members in gathered.items()]
     found += [(None, members) for members in _among_themselves(loose)]
     found.sort(key=lambda group: group[1][0].at)
@@ -133,7 +133,7 @@ def groups(interview: Interview, open: Iterable[Evidence], language: Language) -
         Group(
             entity,
             entity.category if entity else members[0].category,
-            tuple(member.place for member in members),
+            tuple(member.occurrence for member in members),
             pseudonym,
             members[0].at,
         )
@@ -177,16 +177,16 @@ def _in_base_form(wording: str, language: Language) -> bool:
 # What a person does to a group
 #
 # Each gives the interview after it, and the entity the step was about.
-# Selecting saves nothing. Any change to a group saves that group, and a
-# group saved for the first time is masked. Saving a group fixes the places
-# it shows at that moment.
+# Selecting saves nothing. Any change to a group saves that group, and a group
+# saved for the first time is masked. Saving a group fixes the occurrences it
+# shows at that moment.
 # ---------------------------------------------------------------------------
 
 
 def mask(
     interview: Interview, findings: list[Evidence], language: Language, key: str, pseudonym: str | None
 ) -> tuple[Interview, EntityId]:
-    """Masks a group, with every place it shows: under the pseudonym the
+    """Masks a group, with every occurrence it shows: under the pseudonym the
     person typed, or with none under the one it had. Typing the pseudonym
     that is worked out for the group is typing none."""
 
@@ -201,7 +201,7 @@ def mask(
 def leave_visible(
     interview: Interview, findings: list[Evidence], language: Language, key: str
 ) -> tuple[Interview, EntityId]:
-    """Leaves a group visible, with every place it shows."""
+    """Leaves a group visible, with every occurrence it shows."""
 
     return _decided(interview, _group(interview, findings, language, key), Visible())
 
@@ -209,7 +209,7 @@ def leave_visible(
 def take_in(
     interview: Interview, findings: list[Evidence], language: Language, key: str
 ) -> tuple[Interview, EntityId]:
-    """Fixes the places a group shows in it. A group nobody saved is saved
+    """Fixes the occurrences a group shows in it. A group nobody saved is saved
     by that, and so masked."""
 
     return _saved(interview, _group(interview, findings, language, key), new=True)
@@ -226,7 +226,7 @@ def join(
     interview: Interview, findings: list[Evidence], language: Language, key: str, into: str
 ) -> tuple[Interview, EntityId]:
     """Two groups are one. The one joined into keeps its category and its
-    decision, and takes every place that either shows."""
+    decision, and takes every occurrence that either shows."""
 
     gone = _group(interview, findings, language, key)
     kept = _group(interview, findings, language, into)
@@ -235,7 +235,7 @@ def join(
     interview, entity = _saved(interview, kept, new=True)
     if gone.entity:
         interview = actions.join_entities(interview, gone.entity.id, entity)
-    return _fixed(interview, gone.places if gone.entity is None else gone.free, entity), entity
+    return _fixed(interview, gone.occurrences if gone.entity is None else gone.free, entity), entity
 
 
 def rename(
@@ -249,20 +249,20 @@ def rename(
 
 
 def move_out(
-    interview: Interview, findings: list[Evidence], language: Language, place: str
+    interview: Interview, findings: list[Evidence], language: Language, occurrence: str
 ) -> tuple[Interview, EntityId]:
-    """The person moves a place out of its group. The group it leaves is
-    saved, the place is not of it from now on, and it is free again: the
+    """The person moves an occurrence out of its group. The group it leaves is
+    saved, the occurrence is not of it from now on, and it is free again: the
     grouping says where it shows, and nothing is saved there.
 
     Words that no detector found cannot be free. They are fixed at once in
     the entity they read alike with, else in a new one."""
 
-    group, moved = _place(interview, findings, language, place)
-    if len(group.places) < 2:
-        raise EditError("the only place of a group is not moved out of it")
+    group, moved = _occurrence(interview, findings, language, occurrence)
+    if len(group.occurrences) < 2:
+        raise EditError("the only occurrence of a group is not moved out of it")
     interview, entity = _saved(interview, group)
-    # A new place of a saved group was never fixed in it: it is only kept
+    # A new occurrence of a saved group was never fixed in it: it is only kept
     # apart from now on.
     if moved.span is None:
         return actions.keep_apart(interview, entity, speakers=[moved.speaker]), entity
@@ -276,43 +276,43 @@ def move_out(
     return interview, entity
 
 
-def move_place(
-    interview: Interview, findings: list[Evidence], language: Language, place: str, into: str
+def move_occurrence(
+    interview: Interview, findings: list[Evidence], language: Language, occurrence: str, into: str
 ) -> tuple[Interview, EntityId]:
-    """The person puts a place into a group they name. Both groups are
-    saved by it: the one it leaves, if places are left in it, and the one
+    """The person puts an occurrence into a group they name. Both groups are
+    saved by it: the one it leaves, if occurrences are left in it, and the one
     it goes to, where it is fixed. The step is about the group it left,
     else about the one it went to."""
 
-    group, moved = _place(interview, findings, language, place)
+    group, moved = _occurrence(interview, findings, language, occurrence)
     target = _group(interview, findings, language, into)
     if group.key == target.key:
-        raise EditError("the place is in that group")
+        raise EditError("the occurrence is in that group")
     left = None
-    if len(group.places) > 1:
+    if len(group.occurrences) > 1:
         interview, left = _saved(interview, group)
     interview, entity = _saved(interview, target)
     return _fixed(interview, [moved], entity), left or entity
 
 
-def _place(
+def _occurrence(
     interview: Interview, findings: list[Evidence], language: Language, key: str
-) -> tuple[Group, Place]:
+) -> tuple[Group, Occurrence]:
     for group in groups(interview, open_findings(interview, findings), language):
-        for place in group.places:
-            if place.key == key:
-                return group, place
-    raise EditError(f"no place {key}")
+        for occurrence in group.occurrences:
+            if occurrence.key == key:
+                return group, occurrence
+    raise EditError(f"no occurrence {key}")
 
 
 def differing(before: list[Group], after: list[Group]) -> Group | None:
     """The first group of `after`, in the order of the text, that `before`
-    did not have as it is: with these places, each fixed or free, and what
+    did not have as it is: with these occurrences, each fixed or free, and what
     the person said of it. A pseudonym that was only worked out anew does
     not count."""
 
     def said(group: Group):
-        return group.entity, tuple((place.key, place.fixed) for place in group.places)
+        return group.entity, tuple((occurrence.key, occurrence.fixed) for occurrence in group.occurrences)
 
     had = {said(group) for group in before}
     return next((group for group in after if said(group) not in had), None)
@@ -350,25 +350,25 @@ def _group(interview: Interview, findings: list[Evidence], language: Language, k
 
 
 def _saved(interview: Interview, group: Group, new: bool = False) -> tuple[Interview, EntityId]:
-    """The interview with the group saved, and its entity. A group nobody
-    saved becomes an entity, masked, with every place it shows; one that
-    was saved is left as it is, unless `new`: then the free places it shows
+    """The interview with the group saved, and its entity. A group nobody saved
+    becomes an entity, masked, with every occurrence it shows; one that was
+    saved is left as it is, unless `new`: then the free occurrences it shows
     are fixed in it."""
 
     if group.entity is None:
         entity = interview.next_entity_id
-        spans = [place.span for place in group.places if place.span]
-        speakers = [place.speaker for place in group.places if place.speaker]
+        spans = [occurrence.span for occurrence in group.occurrences if occurrence.span]
+        speakers = [occurrence.speaker for occurrence in group.occurrences if occurrence.speaker]
         return actions.add_entity(interview, spans, group.category, speakers=speakers), entity
     return _fixed(interview, group.free if new else (), group.entity.id), group.entity.id
 
 
-def _fixed(interview: Interview, places: Iterable[Place], entity: EntityId) -> Interview:
-    places = list(places)
-    if not places:
+def _fixed(interview: Interview, occurrences: Iterable[Occurrence], entity: EntityId) -> Interview:
+    occurrences = list(occurrences)
+    if not occurrences:
         return interview
-    spans = [place.span for place in places if place.span]
-    speakers = [place.speaker for place in places if place.speaker]
+    spans = [occurrence.span for occurrence in occurrences if occurrence.span]
+    speakers = [occurrence.speaker for occurrence in occurrences if occurrence.speaker]
     return actions.add_mentions(interview, spans, entity, speakers)
 
 
@@ -381,9 +381,9 @@ def mark(
     interview: Interview, span: Span, category: str, language: Language
 ) -> tuple[Interview, EntityId]:
     """The person points at words the program did not find. No detector
-    found the place, so it cannot be free: it is fixed in the entity of
+    found the occurrence, so it cannot be free: it is fixed in the entity of
     this category that it reads alike with, else in a new one, which is
-    masked. So is every other place where the same words stand."""
+    masked. So is every other occurrence of the same words."""
 
     home = _reads_like(interview, span, category, language)
     entity = interview.next_entity_id if home is None else home
@@ -392,21 +392,21 @@ def mark(
 
 def _reads_like(interview: Interview, span: Span, category: str, language: Language) -> EntityId | None:
     """The entity that words of this category would show in if they were a
-    free place; None if they read like none."""
+    free occurrence; None if they read like none."""
 
-    return _home(_free(interview, span, category, language), _places(interview, [], language), interview)
+    return _home(_free(interview, span, category, language), _occurrences(interview, [], language), interview)
 
 
 # ---------------------------------------------------------------------------
-# Reading the places
+# Reading the occurrences
 # ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
 class _Read:
-    """A place as the grouping reads it."""
+    """An occurrence as the grouping reads it."""
 
-    place: Place
+    occurrence: Occurrence
     category: str
     # The entity it is fixed in, or the entities it was moved out of.
     entity: EntityId | None
@@ -434,11 +434,11 @@ def _alike(one: Reading, other: Reading, kind: str) -> bool:
     return agree(one, other) or _part_of(one, other, kind) or _part_of(other, one, kind)
 
 
-def _nearest(place: _Read, fits: list[_Read]) -> _Read | None:
-    """Of the places a place could go with, given in the order of the text,
-    the nearest before it, else the first after it."""
+def _nearest(occurrence: _Read, fits: list[_Read]) -> _Read | None:
+    """Of the occurrences an occurrence could go with, given in the order of
+    the text, the nearest before it, else the first after it."""
 
-    before = [other for other in fits if other.at <= place.at]
+    before = [other for other in fits if other.at <= occurrence.at]
     return before[-1] if before else fits[0] if fits else None
 
 
@@ -450,17 +450,17 @@ def _words(
     entity: EntityId | None = None,
     apart: frozenset[EntityId] = frozenset(),
 ) -> _Read:
-    """The words of a span as a place: fixed in `entity`, or free if there
-    is none."""
+    """The words of a span as an occurrence: fixed in `entity`, or free if
+    there is none."""
 
     transcript = interview.transcript
     text = " ".join(word.text for word in span_words(transcript, span))
-    place = Place(span, None, text, entity is not None)
-    return _Read(place, category, entity, apart, transcript.locate(span)[:2], reading(text, language))
+    occurrence = Occurrence(span, None, text, entity is not None)
+    return _Read(occurrence, category, entity, apart, transcript.locate(span)[:2], reading(text, language))
 
 
 def _free(interview: Interview, span: Span, category: str, language: Language) -> _Read:
-    """The words of a span as a free place. It is kept apart from every
+    """The words of a span as a free occurrence. It is kept apart from every
     entity that the user moved one of its words out of."""
 
     transcript = interview.transcript
@@ -474,72 +474,80 @@ def _free(interview: Interview, span: Span, category: str, language: Language) -
     return _words(interview, span, category, language, apart=apart)
 
 
-def _places(interview: Interview, open: Iterable[Evidence], language: Language) -> list[_Read]:
-    """Every place, fixed and free, in the order of the text."""
+def _occurrences(interview: Interview, open: Iterable[Evidence], language: Language) -> list[_Read]:
+    """Every occurrence, fixed and free, in the order of the text."""
 
-    places = [
+    occurrences = [
         _words(interview, mention.span, interview.entities[mention.entity].category, language, mention.entity)
         for mention in interview.mentions
     ]
-    places += [_free(interview, finding.span, finding.category, language) for finding in open]
+    occurrences += [_free(interview, finding.span, finding.category, language) for finding in open]
     first_turn: dict[int, int] = {}
     for index, turn in enumerate(interview.transcript.turns):
         first_turn.setdefault(turn.speaker, index)
     for speaker, named in interview.speakers.items():
         category = interview.entities[named.entity].category if named.entity else PERSON
-        place = Place(None, speaker, named.name, named.entity is not None)
+        occurrence = Occurrence(None, speaker, named.name, named.entity is not None)
         at = (first_turn.get(speaker, -1), -1)
-        places.append(_Read(place, category, named.entity, named.apart, at, reading(named.name, language)))
-    return sorted(places, key=lambda place: (place.at, place.entity is None))
+        occurrences.append(
+            _Read(occurrence, category, named.entity, named.apart, at, reading(named.name, language))
+        )
+    return sorted(occurrences, key=lambda occurrence: (occurrence.at, occurrence.entity is None))
 
 
-def _home(place: _Read, places: list[_Read], interview: Interview) -> EntityId | None:
-    """The entity a free place shows in; None if it reads like no place of
-    an entity it may be in."""
+def _home(occurrence: _Read, occurrences: list[_Read], interview: Interview) -> EntityId | None:
+    """The entity a free occurrence shows in; None if it reads like no
+    occurrence of an entity it may be in."""
 
     fits = [
         other
-        for other in places
+        for other in occurrences
         if other.entity is not None
-        and other.entity not in place.apart
-        and base(interview.entities[other.entity].category) == place.kind
-        and _alike(place.reading, other.reading, place.kind)
+        and other.entity not in occurrence.apart
+        and base(interview.entities[other.entity].category) == occurrence.kind
+        and _alike(occurrence.reading, other.reading, occurrence.kind)
     ]
-    nearest = _nearest(place, fits)
+    nearest = _nearest(occurrence, fits)
     return nearest and nearest.entity
 
 
 def _among_themselves(loose: list[_Read]) -> list[list[_Read]]:
-    """The free places that fit no entity, given in the order of the text,
-    in groups. The places that are forms of one wording are a group. A
+    """The free occurrences that fit no entity, given in the order of the text,
+    in groups. The occurrences that are forms of one wording are a group. A
     single word of a name then goes with the name, as it would with an
-    entity: with the place it is a part of that is nearest before it, else
+    entity: with the occurrence it is a part of that is nearest before it, else
     the first after it."""
 
     gathered: list[list[_Read]] = []
-    for place in loose:
+    for occurrence in loose:
         group = next(
             (
                 group
                 for group in gathered
-                if group[0].kind == place.kind and any(agree(place.reading, other.reading) for other in group)
+                if group[0].kind == occurrence.kind
+                and any(agree(occurrence.reading, other.reading) for other in group)
             ),
             None,
         )
         if group is None:
-            gathered.append([place])
+            gathered.append([occurrence])
         else:
-            group.append(place)
-    of = {id(place): group for group in gathered for place in group}
-    for place in loose:
+            group.append(occurrence)
+    of = {id(occurrence): group for group in gathered for occurrence in group}
+    for occurrence in loose:
         whole = _nearest(
-            place,
-            [other for other in loose if other.kind == place.kind and _part_of(place.reading, other.reading, place.kind)],
+            occurrence,
+            [
+                other
+                for other in loose
+                if other.kind == occurrence.kind
+                and _part_of(occurrence.reading, other.reading, occurrence.kind)
+            ],
         )
         if whole is not None:
-            of[id(place)].remove(place)
-            of[id(whole)].append(place)
-    return [sorted(group, key=lambda place: place.at) for group in gathered if group]
+            of[id(occurrence)].remove(occurrence)
+            of[id(whole)].append(occurrence)
+    return [sorted(group, key=lambda occurrence: occurrence.at) for group in gathered if group]
 
 
 # ---------------------------------------------------------------------------

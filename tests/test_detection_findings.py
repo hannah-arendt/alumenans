@@ -201,13 +201,13 @@ class OpenFindingsTests(unittest.TestCase):
 
 class GroupTests(unittest.TestCase):
     def grouped(self, interview, findings):
-        """Each group as (its fixed places, its free places, its entity,
+        """Each group as (its fixed occurrences, its free occurrences, its entity,
         its category, its pseudonym)."""
 
         return [
             (
-                [place.text for place in group.places if place.fixed],
-                [place.text for place in group.places if not place.fixed],
+                [occurrence.text for occurrence in group.occurrences if occurrence.fixed],
+                [occurrence.text for occurrence in group.occurrences if not occurrence.fixed],
                 group.entity and group.entity.id,
                 group.category,
                 group.pseudonym,
@@ -240,7 +240,7 @@ class GroupTests(unittest.TestCase):
             ],
         )
 
-        # Saved with one place only: the rest shows in the entity, as new.
+        # Saved with one occurrence only: the rest shows in the entity, as new.
         saved = add_entity(start, [(2, 3)], "person", Masked("Персона 7"))
         saved = add_entity(saved, [(18, 18)], "person", Visible())
         another = Evidence((1, 1), "person", "test")
@@ -282,7 +282,7 @@ class GroupTests(unittest.TestCase):
             Evidence((9, 9), "person", "test"),
         ]
         start = Interview(transcript=transcript)
-        # Among free places: with no whole name before it, the first after it.
+        # Among free occurrences: with no whole name before it, the first after it.
         self.assertEqual(
             self.grouped(start, findings),
             [
@@ -292,7 +292,7 @@ class GroupTests(unittest.TestCase):
         )
         saved = add_entity(start, [(3, 4)], "person")
         saved = add_entity(saved, [(6, 7)], "person")
-        # With no place before it, the first after it.
+        # With no occurrence before it, the first after it.
         self.assertEqual(
             self.grouped(saved, findings),
             [
@@ -301,7 +301,7 @@ class GroupTests(unittest.TestCase):
             ],
         )
 
-    def test_a_place_moved_out_of_an_entity_stays_out_of_it(self):
+    def test_an_occurrence_moved_out_of_an_entity_stays_out_of_it(self):
         transcript = transcript_of("Наталья Петрова и Наталья Сидорова пришли.", "Наталья опоздала.")
         findings = [
             Evidence((1, 2), "person", "test"),
@@ -328,7 +328,7 @@ class GroupTests(unittest.TestCase):
         [finding] = [Evidence((7, longer.transcript.turns[1].words[1].id), "person", "test")]
         self.assertEqual(self.grouped(longer, [finding])[0][1], [])
 
-    def test_a_place_reads_like_an_entity_of_its_own_category_only(self):
+    def test_an_occurrence_reads_like_an_entity_of_its_own_category_only(self):
         transcript = transcript_of("Работала в Восходе.", "Восход закрыли, а Восход встаёт.")
         findings = [Evidence((3, 3), "org", "test"), Evidence((4, 4), "org", "test")]
         saved = add_entity(Interview(transcript=transcript), [(3, 3)], "org")
@@ -337,13 +337,13 @@ class GroupTests(unittest.TestCase):
         # is no longer taken for it.
         self.assertEqual(len(self.grouped(set_category(saved, 1, "place:city"), findings)), 2)
 
-    def test_a_speakers_name_is_a_place_before_their_turns(self):
+    def test_a_speakers_name_is_an_occurrence_before_their_turns(self):
         transcript = transcript_of("Вы Зарема?", "Да, Зарема Ахмедова.", "Спасибо.")
         findings = [Evidence((2, 2), "person", "test"), Evidence((4, 5), "person", "test")]
         named = name_speaker(Interview(transcript=transcript), 2, "Зарема")
         [group] = groups(named, findings, RU)
         self.assertEqual(
-            [(place.span, place.speaker, place.text, place.fixed) for place in group.places],
+            [(occurrence.span, occurrence.speaker, occurrence.text, occurrence.fixed) for occurrence in group.occurrences],
             [((2, 2), None, "Зарема?", False), (None, 2, "Зарема", False), ((4, 5), None, "Зарема Ахмедова.", False)],
         )
         # Whichever is saved first, the other shows with it.
@@ -411,9 +411,9 @@ class GroupTests(unittest.TestCase):
         transcript = transcript_of("Вчера звонила Зарема Ахмедова из Казани.")
         interview = Interview(transcript=transcript)
         [name, place] = groups(interview, detect(transcript, without_models(RU)), RU)
-        self.assertEqual((name.places[0].span, name.category, name.pseudonym), ((3, 4), "person", "Персона 1"))
+        self.assertEqual((name.occurrences[0].span, name.category, name.pseudonym), ((3, 4), "person", "Персона 1"))
         interview = add_entity(interview, [(3, 4)], name.category)
-        interview = add_entity(interview, [place.places[0].span], place.category)
+        interview = add_entity(interview, [place.occurrences[0].span], place.category)
         self.assertEqual(open_findings(interview, detect(interview.transcript, without_models(RU))), [])
 
         edited = retext(interview, 1, "Вчера звонила Зарема Ахмедова из Казани. Зарема приедет в Казань.")
@@ -445,19 +445,19 @@ class CommandTests(unittest.TestCase):
         self.start = name_speaker(Interview(transcript=transcript), 2, "Вера")
 
     def shown(self, interview):
-        """Each group as (its key, its decision, the keys of its places with
+        """Each group as (its key, its decision, the keys of its occurrences with
         a "?" after a free one)."""
 
         return [
             (
                 group.key,
                 group.entity and group.entity.decision,
-                [place.key + ("" if place.fixed else "?") for place in group.places],
+                [occurrence.key + ("" if occurrence.fixed else "?") for occurrence in group.occurrences],
             )
             for group in groups(interview, open_findings(interview, self.findings), RU)
         ]
 
-    def test_a_group_is_called_by_its_entity_or_its_first_place(self):
+    def test_a_group_is_called_by_its_entity_or_its_first_occurrence(self):
         self.assertEqual(
             self.shown(self.start),
             [
@@ -467,7 +467,7 @@ class CommandTests(unittest.TestCase):
             ],
         )
 
-    def test_a_group_saved_for_the_first_time_is_masked_with_every_place_it_shows(self):
+    def test_a_group_saved_for_the_first_time_is_masked_with_every_occurrence_it_shows(self):
         masked, entity = key.mask(self.start, self.findings, RU, "w4-4", None)
         self.assertEqual(entity, 1)
         self.assertEqual(self.shown(masked)[1], ("e1", Masked(), ["w4-4", "s2", "w9-9"]))
@@ -485,7 +485,7 @@ class CommandTests(unittest.TestCase):
         with self.assertRaises(EditError):
             key.mask(self.start, self.findings, RU, "e7", None)
 
-    def test_a_new_place_waits_until_it_is_taken_in(self):
+    def test_a_new_occurrence_waits_until_it_is_taken_in(self):
         saved = add_entity(self.start, [(1, 2)], "person", Visible())
         self.assertEqual(self.shown(saved)[0], ("e1", Visible(), ["w1-2", "w6-6?", "w11-11?"]))
         # A change of category saves nothing but the category.
@@ -520,7 +520,7 @@ class CommandTests(unittest.TestCase):
         with self.assertRaises(EditError):
             key.join(saved, self.findings, RU, "e1", "e1")
 
-    def test_a_place_moved_out_is_free_again_and_lands_by_how_it_reads(self):
+    def test_an_occurrence_moved_out_is_free_again_and_lands_by_how_it_reads(self):
         # Out of a group nobody saved: the group is saved, masked, without it.
         out, entity = key.move_out(self.start, self.findings, RU, "w11-11")
         self.assertEqual(entity, 1)
@@ -541,11 +541,11 @@ class CommandTests(unittest.TestCase):
             [("e2", Visible(), ["w1-2", "w6-6?"]), ("w4-4", None, ["w4-4?", "s2?", "w9-9?"]), ("e1", Masked(), ["w11-11"])],
         )
         with self.assertRaises(EditError):
-            key.move_out(moved, self.findings, RU, "w11-11")  # the only place it has
+            key.move_out(moved, self.findings, RU, "w11-11")  # the only occurrence it has
         with self.assertRaises(EditError):
             key.move_out(moved, self.findings, RU, "w99-99")
 
-    def test_a_new_place_of_a_saved_group_is_moved_out_without_having_been_in_it(self):
+    def test_a_new_occurrence_of_a_saved_group_is_moved_out_without_having_been_in_it(self):
         saved = add_entity(self.start, [(1, 2)], "person", Visible())
         saved = add_entity(saved, [(4, 4)], "person")
         self.assertEqual(self.shown(saved)[:2], [
@@ -560,18 +560,18 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((entity, name.speakers[2].apart), (2, {2}))
         self.assertIn(("s2", None, ["s2?"]), self.shown(name))
 
-    def test_a_new_place_that_lies_over_a_fixed_one_is_moved_out_and_replaces_it_when_saved(self):
+    def test_a_new_occurrence_that_lies_over_a_fixed_one_is_moved_out_and_replaces_it_when_saved(self):
         saved = add_entity(self.start, [(1, 1)], "person")
         self.assertEqual(self.shown(saved)[0], ("e1", Masked(), ["w1-1", "w1-2?", "w6-6?"]))
         out, _ = key.move_out(saved, self.findings, RU, "w1-2")
-        # The longer wording is another group now; the short place is still fixed.
+        # The longer wording is another group now; the short occurrence is still fixed.
         self.assertEqual(self.shown(out)[:2], [("e1", Masked(), ["w1-1", "w6-6?"]), ("w1-2", None, ["w1-2?", "w11-11?"])])
-        # Masked, it takes the place of the short one: no word is in two saved places.
+        # Masked, it takes the place of the short one: no word is in two saved occurrences.
         masked, entity = key.mask(out, self.findings, RU, "w1-2", None)
         self.assertEqual(self.shown(masked)[0], (f"e{entity}", Masked(), ["w1-2", "w6-6?", "w11-11"]))
         self.assertEqual(masked.entities.keys(), {entity})
 
-    def test_a_new_place_that_is_not_personal_data_leaves_the_fixed_one_it_lies_over(self):
+    def test_a_new_occurrence_that_is_not_personal_data_leaves_the_fixed_one_it_lies_over(self):
         saved = add_entity(self.start, [(1, 1)], "person")
         self.assertEqual(self.shown(saved)[0], ("e1", Masked(), ["w1-1", "w1-2?", "w6-6?"]))
         thrown = key.dismiss(saved, self.findings, [(1, 2)])
@@ -588,26 +588,26 @@ class CommandTests(unittest.TestCase):
             [("e3", Masked(), ["w3-3"]), ("e1", Masked(), ["w15-15"])],
         )
 
-    def test_a_place_put_into_a_group_is_fixed_there_and_both_groups_are_saved(self):
-        moved, about = key.move_place(self.start, self.findings, RU, "w11-11", "w4-4")
+    def test_an_occurrence_put_into_a_group_is_fixed_there_and_both_groups_are_saved(self):
+        moved, about = key.move_occurrence(self.start, self.findings, RU, "w11-11", "w4-4")
         self.assertEqual(about, 1)
         self.assertEqual(
             self.shown(moved)[:2],
             [("e1", Masked(), ["w1-2", "w6-6"]), ("e2", Masked(), ["w4-4", "s2", "w9-9", "w11-11"])],
         )
-        # The only place of its group: that group is gone, and the step is
-        # about the one it went to. The speaker's name goes like any place.
-        town, about = key.move_place(moved, self.findings, RU, "w13-13", "e1")
+        # The only occurrence of its group: that group is gone, and the step is
+        # about the one it went to. The speaker's name goes like any occurrence.
+        town, about = key.move_occurrence(moved, self.findings, RU, "w13-13", "e1")
         self.assertEqual((about, len(self.shown(town))), (1, 2))
-        name, _ = key.move_place(town, self.findings, RU, "s2", "e1")
+        name, _ = key.move_occurrence(town, self.findings, RU, "s2", "e1")
         self.assertEqual(name.speakers[2].entity, 1)
         # Back into a group it was moved out of: what was said later wins.
         out, _ = key.move_out(moved, self.findings, RU, "w6-6")
         self.assertEqual(len(out.aparts), 1)
-        back, _ = key.move_place(out, self.findings, RU, "w6-6", "e1")
+        back, _ = key.move_occurrence(out, self.findings, RU, "w6-6", "e1")
         self.assertEqual((back.aparts, self.shown(back)[0]), (frozenset(), ("e1", Masked(), ["w1-2", "w6-6"])))
         with self.assertRaises(EditError):
-            key.move_place(moved, self.findings, RU, "w4-4", "e2")
+            key.move_occurrence(moved, self.findings, RU, "w4-4", "e2")
 
     def test_a_renamed_group_is_saved(self):
         named, entity = key.rename(self.start, self.findings, RU, "w13-13", " the  town ")

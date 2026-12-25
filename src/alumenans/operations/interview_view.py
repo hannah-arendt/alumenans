@@ -70,7 +70,7 @@ def export(interview: OpenInterview) -> dict:
 
 def _anonymization_key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
     """Describes the anonymization key: the groups of personal data, in the
-    order of the text, each with its places. Also lists the spans that the
+    order of the text, each with its occurrences. Also lists the spans that the
     user dismissed as not personal data, by their wording. A span is (first
     word, last word)."""
 
@@ -99,22 +99,22 @@ def _anonymization_key(interview: Interview, found: Sequence[Group], language: L
                 "pseudonym": group.pseudonym,
                 "typed": bool(group.masked and group.entity.decision.pseudonym),
                 "wordings": group.wordings,
-                "places": [
+                "occurrences": [
                     {
-                        "key": place.key,
-                        "span": place.span,
-                        "speaker": place.speaker,
-                        "text": place.text,
-                        "fixed": place.fixed,
-                        # The text that replaces the place in the anonymized
-                        # text, if the place is masked.
+                        "key": occurrence.key,
+                        "span": occurrence.span,
+                        "speaker": occurrence.speaker,
+                        "text": occurrence.text,
+                        "fixed": occurrence.fixed,
+                        # The text that replaces the occurrence in the
+                        # anonymized text, if the occurrence is masked.
                         "shown": (
-                            (shown.get(place.span) if place.span else group.pseudonym)
-                            if place.fixed and group.masked
+                            (shown.get(occurrence.span) if occurrence.span else group.pseudonym)
+                            if occurrence.fixed and group.masked
                             else None
                         ),
                     }
-                    for place in group.places
+                    for occurrence in group.occurrences
                 ],
             }
             for group in found

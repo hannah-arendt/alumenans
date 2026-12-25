@@ -316,7 +316,7 @@ def detect(case: Case, turns: list[dict]) -> dict:
             {
                 "cat": group.category,
                 "pseudonym": group.pseudonym,
-                "texts": [place.text for place in group.places],
+                "texts": [occurrence.text for occurrence in group.occurrences],
             }
             for group in groups.groups(Interview(transcript=transcript), found, case.pack)
         ],
@@ -382,8 +382,8 @@ def stage_grouping(case: Case) -> dict:
             {
                 "cat": group.category,
                 "places": [
-                    {name: marked[place.span][name] for name in ("turn", "start", "text")}
-                    for place in group.places
+                    {name: marked[occurrence.span][name] for name in ("turn", "start", "text")}
+                    for occurrence in group.occurrences
                 ],
             }
             for group in groups.groups(Interview(transcript=transcript), found, case.pack)

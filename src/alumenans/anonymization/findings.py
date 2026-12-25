@@ -181,12 +181,12 @@ def _repeats(transcript: Transcript, found: list[Evidence], taken: Iterable[tupl
 
     taken = set(taken)
     repeats = []
-    for place, turn in enumerate(transcript.turns):
+    for turn_index, turn in enumerate(transcript.turns):
         words = [bare(word.text) for word in turn.words]
         for first, word in enumerate(words):
             for wording in starting.get(word, ()):
                 last = first + len(wording) - 1
-                here = {(place, index) for index in range(first, last + 1)}
+                here = {(turn_index, index) for index in range(first, last + 1)}
                 if tuple(words[first : last + 1]) != wording or taken & here:
                     continue
                 sample = samples[wording]

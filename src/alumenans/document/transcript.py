@@ -172,9 +172,9 @@ def span_words(transcript: Transcript, span: Span) -> tuple[Word, ...]:
 
 
 def same_wording(transcript: Transcript, span: Span) -> list[Span]:
-    """Every place where the words of a span stand, letter for letter and
-    in the same order, whatever the punctuation at their edges. The span
-    itself is among them. Places do not overlap each other."""
+    """Every occurrence of the words of a span, letter for letter and in the
+    same order, whatever the punctuation at their edges. The span itself is
+    among them. The occurrences do not overlap each other."""
 
     wanted = [bare(word.text) for word in span_words(transcript, span)]
     found: list[Span] = []

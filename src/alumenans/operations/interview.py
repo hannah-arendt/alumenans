@@ -174,7 +174,7 @@ def interview_leave_visible(state: Open, revision: int, group: str) -> Update:
 
 @update
 def interview_take_in(state: Open, revision: int, group: str) -> Update:
-    """Fixes every free place of a group in the group's entity."""
+    """Fixes every free occurrence of a group in the group's entity."""
 
     return state.interview.take_in(revision, group)
 
@@ -201,18 +201,18 @@ def interview_rename(state: Open, revision: int, group: str, name: str = "") -> 
 
 
 @update
-def interview_move_out(state: Open, revision: int, place: str) -> Update:
-    """Moves a place out of its group. The place is free again, and the
-    groups in the reply show which group it is in now."""
+def interview_move_out(state: Open, revision: int, occurrence: str) -> Update:
+    """Moves an occurrence out of its group. The occurrence is free again, and
+    the groups in the reply show which group it is in now."""
 
-    return state.interview.move_out(revision, place)
+    return state.interview.move_out(revision, occurrence)
 
 
 @update
-def interview_move_place(state: Open, revision: int, place: str, into: str) -> Update:
-    """Moves a place into the group `into`."""
+def interview_move_occurrence(state: Open, revision: int, occurrence: str, into: str) -> Update:
+    """Moves an occurrence into the group `into`."""
 
-    return state.interview.move_place(revision, place, into)
+    return state.interview.move_occurrence(revision, occurrence, into)
 
 
 @update
@@ -269,7 +269,7 @@ def interview_set_export_name(state: Open, name: str):
 def interview_save_text(state: Open, *, window):
     """Saves the anonymized interview as plain text, in a file that the
     user chooses in a dialog. Refuses while the user has not decided about
-    every place that the search found."""
+    every occurrence that the search found."""
 
     interview = state.interview
     name = interview.details().export_name

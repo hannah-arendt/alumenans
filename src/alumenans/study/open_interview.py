@@ -35,8 +35,8 @@ class StaleRevision(Exception):
 
 class OpenFindings(Exception):
     """Raised when the anonymized text is asked for while the user has not
-    decided about every place that the search found. Such a text could
-    contain real names. `count` is the number of undecided places."""
+    decided about every occurrence that the search found. Such a text could
+    contain real names. `count` is the number of undecided occurrences."""
 
     def __init__(self, count: int) -> None:
         super().__init__(count)
@@ -258,13 +258,13 @@ class OpenInterview:
         return self._decide(revision, groups.mask, group, pseudonym)
 
     def leave_visible(self, revision: int, group: str) -> Update:
-        """Leaves a group visible: its places stay in the anonymized text
+        """Leaves a group visible: its occurrences stay in the anonymized text
         as they are."""
 
         return self._decide(revision, groups.leave_visible, group)
 
     def take_in(self, revision: int, group: str) -> Update:
-        """Fixes every free place of a group in the group's entity, so
+        """Fixes every free occurrence of a group in the group's entity, so
         that the user's decision about the group covers it. A group that
         was not saved yet is saved, and is masked."""
 
@@ -277,7 +277,7 @@ class OpenInterview:
 
     def join(self, revision: int, group: str, into: str) -> Update:
         """Merges the group `group` into the group `into`. The merged
-        group has the category and the decision of `into`, and the places
+        group has the category and the decision of `into`, and the occurrences
         of both."""
 
         return self._decide(revision, groups.join, group, into)
@@ -288,23 +288,23 @@ class OpenInterview:
 
         return self._decide(revision, groups.rename, group, name)
 
-    def move_out(self, revision: int, place: str) -> Update:
-        """Moves a place out of its group. The place is free again, and
-        the grouping decides which group it appears in."""
+    def move_out(self, revision: int, occurrence: str) -> Update:
+        """Moves an occurrence out of its group. The occurrence is free again,
+        and the grouping decides which group it appears in."""
 
-        return self._decide(revision, groups.move_out, place)
+        return self._decide(revision, groups.move_out, occurrence)
 
-    def move_place(self, revision: int, place: str, into: str) -> Update:
-        """Moves a place into the group `into`, and fixes it there."""
+    def move_occurrence(self, revision: int, occurrence: str, into: str) -> Update:
+        """Moves an occurrence into the group `into`, and fixes it there."""
 
-        return self._decide(revision, groups.move_place, place, into)
+        return self._decide(revision, groups.move_occurrence, occurrence, into)
 
     def mark(self, revision: int, span: Span, category: str) -> Update:
         """Marks words that the search did not find as personal data of
-        `category`. Every other place where the same words stand is marked
-        too. The places are fixed in the entity of this category that
-        they read alike with. If there is none, they make a new entity,
-        which is masked."""
+        `category`. Every other occurrence of the same words is marked too.
+        The occurrences are fixed in the entity of this category that they
+        read alike with. If there is none, they make a new entity, which is
+        masked."""
 
         return self._act(
             revision,
@@ -345,8 +345,8 @@ class OpenInterview:
 
     def anonymized_text(self, title: str) -> tuple[str, int]:
         """Returns the interview as anonymized text under `title`, and the
-        revision that it is of. Searches the text for personal data first
-        if needed. Raises OpenFindings if a place that the search found is
+        revision that it is of. Searches the text for personal data first if
+        needed. Raises OpenFindings if an occurrence that the search found is
         still undecided."""
 
         while True:
@@ -366,8 +366,8 @@ class OpenInterview:
 
     def _decide(self, revision: int, command: Callable, group: str, *more) -> Update:
         """Makes a step with one of the commands of `anonymization.groups`.
-        `group` is the key of a group, or the key of a place for a
-        command on a place."""
+        `group` is the key of a group, or the key of an occurrence for a
+        command on an occurrence."""
 
         return self._act(
             revision,

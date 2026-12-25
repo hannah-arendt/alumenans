@@ -161,7 +161,7 @@ tab accept every real finding with the right category, mark what the program
 missed, and dismiss the false findings. Masking is not needed: an entity that
 is left visible is marked just the same. A finding that is neither accepted
 nor dismissed is not a mark. Check the anonymization key as well: each group there becomes
-a number in the reference, so every place of a group must name the same
+a number in the reference, so every occurrence of a group must name the same
 thing, and no two groups the same one. Then:
 
 ```

@@ -337,7 +337,7 @@ class OpenInterviewTests(unittest.TestCase):
                 "pseudonym": "Персона 1",
                 "typed": False,
                 "wordings": ["Зарема"],
-                "places": [
+                "occurrences": [
                     {"key": "w3-3", "span": (3, 3), "speaker": None, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
                     {"key": "w6-6", "span": (6, 6), "speaker": None, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
                 ],
@@ -347,11 +347,11 @@ class OpenInterviewTests(unittest.TestCase):
 
     def decisions(self, reply):
         """Each group of the anonymization key as (key, decision, pseudonym, the keys of
-        its free places)."""
+        its free occurrences)."""
 
         return [
             (group["key"], group["decision"], group["pseudonym"],
-             [place["key"] for place in group["places"] if not place["fixed"]])
+             [occurrence["key"] for occurrence in group["occurrences"] if not occurrence["fixed"]])
             for group in reply["anonymization"]["groups"]
         ]
 
@@ -364,17 +364,17 @@ class OpenInterviewTests(unittest.TestCase):
             self.decisions(reply), [("e1", "masked", "Соседка", []), ("e2", "visible", "Место 1", [])]
         )
         self.assertEqual(reply["anonymization"]["groups"][0]["typed"], True)
-        self.assertEqual(reply["anonymization"]["groups"][1]["places"][0]["shown"], None)
+        self.assertEqual(reply["anonymization"]["groups"][1]["occurrences"][0]["shown"], None)
 
         reply = interview.mask(2, "e2", None)
-        self.assertEqual(reply["anonymization"]["groups"][1]["places"][0]["shown"], "Места 1.")
+        self.assertEqual(reply["anonymization"]["groups"][1]["occurrences"][0]["shown"], "Места 1.")
         reply = interview.set_category(3, "e2", "place:city")
         self.assertEqual(self.decisions(reply)[1], ("e2", "masked", "Город 1", []))
         # Not personal data: the mentions go, and the wording is listed.
         reply = interview.dismiss(4, [(3, 3), (6, 6)], Hint.PERSONAL_DATA)
         self.assertEqual([group["key"] for group in reply["anonymization"]["groups"]], ["e2"])
         self.assertEqual(reply["anonymization"]["dismissed"], [{"text": "Зарема", "spans": [(3, 3), (6, 6)]}])
-        # Put back, the places are free again.
+        # Put back, the occurrences are free again.
         reply = interview.restore(5, [(3, 3)])
         self.assertEqual(self.decisions(reply)[0], ("w3-3", None, "Персона 1", ["w3-3"]))
         self.assertEqual(reply["anonymization"]["dismissed"], [{"text": "Зарема", "spans": [(6, 6)]}])
@@ -389,19 +389,19 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(len(interview.undo()["anonymization"]["groups"]), 3)
         self.assert_saved()
 
-    def test_a_new_place_of_a_saved_group_is_taken_in(self):
+    def test_a_new_occurrence_of_a_saved_group_is_taken_in(self):
         interview = self.anonymizing()
         interview.anonymization()
         interview.mask(0, "w3-3", None)
         interview.retext(1, 2, "Зарема приедет завтра. Зарема рада.")
         reply = interview.anonymization()
-        new = reply["anonymization"]["groups"][0]["places"][-1]["key"]
+        new = reply["anonymization"]["groups"][0]["occurrences"][-1]["key"]
         self.assertEqual(self.decisions(reply)[0], ("e1", "masked", "Персона 1", [new]))
         reply = interview.take_in(reply["revision"], "e1")
         self.assertEqual(self.decisions(reply)[0], ("e1", "masked", "Персона 1", []))
         self.assert_saved()
 
-    def test_places_are_moved_groups_renamed_and_undo_says_what_it_was_about(self):
+    def test_occurrences_are_moved_groups_renamed_and_undo_says_what_it_was_about(self):
         interview = self.anonymizing()
         interview.anonymization()
         reply = interview.move_out(0, "w6-6")
@@ -410,7 +410,7 @@ class OpenInterviewTests(unittest.TestCase):
             ("e1", [("e1", "masked", "Персона 1", []), ("w5-5", None, "Место 1", ["w5-5"]),
                     ("w6-6", None, "Персона 2", ["w6-6"])]),
         )
-        reply = interview.move_place(1, "w6-6", "w5-5")
+        reply = interview.move_occurrence(1, "w6-6", "w5-5")
         self.assertEqual((reply["about"], self.decisions(reply)[1]), ("e2", ("e2", "masked", "Место 1", [])))
         reply = interview.rename(2, "e2", "The town")
         self.assertEqual(
@@ -425,7 +425,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(interview.redo()["about"], "e1")
         self.assert_saved()
 
-    def test_a_speakers_name_is_a_place_of_the_key(self):
+    def test_a_speakers_name_is_an_occurrence_of_the_key(self):
         interview = self.anonymizing()
         self.assertEqual(interview.view()["labels"], [(1, "Спикер 1"), (2, "Спикер 2")])
         interview.anonymization()
@@ -437,7 +437,7 @@ class OpenInterviewTests(unittest.TestCase):
         masked = interview.mask(1, "s1", None)
         self.assertEqual(masked["labels"][0], (1, "Персона 1"))
         self.assertEqual(
-            masked["anonymization"]["groups"][0]["places"][0],
+            masked["anonymization"]["groups"][0]["occurrences"][0],
             {"key": "s1", "span": None, "speaker": 1, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
         )
         self.assertEqual(interview.leave_visible(2, "e1")["labels"][0], (1, "Зарема"))
@@ -460,7 +460,7 @@ class OpenInterviewTests(unittest.TestCase):
         self.assertEqual(interview.undo()["revision"], undone["revision"])
         self.assert_saved()
 
-    def test_the_anonymized_text_is_had_only_when_no_place_is_free(self):
+    def test_the_anonymized_text_is_had_only_when_no_occurrence_is_free(self):
         interview = self.anonymizing()
         interview.name_speaker(0, 2, "Анна")
         with self.assertRaises(OpenFindings) as refused:

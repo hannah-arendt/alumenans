@@ -65,7 +65,7 @@ def pieces(words: list[re.Match], most: int = MOST_WORDS) -> Iterator[list[re.Ma
     such mark ends where it is full."""
 
     while len(words) > most:
-        cut = next((place + 1 for place in reversed(range(most)) if words[place].group() in STOPS), most)
+        cut = next((at + 1 for at in reversed(range(most)) if words[at].group() in STOPS), most)
         yield words[:cut]
         words = words[cut:]
     if words:
