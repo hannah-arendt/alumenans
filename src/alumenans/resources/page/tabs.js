@@ -102,7 +102,7 @@ export function drawHints(){
     group: group && {
       decided: !!group.decision,
       visible: group.decision === "visible",
-      fresh: group.decision ? group.places.filter(place => !place.fixed).length : 0,
+      fresh: group.decision ? group.occurrences.filter(occurrence => !occurrence.fixed).length : 0,
       speaker: hasSpeaker(group)
     }
   });

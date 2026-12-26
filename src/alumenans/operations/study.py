@@ -230,15 +230,21 @@ def last_study_folder(state: State):
 @operation(*WITH_STUDY)
 def study_add_word(state: Unlocked | Chosen | Transcribing | Open, word: str):
     added = state.study.add_word(word)
-    return {"word": added, "words": state.study.vocabulary()}
+    return {"word": added, "words": _words(state.study)}
 
 
 @operation(*WITH_STUDY)
 def study_words(state: Unlocked | Chosen | Transcribing | Open):
-    return {"words": state.study.vocabulary()}
+    return {"words": _words(state.study)}
 
 
 @operation(*WITH_STUDY)
 def study_remove_word(state: Unlocked | Chosen | Transcribing | Open, word: str):
     state.study.remove_word(word)
-    return {"words": state.study.vocabulary()}
+    return {"words": _words(state.study)}
+
+
+def _words(study: OpenStudy) -> list[str]:
+    """Lists the words of the study's vocabulary for the frontend."""
+
+    return [entry.spellings[0] for entry in study.vocabulary().entries]

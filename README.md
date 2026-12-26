@@ -37,7 +37,7 @@ left in a transcript can put the respondent in danger.
 ## How it works
 
 <p align="center">
-  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through Silero VAD, then GigaAM v3 and 3D-Speaker ERes2Net, to a transcript with speaker turns. The researcher proofreads it. Natasha and GLiNER suggest personal data, the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted pseudonymization key.">
+  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through Silero VAD, then GigaAM v3 and 3D-Speaker ERes2Net, to a transcript with speaker turns. The researcher proofreads it. Natasha and GLiNER suggest personal data, the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted anonymization key.">
 </p>
 
 A chain of small, specialized models finds the speech, transcribes it,
@@ -60,12 +60,12 @@ contacts and dates it found. The researcher decides what happens to each:
 replace it with a pseudonym, keep it, or hide it. Pseudonyms are inflected
 to fit the sentence.
 
-![The anonymization tab: a transcript with pseudonyms in place of names, the list of findings and the pseudonymization key](docs/screenshots/anonymization.jpg)
+![The anonymization tab: a transcript with pseudonyms in place of names, the list of findings and the anonymization key](docs/screenshots/anonymization.jpg)
 
 **Export.** Once everything the app found is decided, the anonymized
 interview is saved as plain text, under a name typed for export: the name
 an interview is worked on under is often the respondent's. The original
-can then be deleted from the study. Saving the pseudonymization key (the
+can then be deleted from the study. Saving the anonymization key (the
 mapping from each pseudonym back to what it replaced) is not built yet.
 
 ## Status
@@ -328,13 +328,13 @@ the anonymization models (GLiNER, Natasha) load in the app.
   validation, sentence endings and turn boundaries. Most transcription
   tests target it.
 
-### Anonymization: `detection.findings.detect`
+### Anonymization: `anonymization.findings.detect`
 
 `detect` puts together what four sources find in each turn:
 
 - patterns for contacts and identification numbers;
 - Natasha NER;
-- the shipped list of public names, `languages/ru/public-names.txt`;
+- the shipped list of public names, `languages/ru/ru-ngo.txt`;
 - GLiNER, which also names the kind of a place (a city, a country).
 
 It then drops one kind of false positive: a single word that the
@@ -368,7 +368,7 @@ src/alumenans/            the package
   session.py              the session as one value: its states, and the one function that runs an operation
   operations/             what the window can ask of Python, each naming the states it runs in
   window.py               the pywebview window and its system dialogs
-  detection/              personal-data search: contact patterns, public names, models, a filter
+  anonymization/          personal-data search: contact patterns, public names, models, a filter
   paths.py                install root, resources, models folder, child env
   self_test.py            --self-test checks, and the modules a build must contain
   transcription/          worker process, its manager, model-free core logic

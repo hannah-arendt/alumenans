@@ -3,9 +3,8 @@ groups of personal data, and the export."""
 
 from typing import Sequence
 
-from alumenans import rendering
-from alumenans.detection import groups
-from alumenans.detection.groups import Group
+from alumenans.anonymization import groups, masking
+from alumenans.anonymization.groups import Group
 from alumenans.document.interview import Hint, Interview
 from alumenans.document.transcript import Span, Turn, changed_turns, span_words
 from alumenans.languages import Language
@@ -37,10 +36,10 @@ def report(update: Update, language: Language) -> dict:
         "topics": sorted(interview.topics.items()),
         "names": sorted((speaker, named.name) for speaker, named in interview.speakers.items()),
         "labels": sorted(
-            (speaker, rendering.speaker_label(interview, speaker, masks, language))
+            (speaker, masking.speaker_label(interview, speaker, masks, language))
             for speaker in {turn.speaker for turn in transcript.turns}
         ),
-        "anonymization": None if found is None else _key(interview, found, language),
+        "anonymization": None if found is None else _anonymization_key(interview, found, language),
         # The tab of the step that undo would take back, and the tab of
         # the step that redo would make again.
         "undo": update.undo_tab,
@@ -69,13 +68,14 @@ def export(interview: OpenInterview) -> dict:
     }
 
 
-def _key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
-    """Describes the groups of personal data, in the order of the text,
-    each with its places. Also lists the spans that the user dismissed as
-    not personal data, by their wording. A span is (first word, last word)."""
+def _anonymization_key(interview: Interview, found: Sequence[Group], language: Language) -> dict:
+    """Describes the anonymization key: the groups of personal data, in the
+    order of the text, each with its occurrences. Also lists the spans that the
+    user dismissed as not personal data, by their wording. A span is (first
+    word, last word)."""
 
     transcript = interview.transcript
-    shown = rendering.replacements(interview, groups.masks(found), language)
+    shown = masking.replacements(interview, groups.masks(found), language)
     dismissed: dict[str, list[Span]] = {}
     for dismissal in sorted(
         (dismissal for dismissal in interview.dismissals if dismissal.of == Hint.PERSONAL_DATA),
@@ -99,22 +99,22 @@ def _key(interview: Interview, found: Sequence[Group], language: Language) -> di
                 "pseudonym": group.pseudonym,
                 "typed": bool(group.masked and group.entity.decision.pseudonym),
                 "wordings": group.wordings,
-                "places": [
+                "occurrences": [
                     {
-                        "key": place.key,
-                        "span": place.span,
-                        "speaker": place.speaker,
-                        "text": place.text,
-                        "fixed": place.fixed,
-                        # The text that replaces the place in the anonymized
-                        # text, if the place is masked.
+                        "key": occurrence.key,
+                        "span": occurrence.span,
+                        "speaker": occurrence.speaker,
+                        "text": occurrence.text,
+                        "fixed": occurrence.fixed,
+                        # The text that replaces the occurrence in the
+                        # anonymized text, if the occurrence is masked.
                         "shown": (
-                            (shown.get(place.span) if place.span else group.pseudonym)
-                            if place.fixed and group.masked
+                            (shown.get(occurrence.span) if occurrence.span else group.pseudonym)
+                            if occurrence.fixed and group.masked
                             else None
                         ),
                     }
-                    for place in group.places
+                    for occurrence in group.occurrences
                 ],
             }
             for group in found

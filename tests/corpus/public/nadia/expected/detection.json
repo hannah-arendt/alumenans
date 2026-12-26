@@ -89,7 +89,7 @@
    "turn": 7
   },
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "org",
    "start": 201,
    "stop": 209,
@@ -97,7 +97,7 @@
    "turn": 7
   },
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "person",
    "start": 0,
    "stop": 6,
@@ -513,7 +513,7 @@
    "turn": 11
   },
   {
-   "by": "natasha+gliner",
+   "by": "natasha",
    "cat": "person",
    "start": 2513,
    "stop": 2522,
@@ -537,7 +537,7 @@
    "turn": 11
   },
   {
-   "by": "natasha+gliner",
+   "by": "natasha",
    "cat": "person",
    "start": 2870,
    "stop": 2877,

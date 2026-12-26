@@ -165,7 +165,7 @@ class ResourceTests(unittest.TestCase):
             RESOURCES / "page" / "main.js",
             RESOURCES / "ALumenans_logo.ico",
             RESOURCES / "ALumenans_logo.png",
-            PACKAGE_DIR / "languages" / "ru" / "public-names.txt",
+            PACKAGE_DIR / "languages" / "ru" / "ru-ngo.txt",
         ):
             with self.subTest(path=path.name):
                 self.assertTrue(path.is_file())

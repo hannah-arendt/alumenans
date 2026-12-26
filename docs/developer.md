@@ -324,7 +324,7 @@ This has two consequences:
 - **No hint is ever out of date.** After an edit the flags are computed again from the new transcript. `OpenInterview` keeps the findings of the last search in memory, together with the transcript that was searched, and uses them only while that transcript is the current one.
 - **A better detector needs no migration.** A change to a detector or to a threshold applies to every interview, including those that were made before the change.
 
-Both kinds of hint are computed in the same way. Several sources look at the text, and each returns `Evidence`: a span, the name of the source and a score. Then one policy function, which holds every threshold, decides which spans become flags or findings. Proofreading is in `proofreading.py`, and the search for personal data is in `detection/`.
+Both kinds of hint are computed in the same way. Several sources look at the text, and each returns `Evidence`: a span, the name of the source and a score. Then one policy function, which holds every threshold, decides which spans become flags or findings. Proofreading is in `proofreading.py`, and the search for personal data is in `anonymization/`. The sections on [proofreading](#proofreading) and [anonymization](#anonymization) describe each of them.
 
 ### Steps and undo
 
@@ -340,6 +340,241 @@ The undo history is two stacks of whole interviews stored in memory in `OpenInte
 - **One history serves both tabs.** Proofreading and anonymization work on the same `Interview`, so their steps form one sequence. Each entry records the tab in which its step was made, and every `Update` names the tab of the step that undo would take back next. The frontend uses this so that nothing is undone where the user does not see it: when the next step was made in the other tab, the first press of undo only goes to that tab (`undoIn` in `transcript.js`).
 - **The history lasts as long as the interview is open.** It is kept in memory only. The interview file holds the current interview and nothing earlier.
 - **A function that changes nothing must return the object that it was given.** This holds for every edit and every function in `interview.py`. Step 2 relies on it, and so does everything that compares turns by identity.
+
+## Language packs
+
+ALumenans has two independent language settings. The **interface language** is the language of the buttons and the messages. The user chooses it, and its strings are in catalogs (`locales/` for the backend, `i18n.js` for the frontend). The **recording language** is the language in which the interviews of a study are spoken. This section is about the recording language.
+
+A [**language pack**](#language-pack) is everything that the backend needs that is language-dependent. It is a subpackage of `languages/` named by the language code, such as `languages/ru/`, and it builds one object of the class `Language`:
+
+```python
+@dataclass(frozen=True, eq=False)
+class Language:
+    # The code by which a study file names its language: "ru".
+    code: str
+    # Letters that are compared as one: in Russian, "ё" counts as "е".
+    same_letters: Mapping[str, str]
+    # Sounds that are not words, such as "um".
+    fillers: frozenset[str]
+    # The words of the language and their base forms.
+    dictionary: Dictionary | None
+    # Lists of words and names that the dictionary lacks.
+    vocabularies: tuple[Vocabulary, ...]
+    # The detectors that find personal data in a text.
+    detectors: tuple[Detector, ...]
+    # Puts a pseudonym into the grammatical form of the words that it replaces.
+    in_form_of: Callable[[str, str, int, int], str] | None
+    # The model that turns speech into words.
+    speech: Speech | None
+    # What a masked name is replaced with, for each category: "Person", "City".
+    default_pseudonyms: Mapping[str, str]
+```
+
+The transcriber uses `speech`. [Proofreading](#proofreading) uses the dictionary, the fillers and the vocabularies. [Anonymization](#anonymization) uses the detectors, `in_form_of` and the default pseudonyms. The next two sections explain each of these.
+
+Four rules hold for language packs:
+
+- **A study has one recording language.** The user chooses it when they create the study. The study file and every interview file store its code, and `OpenStudy` holds the `Language` of the unlocked study.
+- **Only a pack knows its language.** Everything outside the packs and the interface catalogs must work for any language. A function that needs to know something about the language takes a `Language` as an argument, and there is no global "current language". `text.py` holds the few things that are true of every language, such as what a word is and how two words are compared.
+- **A capability can be missing.** A pack sets a field to `None` when it cannot provide it, and the code that uses the field must handle that. Without a dictionary, proofreading does not flag unknown words. Without `in_form_of`, a pseudonym is written as it is.
+- **Anything written into the user's documents follows the recording language.** Pseudonyms and speaker labels come from the pack, whatever the interface language is. Messages to the user follow the interface language.
+
+Adding a language means adding a pack. `languages.codes()` lists the packs, and the frontend offers them when the user creates a study. `tests/test_languages.py` holds the contract that every pack must keep. There are two packs today: Russian, and a first sketch of English that has no dictionary and no `in_form_of`.
+
+## Proofreading
+
+Proofreading starts from the text produced by the speech model, which the user then edits. During proofreading, the backend computes [**flags**](#flag), which are the proofreading kind of [hint](#hints), and the user can react to them (dismiss or accept a suggestion). The code is in `lexicon.py` and `proofreading.py`.
+
+### The lexicon
+
+The [**lexicon**](#lexicon) is everything that the app takes to be a word of the study's language. It answers one question, `Lexicon.knows(word)`, and it draws on three things:
+
+- The **dictionary** knows the ordinary words of the language in all their inflected forms.
+- The **fillers** are sounds such as "um" that the speech model writes down and that are not words.
+- The **vocabularies** hold custom lists of words and names that the dictionary lacks.
+
+A [**vocabulary**](#vocabulary) is a list of entries:
+
+```python
+@dataclass(frozen=True, slots=True)
+class Entry:
+    # The ways to write it, the usual one first.
+    spellings: tuple[str, ...]
+    # The category of personal data that it names. None if it is not
+    # known whether the entry is personal data.
+    category: str | None = None
+
+@dataclass(frozen=True, slots=True)
+class Vocabulary:
+    entries: tuple[Entry, ...] = ()
+```
+
+An entry is written once, in its base form, and covers the word in all its forms. Its category matters only to [anonymization](#detectors); the lexicon treats every entry as a word.
+
+Vocabularies come from two places today:
+
+- **A language pack can ship vocabularies.** They are text files inside the pack, and `read_vocabulary` parses them.
+- **Every study has its own vocabulary.** It holds the words that the user asked the study to remember during proofreading. The study file stores it, and its entries currently have no category; loading study vocabularies from files is coming soon.
+
+A study lexicon (class `Lexicon`) represent the set of words a study knows and includes the dictionary and all the vocabularies (the study's own and any vocabularies that ship with its langyage).
+
+**Words are compared by their base forms.** A word in speech is rarely in the form in which a vocabulary lists it: the vocabulary has "leaf" and the speaker says "leaves". So the lexicon compares the base forms of the two words, which `lexicon.base_forms` gets from the dictionary.
+
+A written form can belong to more than one word: "leaves" is a form of "leaf" and also a form of "leave". The lexicon does not guess which one the speaker meant. `base_forms` returns every base form that the word may have, and two words match when they have one in common. So "leaves" matches the entry "leaf", and it also matches the entry "leave".
+
+A name often consists of several words, and for that there are two more functions. `lexicon.reading` returns the base forms of each word of a wording, in order. `lexicon.agree` takes two readings and says whether they match word by word, so "green leaves" agrees with "green leaf". [Anonymization](#anonymization) uses these two to find the names of a vocabulary in the text and to decide that two names are one.
+
+In a language without a dictionary, a word has no base form but itself, so it matches only the same word.
+
+### Flags
+
+Flags are computed in two stages (see the [hints](#hints) section):
+
+1. **Sources** look at one turn and return an `Evidence` object that points to a span of words and says how sure the source is that the words are wrong. There are two sources today. One reports the doubt of the speech model about each word, and the other reports each word that the lexicon does not know.
+2. **The policy** is one function, `flags`. It takes all the evidence and decides which spans get a flag, with what score, and whether the flag suggests another wording. A span gets at most one flag. A flag is itself an `Evidence`, and its field `because` lists the evidence that it rests on (so evidence in principle can stack, although today there are only two levels).
+
+**Every decision is in the policy.** A source never decides anything, and every threshold is a constant next to `flags`. So a change to how proofreading behaves is a change to one function, and a new signal is a new source.
+
+The current policy is that any word not in the lexicon gets a flag (and its score depends on the model's doubt). Suggestions are drawn from the model's alternative hearings that are known to the lexicon, and only the most probable of those is shown.
+
+### What the user does with a flag
+
+- **The user corrects the word**, by typing or by accepting the suggestion. Both are [edits](#editing-the-transcript), and the flags are computed again from the new transcript.
+- **The user dismisses the flag**, which says that the word is right as it is. The interview stores this as a dismissal (see [annotations](#annotations)), and the policy gives no flag to a dismissed span.
+- **The user asks the study to remember the word.** The word goes into the study's vocabulary, so it is in the lexicon from then on, in every interview of the study.
+
+## Anonymization
+
+Anonymization replaces the personal data in a transcript with pseudonyms. The app's job is to detect likely occurrences of personal data in the text and propose them to the user; the user then decides whether and how to mask them.
+
+The way from the transcript to the anonymized text has five stages:
+
+1. **Detectors** read the text of each turn and report what looks like personal data.
+2. **The policy** turns these reports into findings, which are the personal-data kind of [hint](#hints).
+3. **Grouping** puts together the occurrences of one name, so that the user decides about "Anna Petrova" once and not at every point where she is named.
+4. **The user decides** about each group: mask it under a pseudonym, leave it visible, or say that it is not personal data. The interview stores the decisions as entities, mentions and dismissals.
+5. **Masking** writes the anonymized text, in which the mentions of every masked entity are replaced with its pseudonym.
+
+### Categories
+
+Every piece of personal data has a [**category**](#category), which says what kind of thing it is: a person, an organization, a place, a contact and so on. A category is a plain string. It may carry a kind after a colon, as in `place:city`, and `base` returns the category without its kind. The current list is in `anonymization/__init__.py`.
+
+The category decides three things: the default pseudonym ("Person 1", "City 2"), where the anonymization tab shows a group, and which occurrences can be grouped together, because only occurrences of the same base category can name one entity.
+
+**A category is an open string.** Nothing validates a category when it is stored, and a stored interview may hold one that the current code does not list. Code that reads a category must therefore treat one that it does not know as the category `other`.
+
+### Detectors
+
+A [**detector**](#detector) finds personal data in the text of one turn:
+
+```python
+@dataclass(frozen=True)
+class Detector:
+    # The name that its claims carry.
+    name: str
+    # Takes the text of a turn. Returns the pieces that look like personal
+    # data, each with its category and a score.
+    read: Callable[[str], list[Found]]
+    # The models that it needs, and the function that loads them.
+    models: tuple[Model, ...] = ()
+    load: Callable[[], object] | None = None
+    # The least score at which an answer of the detector counts.
+    threshold: float = 0.0
+```
+
+A detector is deliberately simple. It sees plain text, so it knows nothing about words, turns, annotations or other detectors. For each piece that it reports, it gives a category and a score from 0 to 1 that says how sure it is (a detector with no notion of confidence scores everything at 1). A score below 0 speaks **against**: it says that the piece is not of that category.
+
+Each language pack lists its own detectors in `Language.detectors`. `anonymization/detectors.py` has building blocks that do not depend on the language, and a pack combines them with detectors of its own. For example, the Russian pack currently uses these:
+
+| Detector | What it is |
+|---|---|
+| `contact`, `russian_contact` | Regular expressions for data that has a fixed form, such as e-mail addresses and phone numbers. |
+| `natasha` | A library for named-entity recognition in Russian. |
+| `vocabulary` | Finds the names of the pack's vocabularies that have a category. |
+| `gliner` | A multilingual model that is asked with prompts such as "city or town". The pack maps each prompt to a category. |
+| `part_of_speech` | Only speaks against: a word that the dictionary reads as a pronoun, a particle, a verb or another part of speech that a name cannot be is not a person or a place. |
+| `filler` | Only speaks against: a filler sound of the language is not personal data of any category. |
+
+A detector that needs a model names it in `models`, so that the [downloader](#jobs) fetches it together with the other models of the language. The models are loaded before the first search of a process. If one of them does not load, the search fails with a `DetectorsError`, and the user sees its message.
+
+### From claims to findings
+
+`findings.claims` runs the detectors of the language over every turn and lays their answers over the words. Each answer that reaches the threshold of its detector becomes a [**claim**](#claim): an `Evidence` with a span, a category, the name of the detector and the score.
+
+One function, `findings.findings`, is the policy. It turns the claims into [**findings**](#finding) and guarantees that no word has more than one finding. As in proofreading, the detectors never decide anything, and a change to how the search behaves is a change to this function.
+
+The current policy works as follows. Claims on the same span form one candidate, in the category that has the highest total score, where a claim that speaks against subtracts from the total. Of two candidates that share a word, the longer one wins. A wording that is a finding in one turn is a finding wherever the same words occur.
+
+A finding is **open** until the user has decided about its words. `open_findings` drops every finding whose words are all covered by a mention or by a dismissal. This is the rule from the section on [hints](#hints): an annotation overrides the hints on the same span.
+
+### Occurrences and groups
+
+The user does not decide about findings one at a time. A long interview might name the same person dozens of times, variably by full or first name, in different grammatical forms. So the anonymization tab shows [**groups**](#group), and a decision about a group covers everything in it.
+
+<p align="center">
+  <img src="img/groups.svg" width="880" alt="Two turns are drawn as rows of words with their identifiers. Speaker 1 says: Anna (1) Petrova, (2) you (3) grew (4) up (5) in (6) Tver? (7). The second turn is by speaker 2, whom the user named Anna: Yes, (8) Tver (9) is (10) my (11) home. (12). The app computes three findings: a person on the span (1, 2), a city on word 7 and a city on word 9. The interview stores a mention on the span (1, 2) of entity 1, and the name of speaker 2. The anonymization tab shows two groups. The first belongs to entity 1, a person who is masked as Person 1. Its occurrences are Anna Petrova, which is fixed because it is a mention, and Anna, the name of speaker 2, which is free and shown as new. The second group has no entity yet; it is a city and would be masked as City 1. Its occurrences, Tver? and Tver, are both free, because they are open findings.">
+</p>
+
+An [**occurrence**](#occurrence) is one point in the interview where something is named. There are three kinds:
+
+- **A mention**, which is an annotation: the user has said that these words name this entity.
+- **An open finding**: the search found these words, and the user has not decided about them yet.
+- **The name of a speaker.** When the user gives a speaker a real name, that name stands before each of the speaker's turns, so it has to be masked like any other name.
+
+An occurrence is **fixed** when the user has put it in an entity, and **free** otherwise. In the figure, "Anna Petrova," is fixed, and the other three occurrences are free.
+
+A group is either an entity with all of its occurrences, or a set of free occurrences that has not yet been assigned to an entity. The second kind is a suggestion: it becomes an entity when the user first decides something about it.
+
+**Groups are computed and never stored.** `groups.groups` computes them from the interview and the open findings each time they are shown. Fixed occurrences stay in the entity where the user put them. Free occurrences are placed by how they read:
+
+- **Two occurrences read alike** when they have the same base category and their wordings [agree](#the-lexicon). The name of a person, an organization or a place can also be given in part, so two such occurrences read alike when one of them is a single word of the other, as "Anna" is of "Anna Petrova".
+- **A free occurrence joins an entity** that has an occurrence which reads like it. If several entities qualify, it joins the one that was named nearest before it in the text, or else the first one after it. In the figure, the name of speaker 2 joins entity 1 in this way.
+- **The remaining free occurrences are grouped among themselves** by the same rule. In the figure, the two findings of "Tver" form such a group.
+
+The grouping can be wrong: with two Annas in one conversation, a lone "Anna" may land with the wrong one. The user then moves the occurrence out of its group. The interview stores this as one more annotation, an `Apart`, which keeps the occurrence out of that entity from then on.
+
+### What the user does to a group
+
+Each command of the anonymization tab is a function in `groups.py` that takes the interview and the findings and returns a new interview:
+
+| Command | What it does |
+|---|---|
+| `mask` | Masks the group, under a pseudonym that the user typed or under the default one. |
+| `leave_visible` | Leaves the group in the text as it is. |
+| `take_in` | Fixes the free occurrences of a group in its entity. |
+| `set_category`, `rename` | Change the category of the group, or the name under which the tab lists it. |
+| `join` | Makes one group of two. |
+| `move_out`, `move_occurrence` | Move one occurrence out of its group, or into another group. |
+| `dismiss` | Says that the words are not personal data. |
+| `mark` | Marks words that the search missed. |
+
+Every command is a [step](#steps-and-undo), so it is saved at once and can be undone. Four rules hold for all of them:
+
+- **Selecting a group saves nothing, but any change to a group saves it.** A group without an entity exists only as a computation. The first command that changes it creates the entity and fixes in it every occurrence that the group shows.
+- **A group that is saved for the first time is masked.** This holds for every command except `leave_visible`: a group that the user renames, joins with another one or moves to another category is masked from then on.
+- **New occurrences wait for the user.** After an edit or a new search, a saved group can show free occurrences that read like it. They are shown as new and are not masked until the user takes them in.
+- **Words that no detector found cannot be free.** A free occurrence exists only because a finding does. So when the user marks words by hand, `mark` fixes them at once: in the entity of that category that they read like, or else in a new one. It does the same for every other occurrence of the same words.
+
+### Pseudonyms and masking
+
+A masked entity has a [**pseudonym**](#pseudonym). It is either the one that the user typed, or a default one: the label that the language pack gives for the category, followed by a number, as in "Person 2". The numbers are counted through the groups in the order of the text. A label in brackets, such as "[contact removed]", is used as it is.
+
+**Only a typed pseudonym is stored.** The default pseudonyms are computed together with the groups, so their numbers always follow the order of the text and may change when a group is added earlier in it.
+
+`masking.py` computes what the anonymized text contains:
+
+- `replacements` returns, for each mention of a masked entity, the text that replaces its words. The pseudonym is put into the grammatical form of those words if the language pack has `in_form_of`, and the punctuation around the words is kept.
+- `speaker_label` returns what stands before the turns of a speaker: the pseudonym if the speaker's name belongs to a masked entity, the name itself if it does not, and a numbered label if the user gave the speaker no name.
+- `text` returns the whole anonymized interview as plain text.
+
+### The anonymization key and export
+
+The list of groups, each with its decision and its pseudonym, is the [**anonymization key**](#anonymization-key): the mapping between the real names and the pseudonyms. The term comes from data protection, where the key must be kept apart from the pseudonymized data. In the app, the key is the panel of the anonymization tab that lists the groups. The app does not save the key to a file yet.
+
+The export tab saves the anonymized text. Two checks protect the user:
+
+- **A text with undecided occurrences is not exported.** While any occurrence is free, such a text could still contain a real name, so `OpenInterview.anonymized_text` raises `OpenFindings` and the operation refuses.
+- **The name of the file must not give anybody away.** The saved file carries the interview's name for export and never its working name, which may be the name of the respondent. The app generates an export name such as "Interview 3", and `masking.given_away` warns when a name that the user typed contains a word that the interview masks.
 
 ## Packaging
 
@@ -385,7 +620,7 @@ A new package that the app cannot start without must be added to `REQUIRED_MODUL
 
 `make modules` draws every module of the package and the imports between them, and opens the picture in the browser. Click a module to read what it is for and what it imports; drag modules to rearrange them. The picture is made from the code each time (`tools/module_graph.py`), so it is never out of date.
 
-## Vocabulary
+## Glossary
 
 Terms used throughout this guide, each with the place in the code where it lives.
 
@@ -413,3 +648,17 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="hint"></a>**hint**: something that the app found in the text and points out to the user: a proofreading flag or a finding of personal data. Hints are computed and never stored. `Hint` in `document/interview.py`
 - <a id="step"></a>**step**: one change to the open interview. It is saved at once and can be undone.
 - <a id="revision"></a>**revision**: the number of the current interview. It grows with every step, and the frontend sends it with every step that it asks for.
+- <a id="language-pack"></a>**language pack**: everything that the backend knows about one recording language. It builds one `Language`. `languages/`
+- <a id="lexicon"></a>**lexicon**: everything that the app takes to be a word of the study's language: the dictionary, the fillers and the vocabularies. `lexicon.py`
+- <a id="vocabulary"></a>**vocabulary**: a list of words and names that the dictionary lacks. An entry may say which category of personal data it names. `Vocabulary` in `lexicon.py`
+- <a id="flag"></a>**flag**: a proofreading hint on a word that may be wrong. `proofreading.py`
+- <a id="category"></a>**category**: what kind of personal data something is, such as a person or a place. It is a plain string, with an optional kind after a colon. `anonymization/__init__.py`
+- <a id="detector"></a>**detector**: a function that finds personal data in the text of one turn, together with its name and its threshold. `Detector` in `anonymization/detectors.py`
+- <a id="claim"></a>**claim**: what one detector says about one span: a category and a score.
+- <a id="finding"></a>**finding**: a hint that the words of a span are personal data of some category. The policy makes findings from claims. `anonymization/findings.py`
+- <a id="entity"></a>**entity**: something that the text names and that the user has decided about. It has a category and a decision: masked under a pseudonym, or left visible. `Entity` in `document/interview.py`
+- <a id="mention"></a>**mention**: an annotation which says that the words of a span name an entity.
+- <a id="occurrence"></a>**occurrence**: one point in the interview where something is named: a mention, an open finding, or the name of a speaker. It is fixed when the user has put it in an entity, and free otherwise. `Occurrence` in `anonymization/groups.py`
+- <a id="group"></a>**group**: the occurrences that name one thing, as the anonymization tab shows them together. Groups are computed and never stored. `anonymization/groups.py`
+- <a id="pseudonym"></a>**pseudonym**: the text that replaces the mentions of a masked entity.
+- <a id="anonymization-key"></a>**anonymization key**: the list of groups with their decisions and pseudonyms, which maps the real names to the pseudonyms.

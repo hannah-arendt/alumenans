@@ -128,7 +128,7 @@ for (const [button, redo] of [["btnUndo", false], ["btnRedo", true]]){
   $(button).onclick = () => void stepBack(redo);
 }
 /* The hints follow the caret into a turn and out of it, and into a field
-   of the key. */
+   of the anonymization key. */
 document.addEventListener("focusin", drawHints);
 document.addEventListener("focusout", () => setTimeout(drawHints));
 

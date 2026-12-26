@@ -9,6 +9,7 @@ import re
 import unittest
 
 from alumenans import operations, server  # noqa: F401  (operations: declares them)
+from alumenans.anonymization import ALL_CATEGORIES, CATEGORIES
 from alumenans.i18n import screen_sources
 from alumenans.paths import PAGE
 from alumenans.session import OPERATIONS
@@ -134,6 +135,13 @@ class ContractTests(unittest.TestCase):
                 takes = OPERATIONS[name].arguments
                 needed = sum(default is inspect.Parameter.empty for _name, _type, default in takes)
                 self.assertTrue(needed <= count <= len(takes), f"{count} arguments, takes {needed} to {len(takes)}")
+
+    def test_the_page_has_the_categories_of_the_application(self):
+        listed = re.search(r"^export const CATEGORIES = \[(.*?)^\];", MODULES["groups.js"], re.S | re.M).group(1)
+        keys = re.findall(r'\{key:"([\w:]+)"', listed)
+        self.assertEqual(sorted(keys), sorted(ALL_CATEGORIES))
+        # The anonymization key shows the categories in the application's order.
+        self.assertEqual([key for key in keys if ":" not in key], list(CATEGORIES))
 
     def test_every_operation_is_asked_for(self):
         # An operation the page never calls is code nobody runs.

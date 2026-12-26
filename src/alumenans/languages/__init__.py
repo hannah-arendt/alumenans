@@ -12,12 +12,14 @@ from __future__ import annotations
 import importlib
 import pkgutil
 from dataclasses import dataclass
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Callable, Mapping
 
+from alumenans.anonymization import ALL_CATEGORIES
+
 if TYPE_CHECKING:
-    from alumenans.detection.detectors import Detector
+    from alumenans.anonymization.detectors import Detector
+    from alumenans.lexicon import Vocabulary
     from alumenans.models import Speech
 
 
@@ -25,12 +27,7 @@ if TYPE_CHECKING:
 # data, each kind of place, and a speaker. A default pseudonym is what is
 # written into the text in place of a name of that category. One in
 # brackets is used as it is; the others get a number ("Person 1").
-PSEUDONYM_KEYS = (
-    "person", "org", "contact", "age", "birth", "other",
-    # The search finds a place; the person may say which kind it is.
-    "place", "place:country", "place:region", "place:city", "place:district", "place:address",
-    "speaker",
-)
+PSEUDONYM_KEYS = (*ALL_CATEGORIES, "speaker")
 
 
 class UnknownLanguage(LookupError):
@@ -40,7 +37,7 @@ class UnknownLanguage(LookupError):
 @dataclass(frozen=True)
 class Dictionary:
     """The words of a language. Both questions are asked about one word in
-    key form (`alumenans.text.key`)."""
+    normalized form (`alumenans.text.normalized`)."""
 
     # Whether this is a word of the language, in any of its forms.
     knows: Callable[[str], bool]
@@ -57,14 +54,14 @@ class Language:
     # Letters that are compared as one, each mapped to the one it is taken
     # for.
     same_letters: Mapping[str, str]
-    # Sounds that are not words, each in key form and in one spelling:
+    # Sounds that are not words, each in normalized form and in one spelling:
     # without hyphens and without a letter repeated.
     fillers: frozenset[str] = frozenset()
     # None for a language the program has no dictionary of.
     dictionary: Dictionary | None = None
-    # Lists of words and names that ship with the language and that the
-    # lexicon takes for words beside the dictionary's.
-    vocabularies: tuple[Path, ...] = ()
+    # The vocabularies that ship with the language. The lexicon takes their
+    # entries for words beside the dictionary's.
+    vocabularies: tuple[Vocabulary, ...] = ()
     # What finds personal data in a text of the language. Which detectors,
     # and how many, is the pack's own choice.
     detectors: tuple[Detector, ...] = ()

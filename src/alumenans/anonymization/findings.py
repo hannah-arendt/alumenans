@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from alumenans.detection.detectors import Detector, DetectorsError
+from alumenans.anonymization import base
+from alumenans.anonymization.detectors import Detector, DetectorsError
 from alumenans.document.interview import Hint, Interview
 from alumenans.i18n import t
 from alumenans.document.transcript import Span, Transcript, span_words, words_in_range
@@ -38,8 +39,7 @@ class Evidence:
 
     # Whole words, inside one turn.
     span: Span
-    # "person", "org", "place", "contact", "age", "birth". A place may say
-    # its kind: "place:city".
+    # One of `anonymization.ALL_CATEGORIES`.
     category: str
     # The name of a detector, REPEAT or POLICY.
     source: str
@@ -58,19 +58,19 @@ def detect(transcript: Transcript, language: Language) -> list[Evidence]:
     Loads the detectors of the language first, which takes a few seconds
     the first time. Raises DetectorsError if one of them does not load."""
 
-    detectors = [detector for detector in language.detectors if detector.available]
-    for detector in detectors:
+    for detector in language.detectors:
         if detector.load:
             try:
                 detector.load()
             except Exception as error:
                 reason = str(error)[:300] or type(error).__name__
                 raise DetectorsError(t("detection.load_failed", error=reason)) from error
-    return findings(claims(transcript, detectors), transcript)
+    return findings(claims(transcript, language.detectors), transcript)
 
 
 def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Evidence]:
-    """What the detectors say of each turn, on whole words. A detector
+    """What the detectors say of each turn, on whole words. An answer that
+    is less sure than its detector's threshold is not heard, and a detector
     that says the same of the same words twice is heard once."""
 
     detectors = tuple(detectors)
@@ -78,6 +78,8 @@ def claims(transcript: Transcript, detectors: Iterable[Detector]) -> list[Eviden
     for turn in transcript.turns:
         for detector in detectors:
             for item in detector.read(turn.text):
+                if abs(item.score) < detector.threshold:
+                    continue
                 first, count = words_in_range(turn, item.start, item.stop)
                 if not count:
                     continue
@@ -108,13 +110,13 @@ def findings(claims: Iterable[Evidence], transcript: Transcript) -> list[Evidenc
     for span, same_words in together.items():
         support: dict[str, float] = {}
         for claim in same_words:
-            support[_base(claim.category)] = support.get(_base(claim.category), 0.0) + claim.score
+            support[base(claim.category)] = support.get(base(claim.category), 0.0) + claim.score
         # The categories something speaks for. On a tie, the one claimed first.
-        claimed = dict.fromkeys(_base(claim.category) for claim in same_words if claim.score > 0)
+        claimed = dict.fromkeys(base(claim.category) for claim in same_words if claim.score > 0)
         category = max(claimed, key=support.get, default=None)
         if category is None or support[category] <= 0:
             continue
-        because = tuple(claim for claim in same_words if _base(claim.category) == category)
+        because = tuple(claim for claim in same_words if base(claim.category) == category)
         candidates.append(
             Evidence(
                 span,
@@ -157,12 +159,6 @@ def open_findings(interview: Interview, findings: list[Evidence]) -> list[Eviden
     ]
 
 
-def _base(category: str) -> str:
-    """The category without its kind: "place:city" → "place"."""
-
-    return category.split(":")[0]
-
-
 def _repeats(transcript: Transcript, found: list[Evidence], taken: Iterable[tuple[int, int]]) -> list[Evidence]:
     """A wording found once is a finding wherever the same words occur,
     letter for letter, in any turn; `taken` are the words (turn, index)
@@ -185,12 +181,12 @@ def _repeats(transcript: Transcript, found: list[Evidence], taken: Iterable[tupl
 
     taken = set(taken)
     repeats = []
-    for place, turn in enumerate(transcript.turns):
+    for turn_index, turn in enumerate(transcript.turns):
         words = [bare(word.text) for word in turn.words]
         for first, word in enumerate(words):
             for wording in starting.get(word, ()):
                 last = first + len(wording) - 1
-                here = {(place, index) for index in range(first, last + 1)}
+                here = {(turn_index, index) for index in range(first, last + 1)}
                 if tuple(words[first : last + 1]) != wording or taken & here:
                     continue
                 sample = samples[wording]

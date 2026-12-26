@@ -5,11 +5,12 @@
    whether a menu is open; whether the caret is in the search field; in proofreading, whether the caret is in a turn,
    whether words are selected there, whether there is a recording to play,
    and whether the keyboard is a Mac's, where the keys that delete are
-   written otherwise; in anonymization, whether a field of the key is being typed in,
+   written otherwise; in anonymization, whether a field of the anonymization
+   key is being typed in,
    whether there is an undecided group to go to (`more`), and the selected
    group, if any: whether somebody decided on it, whether it was left
-   visible, how many new places it has, and whether a speaker's name is in
-   it.
+   visible, how many new occurrences it has, and whether a speaker's name is
+   in it.
 
    A key that would do nothing here has no hint.
 
@@ -37,7 +38,8 @@ export function hintsFor(where){
   const next = where.more ? [hint("hint.anon.next")] : [];
   if (!group) return [...next, hint("hint.anon.select_words"), hint("hint.anon.chip_menu")];
   /* Enter never changes a decision that was made: on a decided group it
-     only takes its new places in. A speaker's name cannot be thrown out. */
+     only takes its new occurrences in. A speaker's name cannot be thrown
+     out. */
   const enter = !group.decided ? [hint("hint.anon.mask")]
     : group.fresh ? [hint("hint.anon.take_in", group.fresh)] : [];
   return [
