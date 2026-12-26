@@ -32,7 +32,6 @@ from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
 from alumenans.storage import cipher
 from alumenans.storage.study_store import StudyError
-from alumenans.transcription.core import TranscriptionError
 
 log = logging.getLogger(__name__)
 
@@ -153,7 +152,7 @@ class Refused(Exception):
 
 # Exceptions whose message is written for the user. Code that an operation
 # calls raises them.
-SAID_TO_THE_PERSON = (Refused, StudyError, MediaError, TranscriptionError, DetectorsError, cipher.CipherError)
+SAID_TO_THE_PERSON = (Refused, StudyError, MediaError, DetectorsError, cipher.CipherError)
 
 
 @dataclass(frozen=True)

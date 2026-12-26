@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 452" width="880" height="452" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">One minute of a recording at each stage of transcription</title>
+  <desc id="desc">A time axis runs from 0 to 60 seconds, with five rows under it. Speech, found by the audio stage: three ranges, with pauses at 18 and at 43.5 seconds. Chunks, cut by recognition: the first chunk ends at the pause at 18 seconds; the second ends after 20 seconds in the middle of speech, and the third begins 1.2 seconds before that, so the two overlap; the pause at 43.5 seconds is inside the third chunk. Words, read by recognition from each chunk: a row of short bars inside the speech ranges. Speakers, from diarization: speaker 1 until 7.5 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. Turns: four runs of words, each in the color of its speaker. The second turn crosses both chunk boundaries, and the third turn crosses the pause at 43.5 seconds.</desc>
+  <defs>
+    <style>
+      .name   { font-size: 15px; font-weight: 700; fill: #1f2937; }
+      .row    { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #6b7280; }
+      .module { font-size: 12px; fill: #6b7280; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .note   { font-size: 12px; fill: #4b5563; }
+      .tick   { font-size: 11px; fill: #6b7280; }
+      .axis   { stroke: #c5c9d1; stroke-width: 1; }
+      .guide  { stroke: #c5c9d1; stroke-width: 1; stroke-dasharray: 3 4; }
+      .speech { fill: #e5e7eb; stroke: #9aa1ad; stroke-width: 1.2; }
+      .chunk  { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; }
+      .label  { font-size: 12px; fill: #1f2937; }
+      .shared { fill: #b45309; fill-opacity: 0.22; }
+      .cut    { font-size: 12px; fill: #b45309; }
+      .lead   { fill: none; stroke: #b45309; stroke-width: 1.2; }
+      .word   { fill: none; stroke: #9aa1ad; stroke-width: 12; }
+      .one    { fill: #e8f0fe; stroke: #3b6fd4; stroke-width: 1.5; }
+      .two    { fill: #fff3d6; stroke: #c98a10; stroke-width: 1.5; }
+      .said1  { fill: none; stroke: #3b6fd4; stroke-width: 12; }
+      .said2  { fill: none; stroke: #c98a10; stroke-width: 12; }
+      .turn   { fill: none; stroke: #1f2937; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <!-- Card: keeps the diagram readable on light and dark pages alike. -->
+  <rect x="0.5" y="0.5" width="879" height="451" rx="14" fill="#ffffff" stroke="#d9dce3"/>
+  <text class="name" x="40" y="44">One minute of a recording at each stage</text>
+
+  <path class="axis" d="M160 72H838"/>
+  <path class="axis" d="M160 68v8"/><text class="tick" x="160" y="62" text-anchor="middle">0 s</text>
+  <path class="axis" d="M273 68v8"/><text class="tick" x="273" y="62" text-anchor="middle">10 s</text>
+  <path class="axis" d="M386 68v8"/><text class="tick" x="386" y="62" text-anchor="middle">20 s</text>
+  <path class="axis" d="M499 68v8"/><text class="tick" x="499" y="62" text-anchor="middle">30 s</text>
+  <path class="axis" d="M612 68v8"/><text class="tick" x="612" y="62" text-anchor="middle">40 s</text>
+  <path class="axis" d="M725 68v8"/><text class="tick" x="725" y="62" text-anchor="middle">50 s</text>
+  <path class="axis" d="M838 68v8"/><text class="tick" x="838" y="62" text-anchor="middle">60 s</text>
+  <path class="guide" d="M364.5 142V392"/>
+  <path class="guide" d="M587.1 142V392"/>
+
+  <text class="row" x="40" y="104">SPEECH</text><text class="module" x="40" y="120">audio</text>
+  <rect class="speech" x="171.3" y="92" width="186.5" height="20" rx="3"/>
+  <rect class="speech" x="371.3" y="92" width="274.6" height="20" rx="3"/>
+  <rect class="speech" x="657.2" y="92" width="163.9" height="20" rx="3"/>
+  <text class="note" x="364.5" y="130" text-anchor="middle">pause</text><text class="note" x="651.5" y="130" text-anchor="middle">pause</text>
+
+  <text class="row" x="40" y="168">CHUNKS</text><text class="module" x="40" y="184">recognition</text>
+  <rect class="chunk" x="167.9" y="152" width="193.2" height="20" rx="3"/><text class="label" x="264.5" y="166" text-anchor="middle">chunk 1</text>
+  <rect class="chunk" x="367.9" y="152" width="226.0" height="20" rx="3"/><text class="label" x="480.9" y="166" text-anchor="middle">chunk 2</text>
+  <rect class="chunk" x="580.4" y="176" width="244.0" height="20" rx="3"/><text class="label" x="702.4" y="190" text-anchor="middle">chunk 3</text>
+  <rect class="shared" x="580.4" y="152" width="13.5" height="44"/>
+  <path class="lead" d="M364.5 176v30"/><text class="cut" x="358.5" y="218" text-anchor="end">cut at a pause</text>
+  <path class="lead" d="M587.1 198v8"/><text class="cut" x="593.1" y="218">cut through speech: the chunks overlap,</text><text class="cut" x="593.1" y="233">and the words of the overlap are taken once</text>
+
+  <text class="row" x="40" y="266">WORDS</text><text class="module" x="40" y="282">recognition</text>
+  <path class="word" d="M171.3 262h4.4M177.3 262h3.0M181.9 262h4.1M187.6 262h6.3M195.5 262h4.7M201.8 262h4.1M207.5 262h5.7M214.8 262h5.9M222.3 262h1.9M225.8 262h6.3M233.7 262h2.6M237.9 262h2.5M242 262h6.2M249.8 262h1.9M253.3 262h3.4M258.3 262h1.7M261.6 262h1.9M265.1 262h4.7M271.4 262h6.0M279 262h5.4M286 262h5.1M292.7 262h1.8M296.1 262h4.5M302.2 262h4.0M307.8 262h2.5M311.9 262h5.8M319.3 262h1.9M322.8 262h5.4M329.8 262h2.2M333.6 262h1.7M336.9 262h5.0M343.5 262h5.0M350.1 262h5.7M371.3 262h5.5M378.4 262h5.5M385.5 262h5.1M392.2 262h1.7M395.5 262h3.2M400.3 262h2.3M404.2 262h4.7M410.5 262h3.3M415.4 262h3.0M420 262h5.3M426.9 262h3.1M431.6 262h5.7M438.9 262h4.2M444.7 262h2.5M448.8 262h3.8M454.2 262h4.3M460.1 262h3.5M465.2 262h3.0M469.8 262h5.5M476.9 262h4.4M482.9 262h3.3M487.8 262h5.0M494.4 262h4.3M500.3 262h3.5M505.4 262h4.3M511.3 262h2.6M515.5 262h2.0M519.1 262h4.4M525.1 262h4.0M530.7 262h3.8M536.1 262h2.9M540.6 262h3.7M545.9 262h2.0M549.5 262h5.2M556.3 262h2.5M560.4 262h2.2M564.2 262h5.6M571.4 262h4.4M577.4 262h4.5M583.5 262h6.0M591.1 262h2.7M595.4 262h3.9M600.9 262h3.4M605.9 262h4.6M612.1 262h4.8M618.5 262h2.6M622.7 262h2.5M626.8 262h4.5M632.9 262h1.6M636.1 262h2.9M640.6 262h3.7M657.2 262h5.2M664 262h3.6M669.2 262h3.3M674.1 262h4.0M679.7 262h2.8M684.1 262h2.9M688.6 262h5.6M695.8 262h2.9M700.3 262h4.4M706.3 262h1.8M709.7 262h5.7M717 262h4.9M723.5 262h3.7M728.8 262h2.4M732.8 262h5.4M739.8 262h3.0M744.4 262h2.6M748.6 262h3.7M753.9 262h5.3M760.8 262h3.2M765.6 262h1.6M768.8 262h3.6M774 262h2.1M777.7 262h6.2M785.5 262h2.9M790 262h4.3M795.9 262h4.4M801.9 262h5.8M809.3 262h5.0M815.9 262h3.6"/>
+
+  <text class="row" x="40" y="314">SPEAKERS</text><text class="module" x="40" y="330">diarization</text>
+  <rect class="one" x="171.3" y="300" width="73.5" height="22" rx="3"/><text class="label" x="208.1" y="315" text-anchor="middle">speaker 1</text>
+  <rect class="two" x="244.8" y="300" width="367.2" height="22" rx="3"/><text class="label" x="428.4" y="315" text-anchor="middle">speaker 2</text>
+  <rect class="one" x="612" y="300" width="79.1" height="22" rx="3"/><text class="label" x="651.5" y="315" text-anchor="middle">speaker 1</text>
+  <rect class="two" x="691.1" y="300" width="130.0" height="22" rx="3"/><text class="label" x="756.1" y="315" text-anchor="middle">speaker 2</text>
+
+  <text class="row" x="40" y="366">TURNS</text><text class="module" x="40" y="382">turns</text>
+  <path class="said1" d="M171.3 362h4.4M177.3 362h3.0M181.9 362h4.1M187.6 362h6.3M195.5 362h4.7M201.8 362h4.1M207.5 362h5.7M214.8 362h5.9M222.3 362h1.9M225.8 362h6.3M233.7 362h2.6M237.9 362h-0.3"/>
+  <rect class="turn" x="168.9" y="350" width="71.1" height="24" rx="4"/>
+  <path class="said2" d="M242 362h6.2M249.8 362h1.9M253.3 362h3.4M258.3 362h1.7M261.6 362h1.9M265.1 362h4.7M271.4 362h6.0M279 362h5.4M286 362h5.1M292.7 362h1.8M296.1 362h4.5M302.2 362h4.0M307.8 362h2.5M311.9 362h5.8M319.3 362h1.9M322.8 362h5.4M329.8 362h2.2M333.6 362h1.7M336.9 362h5.0M343.5 362h5.0M350.1 362h5.7M371.3 362h5.5M378.4 362h5.5M385.5 362h5.1M392.2 362h1.7M395.5 362h3.2M400.3 362h2.3M404.2 362h4.7M410.5 362h3.3M415.4 362h3.0M420 362h5.3M426.9 362h3.1M431.6 362h5.7M438.9 362h4.2M444.7 362h2.5M448.8 362h3.8M454.2 362h4.3M460.1 362h3.5M465.2 362h3.0M469.8 362h5.5M476.9 362h4.4M482.9 362h3.3M487.8 362h5.0M494.4 362h4.3M500.3 362h3.5M505.4 362h4.3M511.3 362h2.6M515.5 362h2.0M519.1 362h4.4M525.1 362h4.0M530.7 362h3.8M536.1 362h2.9M540.6 362h3.7M545.9 362h2.0M549.5 362h5.2M556.3 362h2.5M560.4 362h2.2M564.2 362h5.6M571.4 362h4.4M577.4 362h4.5M583.5 362h6.0M591.1 362h2.7M595.4 362h3.9M600.9 362h3.4M605.9 362h-0.2"/>
+  <rect class="turn" x="239.6" y="350" width="368.5" height="24" rx="4"/>
+  <path class="said1" d="M612.1 362h4.8M618.5 362h2.6M622.7 362h2.5M626.8 362h4.5M632.9 362h1.6M636.1 362h2.9M640.6 362h3.7M657.2 362h5.2M664 362h3.6M669.2 362h3.3M674.1 362h4.0M679.7 362h2.8M684.1 362h-0.3"/>
+  <rect class="turn" x="609.7" y="350" width="76.5" height="24" rx="4"/>
+  <path class="said2" d="M688.6 362h5.6M695.8 362h2.9M700.3 362h4.4M706.3 362h1.8M709.7 362h5.7M717 362h4.9M723.5 362h3.7M728.8 362h2.4M732.8 362h5.4M739.8 362h3.0M744.4 362h2.6M748.6 362h3.7M753.9 362h5.3M760.8 362h3.2M765.6 362h1.6M768.8 362h3.6M774 362h2.1M777.7 362h6.2M785.5 362h2.9M790 362h4.3M795.9 362h4.4M801.9 362h5.8M809.3 362h5.0M815.9 362h-0.2"/>
+  <rect class="turn" x="686.2" y="350" width="131.9" height="24" rx="4"/>
+  <text class="note" x="160" y="412">A turn is a run of words with one speaker. The second turn crosses both chunk boundaries,</text>
+  <text class="note" x="160" y="428">and the third turn crosses a pause: neither shows in the transcript.</text>
+</svg>

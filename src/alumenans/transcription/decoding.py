@@ -1,7 +1,7 @@
 """From the speech model's table to words.
 
 For a chunk of audio the speech model gives a table: for every frame (40 ms
-for GigaAM; the model says)
+for GigaAM; the model says how long)
 the log-probability of each piece of its vocabulary, a piece being a letter,
 a few letters or a mark, and one of them the blank that stands for "nothing
 new here". The text is read off the table by taking the most probable piece
@@ -10,18 +10,16 @@ of each frame and writing a piece once for each run of frames that holds it.
 The table says more than the text, and it is gone once transcription ends.
 So two things are taken from it here and kept with each word: how sure the
 model was of the word, and what else it might have written in its place.
-
-Only the transcription worker imports this module: it needs numpy.
 """
 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Mapping, Sequence
 
 import numpy as np
 
-from alumenans.transcription.core import TimedWord, clean_recognized_text
 from alumenans.text import bare
 
 # A word's other wordings are kept down to this probability, relative to
@@ -33,6 +31,21 @@ ALTERNATIVE_FLOOR = 0.01
 BEAM_WIDTH = 24
 PIECES_PER_FRAME = 6
 PIECE_FLOOR = -9.0
+
+
+@dataclass(frozen=True)
+class TimedWord:
+    """A word as the speech model wrote it, with the time at which it is
+    heard in the recording, in seconds."""
+
+    start: float
+    end: float
+    text: str
+    # How sure the speech model was of the word, from 0 to 1.
+    confidence: float | None = None
+    # The model's other wordings for the word's stretch of audio, most
+    # probable first, each with its probability relative to this wording.
+    alternatives: tuple[tuple[str, float], ...] = ()
 
 
 def recognized_words(
@@ -63,7 +76,7 @@ def recognized_words(
 
     words: list[TimedWord] = []
     for group, stop in _word_groups(pieces):
-        text = clean_recognized_text("".join(pieces[place] for place in group).lstrip())
+        text = "".join(pieces[place] for place in group).strip()
         if not text:
             continue
         first = int(frames[group[0]])

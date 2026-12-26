@@ -231,10 +231,8 @@ def transcribe(case: Case) -> str:
         "--output", str(output),
         "--speakers", str(case.speakers),
     ]
-    # The worker's stdout is its progress protocol; it is of no use here. A
-    # pipe, not the null device: the worker reconfigures its stdout, and
-    # that fails on /dev/null.
-    finished = subprocess.run(command, env=jobs.environment(), stdout=subprocess.PIPE, check=False)
+    # The worker's stdout is its progress protocol; it is of no use here.
+    finished = subprocess.run(command, env=jobs.environment(), stdout=subprocess.DEVNULL, check=False)
     if finished.returncode != 0 or not output.is_file():
         raise CorpusError(
             f"{case.name}: transcription failed (exit code {finished.returncode}). "

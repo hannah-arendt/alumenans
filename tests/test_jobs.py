@@ -200,6 +200,40 @@ class JobTests(unittest.TestCase):
                 time.sleep(0.01)
 
 
+# A child that reports through the private channel while libraries print.
+CHANNEL_CHILD = r'''
+import os
+from alumenans import jobs
+
+reporter = jobs.Reporter(jobs.open_channel())
+print("a library talking through Python")
+os.write(1, b"a native library writing to descriptor 1\n")
+reporter.result(transcript={"text": "Меня зовут Мария."})
+'''
+
+
+class ChannelTests(unittest.TestCase):
+    def test_what_a_library_prints_cannot_land_in_a_report(self):
+        import json
+        import subprocess
+
+        answer = subprocess.run(
+            [sys.executable, "-c", CHANNEL_CHILD],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=jobs.environment(),
+            timeout=60,
+        )
+
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        lines = answer.stdout.splitlines()
+        self.assertEqual(len(lines), 1, answer.stdout)
+        self.assertEqual(json.loads(lines[0])["transcript"]["text"], "Меня зовут Мария.")
+        self.assertIn("a library talking through Python", answer.stderr)
+        self.assertIn("a native library writing to descriptor 1", answer.stderr)
+
+
 class ChildStartTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "symlinked interpreters are a POSIX venv thing")
     def test_a_venv_symlink_is_not_followed(self):

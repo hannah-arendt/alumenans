@@ -25,7 +25,7 @@ from alumenans.session import (
 from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
 from alumenans.study.study import Forgotten, Study, Unstarted, Worked, located
-from alumenans.transcription.core import validate_speaker_count
+from alumenans.transcription import MAX_SPEAKERS, MIN_SPEAKERS
 
 log = logging.getLogger(__name__)
 
@@ -257,7 +257,8 @@ def _transcribe(
     stopped the transcription."""
 
     study = state.study
-    speakers = validate_speaker_count(speakers)
+    if not MIN_SPEAKERS <= speakers <= MAX_SPEAKERS:
+        raise Refused(t("transcription.speaker_count"))
     job = _transcriber(list(recording.paths), study.language.code, speakers)
     transcribing = Transcribing(study, recording, job, name)
 

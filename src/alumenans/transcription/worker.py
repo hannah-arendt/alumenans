@@ -1,1112 +1,121 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""Separate process for local transcription of interviews.
+"""The process that transcribes one recording.
 
-It reports to the app as a job does (see `alumenans.jobs`): JSON lines on
-stdout, the finished transcript included. The transcript goes to the app as
-one "result" message, never through a file, so no plaintext copy of the
-interview is left on disk (a crash or a kill would leave a temporary file
-behind). Everything else, including what libraries print, goes to stderr;
-see `jobs.open_channel`.
+    python -m alumenans.transcription.worker --language ru transcribe rec.m4a
 
-For use from the command line, --output still writes the result to a file.
+It reports as a job does (see `alumenans.jobs`): JSON lines on standard
+output. The transcript is sent in the "result" message and is not written to
+a file, so that no unencrypted copy of the interview is left on disk. With
+`--output`, for use from the command line, it is written to that file
+instead.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
-import re
-import shutil
-import subprocess
 import sys
-import threading
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Sequence
 
 from alumenans import jobs, languages, media, models
+from alumenans.i18n import t
 from alumenans.media import MediaError
 from alumenans.models import Speech
-from alumenans.transcription.core import (
-    MAX_SPEAKERS,
-    MIN_SPEAKERS,
-    TARGET_SAMPLE_RATE,
-    DiarizedSpan,
-    TimedWord,
-    TranscriptResult,
-    TranscriptTurn,
-    TranscriptionCancelled,
-    TranscriptionError,
-    assign_turn_identifiers,
-    merge_speaker_spans,
-    plan_asr_chunks,
-    renumber_speakers,
-    speaker_for_timed_word,
-    split_timed_words_into_phrases,
-    frames_to_spans,
-    glue_chunk_words,
-    validate_speaker_count,
-    viterbi_path,
-    words_to_transcript_turns,
-)
-from alumenans.i18n import t
+from alumenans.transcription import MAX_SPEAKERS, MIN_SPEAKERS, Report, TranscriptionError
+from alumenans.transcription import audio, diarization, recognition
+from alumenans.transcription.audio import SAMPLE_RATE
+from alumenans.transcription.turns import Turn, turns_of
 
+log = logging.getLogger(__name__)
 
-ASR_TARGET_SECONDS = 20.0
-ASR_MINIMUM_SECONDS = 16.0
-ASR_MAXIMUM_SECONDS = 24.0
-ASR_MINIMUM_SILENCE_SECONDS = 0.6
-ASR_FORCED_OVERLAP_SECONDS = 1.2
-ASR_BOUNDARY_PADDING_SECONDS = 0.3
-DIARIZATION_MINIMUM_WINDOW_SECONDS = 0.8
-DIARIZATION_MINIMUM_SILENCE_MS = 600
-
-# The share of the whole job that each stage takes: where it starts and
-# where it ends, as fractions of the whole.
-PROGRESS_RANGES = {
-    "audio": (0.02, 0.10),
-    # Recognition and voice separation run at the same time and report as
-    # one stage, "listening". Each also reports under its own name when it
-    # runs alone.
-    "listening": (0.10, 1.0),
-    "speakers": (0.10, 0.42),
-    "speech": (0.42, 1.0),
-}
-
-
-def _configure_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is not None:
-            reconfigure(encoding="utf-8", errors="replace")
+# The fraction of the whole job at which decoding ends, and the one at which
+# recognition ends when diarization follows it. Diarization took about twice
+# as long as recognition where it was measured.
+AUDIO_END = 0.05
+RECOGNITION_END = 0.40
 
 
 @dataclass(frozen=True)
-class ModelPaths:
-    """Where the models of one transcription lie: the speech model of the
-    recording's language, and the two that no language is in."""
+class Transcription:
+    """What a transcription gives: the duration of the recording, in
+    seconds, and its turns."""
 
-    speech: Speech
+    duration: float
+    turns: tuple[Turn, ...]
 
-    @property
-    def asr(self) -> Path:
-        return self.speech.model.folder
+    def as_json(self) -> dict:
+        """Returns the transcription as it is sent to the app and written
+        to a file. A turn carries its start, its end and its text besides
+        its words, for a reader that does not need the words."""
 
-    @property
-    def vad(self) -> Path:
-        return models.SPEECH_FINDER.folder
-
-    @property
-    def embedding_model(self) -> Path:
-        return models.VOICES.folder / models.VOICE_FILE
-
-    def ready(self) -> bool:
-        return not models.missing((*models.SHARED, self.speech.model))
-
-
-class JsonProgress:
-    """Reports the transcription to the app.
-
-    The code of the transcription reports each stage on its own: the
-    stage, a sentence for the user, and how far that stage is. This class
-    turns that into a job's report: the sentence, and the fraction of the
-    whole job."""
-
-    def __init__(self, stream=None) -> None:
-        _configure_stdio()
-        self._reporter = jobs.Reporter(stream)
-
-    def send(self, event: dict) -> None:
-        self._reporter.send(event)
-
-    def emit(
-        self,
-        stage: str,
-        message: str,
-        fraction: float | None = None,
-        **details,
-    ) -> None:
-        """Reports that `stage` has come as far as `fraction` of itself.
-        `details` are for the classes that wrap this one, and are not sent."""
-
-        overall = None
-        if fraction is not None:
-            start, end = PROGRESS_RANGES[stage]
-            overall = start + (end - start) * max(0.0, min(1.0, float(fraction)))
-        self._reporter.progress(message, overall)
-
-    def result(self, result: TranscriptResult, output: Path | None = None) -> None:
-        """Reports the finished transcript: in the message itself, unless
-        it went to a file."""
-
-        fields = {
-            "duration": result.duration,
-            "speakers": len({turn.speaker for turn in result.turns}),
-            "turns": len(result.turns),
+        return {
+            "duration": self.duration,
+            "turns": [
+                {
+                    "speaker": turn.speaker,
+                    "start": turn.start,
+                    "end": turn.end,
+                    "text": turn.text,
+                    "words": [asdict(word) for word in turn.words],
+                }
+                for turn in self.turns
+            ],
         }
-        if output is None:
-            fields["transcript"] = result.to_dict()
-        else:
-            fields["output"] = str(output)
-        self._reporter.result(**fields)
 
-    def error(self, message: str) -> None:
-        self._reporter.error(message)
 
-
-# Says whether a stage should stop, because the stage that runs beside it
-# has failed.
-CancelCallback = Callable[[], bool]
-
-
-def get_ffmpeg_executable() -> Path:
-    configured = os.environ.get("TRANSCRIBER_FFMPEG")
-    if configured and Path(configured).is_file():
-        return Path(configured).resolve()
-
-    try:
-        import imageio_ffmpeg
-
-        bundled = Path(imageio_ffmpeg.get_ffmpeg_exe())
-        if bundled.is_file():
-            return bundled.resolve()
-    except Exception:
-        pass
-
-    system = shutil.which("ffmpeg")
-    if system:
-        return Path(system).resolve()
-    raise TranscriptionError(t("transcription.no_ffmpeg"))
-
-
-def _cancelled(cancel: CancelCallback | None) -> bool:
-    return bool(cancel and cancel())
-
-
-# ffmpeg writes the decoded sound straight into this process, never to a file:
-# a decoded interview lying in a temp folder is the conversation in the clear,
-# and a crash or a kill would leave it behind.
-_PCM_CHUNK = 1 << 20  # bytes per read from ffmpeg's stdout
-# ffmpeg's -progress lines: "key=value" with a lowercase key.
-_PROGRESS_LINE = re.compile(r"^[a-z0-9_]+=")
-
-
-class PcmBuffer:
-    """16 kHz mono float32 samples, filled straight from ffmpeg.
-
-    Allocated once from the expected duration and converted chunk by chunk,
-    so a two-hour interview costs one float32 copy (~460 MB) rather than
-    raw bytes plus float32 side by side. Every part of a split recording
-    goes into the same buffer, one after another."""
-
-    def __init__(self, expected_seconds: float | None = None) -> None:
-        import numpy as np
-
-        capacity = int((expected_seconds or 0) * TARGET_SAMPLE_RATE * 1.01) + TARGET_SAMPLE_RATE
-        self._samples = np.empty(capacity, dtype="float32")
-        self.length = 0
-        self._odd = b""
-
-    def write(self, chunk: bytes) -> None:
-        import numpy as np
-
-        data = self._odd + chunk
-        usable = len(data) - len(data) % 2
-        self._odd = data[usable:]
-        if not usable:
-            return
-        values = np.frombuffer(data[:usable], dtype="<i2")
-        end = self.length + len(values)
-        if end > len(self._samples):
-            # The duration was a guess (or unknown): grow by half again.
-            grown = np.empty(max(end, int(len(self._samples) * 1.5)), dtype="float32")
-            grown[: self.length] = self._samples[: self.length]
-            self._samples = grown
-        np.multiply(values, 1 / 32768.0, out=self._samples[self.length : end], casting="unsafe")
-        self.length = end
-
-    def end_part(self) -> None:
-        # A part never ends mid-sample; a stray byte is dropped, not carried over.
-        self._odd = b""
-
-    @property
-    def seconds(self) -> float:
-        return self.length / TARGET_SAMPLE_RATE
-
-    def samples(self):
-        return self._samples[: self.length]
-
-
-def decode_media(
-    source: Path,
-    target: PcmBuffer,
-    *,
-    duration: float | None,
-    progress: JsonProgress,
-) -> None:
-    """Decodes one file into the buffer: 16 kHz, mono, 16-bit, via a pipe."""
-
-    ffmpeg = get_ffmpeg_executable()
-    command = [
-        str(ffmpeg),
-        "-nostdin",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-        str(source),
-        "-map",
-        "0:a:0",
-        "-vn",
-        "-map_metadata",
-        "-1",
-        "-ac",
-        "1",
-        "-ar",
-        str(TARGET_SAMPLE_RATE),
-        "-c:a",
-        "pcm_s16le",
-        "-f",
-        "s16le",
-        # Progress and errors share stderr; the sound has stdout to itself.
-        "-progress",
-        "pipe:2",
-        "-nostats",
-        "pipe:1",
-    ]
-    process = subprocess.Popen(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        creationflags=jobs.CREATE_NO_WINDOW,
-    )
-    errors: list[str] = []
-    before = target.seconds
-
-    def read_stderr() -> None:
-        # Read all the time, beside the sound: a full stderr pipe would stall
-        # ffmpeg, and with it the read of stdout below.
-        last_reported = -1.0
-        assert process.stderr is not None
-        for raw in process.stderr:
-            line = raw.decode("utf-8", "replace").strip()
-            if not _PROGRESS_LINE.match(line):
-                if line:
-                    errors.append(line)
-                    del errors[:-20]
-                continue
-            key, _, value = line.partition("=")
-            if key not in {"out_time_us", "out_time_ms"}:
-                continue
-            try:
-                current = int(value) / 1_000_000
-            except ValueError:
-                continue
-            if current - last_reported < 0.05:
-                continue
-            last_reported = current
-            progress.emit(
-                "audio",
-                t("transcription.preparing_audio"),
-                current / duration if duration else None,
-                processed_seconds=current,
-                total_seconds=duration,
-            )
-
-    reader = threading.Thread(target=read_stderr, daemon=True)
-    reader.start()
-    try:
-        assert process.stdout is not None
-        while True:
-            chunk = process.stdout.read1(_PCM_CHUNK)
-            if not chunk:
-                break
-            target.write(chunk)
-        return_code = process.wait()
-        reader.join(timeout=5)
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-        target.end_part()
-
-    if return_code:
-        text = "\n".join(errors)
-        if "matches no streams" in text or "does not contain any stream" in text:
-            raise TranscriptionError(t("transcription.no_audio_track"))
-        detail = errors[-1] if errors else t("transcription.unknown_error")
-        raise TranscriptionError(t("transcription.audio_failed", detail=detail))
-    if target.seconds <= before:
-        raise TranscriptionError(t("transcription.audio_empty"))
-    progress.emit("audio", t("transcription.audio_ready"), 1.0)
-
-
-def decode_media_parts(
-    sources: Sequence[Path],
-    *,
-    duration: float | None,
-    progress: JsonProgress,
-):
-    """Prepares the parts of one recording as a single continuous sound.
-
-    Interviews get interrupted: the phone died, someone stepped out for a
-    smoke, storage ran out. The conversation is still one, though, and it
-    has to be transcribed as a whole; otherwise the second part gets its
-    own «Спикер 1» and «Спикер 2» ("Speaker 1", "Speaker 2"), unrelated to
-    the first part's, and turn numbering starts over.
-
-    Returns the samples and the start time of each part in them: the start
-    times find the right file when the person wants to listen to something
-    again."""
-
-    parts = [Path(item) for item in sources]
-    if not parts:
-        raise TranscriptionError(t("transcription.no_files"))
-    target = PcmBuffer(duration)
-    if len(parts) == 1:
-        decode_media(parts[0], target, duration=duration, progress=progress)
-        return target.samples(), [0.0]
-
-    lengths = [media.duration(part) or 0.0 for part in parts]
-    total = sum(lengths) or None
-    offsets: list[float] = []
-    for index, part in enumerate(parts):
-        offsets.append(target.seconds)
-        decode_media(
-            part,
-            target,
-            duration=lengths[index] or None,
-            progress=_PartProgress(progress, sum(lengths[:index]), total),
-        )
-    progress.emit("audio", t("transcription.parts_joined"), 1.0)
-    return target.samples(), offsets
-
-
-class _PartProgress:
-    """Reports a part's preparation as a share of the whole recording."""
-
-    def __init__(self, progress: JsonProgress, done: float, total: float | None):
-        self._progress = progress
-        self._done = done
-        self._total = total
-
-    def emit(self, stage, message, fraction=None, **extra):
-        if self._total and extra.get("processed_seconds") is not None:
-            fraction = (self._done + extra["processed_seconds"]) / self._total
-            extra["processed_seconds"] = self._done + extra["processed_seconds"]
-            extra["total_seconds"] = self._total
-        elif self._total and fraction is not None:
-            fraction = None
-        self._progress.emit(stage, message, fraction, **extra)
-
-    def __getattr__(self, name):
-        return getattr(self._progress, name)
-
-
-def _load_diarization_vad(paths: ModelPaths):
-    _offline_model_environment()
-    import onnx_asr
-
-    return onnx_asr.load_vad(
-        "silero",
-        paths.vad,
-        providers=["CPUExecutionProvider"],
-    )
-
-
-def _diarization_speech_ranges(samples, vad) -> list[tuple[float, float]]:
-    import numpy as np
-
-    duration = len(samples) / TARGET_SAMPLE_RATE
-    batches = vad.segment_batch(
-        np.expand_dims(samples, axis=0),
-        np.asarray([len(samples)], dtype=np.int64),
-        TARGET_SAMPLE_RATE,
-        threshold=0.4,
-        neg_threshold=0.25,
-        min_speech_duration_ms=100,
-        max_speech_duration_s=max(30.0, duration + 1.0),
-        min_silence_duration_ms=DIARIZATION_MINIMUM_SILENCE_MS,
-        speech_pad_ms=0,
-    )
-    segments = next(batches, ())
-    return [
-        (start / TARGET_SAMPLE_RATE, end / TARGET_SAMPLE_RATE)
-        for start, end in segments
-        if end > start
-    ]
-
-
-# The voiceprint window and the step between windows. The step is smaller
-# than the window on purpose: Viterbi resegmentation finds a boundary more
-# precisely the denser the frames are.
-RESEGMENT_WINDOW_SECONDS = 1.5
-RESEGMENT_HOP_SECONDS = 0.5
-# How many times a difference in similarity outweighs the voice-switch
-# penalty. Cosine similarity varies within narrow limits, so it has to be
-# stretched.
-RESEGMENT_SCALE = 12.0
-RESEGMENT_SWITCH_PENALTY = 1.6
-
-
-def _resegmentation_frames(
-    speech_ranges: list[tuple[float, float]],
-    duration: float,
-) -> list[tuple[float, float]]:
-    """Dense overlapping windows inside speech.
-
-    Silence is skipped: a print of it is useless yet costs just as much time."""
-
-    frames: list[tuple[float, float]] = []
-    for start, end in speech_ranges:
-        position = start
-        while position < end - 0.3:
-            frames.append(
-                (
-                    max(0.0, position),
-                    min(duration, position + RESEGMENT_WINDOW_SECONDS),
-                )
-            )
-            position += RESEGMENT_HOP_SECONDS
-    return frames
-
-
-def _embedding_for_range(extractor, samples, start: float, end: float):
-    duration = len(samples) / TARGET_SAMPLE_RATE
-    if end - start < DIARIZATION_MINIMUM_WINDOW_SECONDS:
-        middle = (start + end) / 2
-        half = DIARIZATION_MINIMUM_WINDOW_SECONDS / 2
-        start = max(0.0, middle - half)
-        end = min(duration, middle + half)
-        if end - start < DIARIZATION_MINIMUM_WINDOW_SECONDS:
-            if start <= 0:
-                end = min(duration, DIARIZATION_MINIMUM_WINDOW_SECONDS)
-            else:
-                start = max(0.0, duration - DIARIZATION_MINIMUM_WINDOW_SECONDS)
-    return _normalized_embedding(
-        extractor,
-        samples[
-            max(0, int(start * TARGET_SAMPLE_RATE)) :
-            min(len(samples), int(end * TARGET_SAMPLE_RATE))
-        ],
-    )
-
-
-def _cluster_speaker_embeddings(
-    vectors,
-    *,
-    speaker_count: int,
-) -> list[int]:
-    import numpy as np
-    import sherpa_onnx
-
-    if len(vectors) < speaker_count:
-        raise TranscriptionError(
-            t("transcription.too_little_speech")
-        )
-    features = np.stack(vectors).astype(np.float32)
-    labels = [
-        int(label)
-        for label in sherpa_onnx.FastClustering(
-            sherpa_onnx.FastClusteringConfig(
-                num_clusters=speaker_count,
-                threshold=0.5,
-            )
-        )(features)
-    ]
-    if len(set(labels)) != speaker_count:
-        raise TranscriptionError(
-            t("transcription.speakers_unreliable")
-        )
-    return labels
-
-
-def diarize(
-    samples,
-    paths: ModelPaths,
-    *,
-    speaker_count: int,
-    progress: JsonProgress,
-    cancel: CancelCallback | None = None,
-) -> list[DiarizedSpan]:
-    speaker_count = validate_speaker_count(speaker_count)
-    progress.emit("speakers", t("transcription.separating_speakers"), 0.0)
-
-    vad = _load_diarization_vad(paths)
-    speech_ranges = _diarization_speech_ranges(samples, vad)
-    windows = _resegmentation_frames(
-        speech_ranges, len(samples) / TARGET_SAMPLE_RATE
-    )
-    if not windows:
-        raise TranscriptionError(t("transcription.no_speech"))
-
-    if speaker_count == 1:
-        # One voice: nothing to separate. The voiceprints would still be
-        # computed, though, and that is the longest part of the work; on an
-        # hour-long recording it takes more time than recognition itself.
-        # All speech is given to a single speaker, and from there on
-        # everything proceeds as usual.
-        span_start = min(span_start for span_start, _ in windows)
-        span_end = max(span_end for _, span_end in windows)
-        progress.emit("speakers", t("transcription.single_voice"), 1.0)
-        return [DiarizedSpan(start=span_start, end=span_end, speaker=1)]
-
-    extractor = _speaker_embedding_extractor(paths)
-    embedded_windows = []
-    vectors = []
-    for index, (start, end) in enumerate(windows):
-        if _cancelled(cancel):
-            raise TranscriptionCancelled(t("transcription.cancelled"))
-        vector = _embedding_for_range(extractor, samples, start, end)
-        if vector is not None:
-            embedded_windows.append((start, end))
-            vectors.append(vector)
-        progress.emit(
-            "speakers",
-            t("transcription.separating_speakers"),
-            0.05 + 0.85 * (index + 1) / len(windows),
-            processed_chunks=index + 1,
-            total_chunks=len(windows),
-        )
-
-    labels = _cluster_speaker_embeddings(
-        vectors,
-        speaker_count=speaker_count,
-    )
-
-    # Clustering answers the question "how many voices are here and what are
-    # they", but places the boundaries between them roughly, at the edges of
-    # its own windows. Viterbi refines the boundaries: it looks at the same
-    # prints, but frame by frame.
-    spans = _resegment(
-        vectors,
-        embedded_windows,
-        labels,
-        speaker_count=speaker_count,
-    )
-    spans = renumber_speakers(spans)
-    spans = merge_speaker_spans(spans)
-    progress.emit(
-        "speakers",
-        t("transcription.voices_separated"),
-        1.0,
-    )
-    return spans
-
-
-def _resegment(
-    vectors,
-    windows: list[tuple[float, float]],
-    labels: list[int],
-    *,
-    speaker_count: int,
-):
-    """Refines voice boundaries with one principle instead of a set of rules."""
-
-    import numpy as np
-
-    centroids = []
-    for speaker in range(speaker_count):
-        chosen = [
-            vector
-            for vector, label in zip(vectors, labels)
-            if label == speaker
-        ]
-        if not chosen:
-            return [
-                DiarizedSpan(start, end, label)
-                for (start, end), label in zip(windows, labels, strict=True)
-            ]
-        centroid = np.mean(chosen, axis=0)
-        length = float(np.linalg.norm(centroid))
-        centroids.append(centroid / length if length else centroid)
-
-    matrix = np.stack(vectors) @ np.stack(centroids).T
-    path = viterbi_path(
-        (matrix * RESEGMENT_SCALE).tolist(),
-        switch_penalty=RESEGMENT_SWITCH_PENALTY,
-    )
-    return frames_to_spans(windows, path, hop=RESEGMENT_HOP_SECONDS)
-
-
-def _offline_model_environment() -> None:
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-
-
-def _speech_ranges(samples, vad) -> list[tuple[float, float]]:
-    import numpy as np
-
-    duration = len(samples) / TARGET_SAMPLE_RATE
-    batches = vad.segment_batch(
-        np.expand_dims(samples, axis=0),
-        np.asarray([len(samples)], dtype=np.int64),
-        TARGET_SAMPLE_RATE,
-        threshold=0.4,
-        neg_threshold=0.25,
-        min_speech_duration_ms=100,
-        max_speech_duration_s=max(ASR_MAXIMUM_SECONDS + 1.0, duration + 1.0),
-        min_silence_duration_ms=ASR_MINIMUM_SILENCE_SECONDS * 1000,
-        speech_pad_ms=0,
-    )
-    segments = next(batches, ())
-    return [
-        (start / TARGET_SAMPLE_RATE, end / TARGET_SAMPLE_RATE)
-        for start, end in segments
-    ]
-
-
-def _speaker_embedding_extractor(paths: ModelPaths):
-    import sherpa_onnx
-
-    threads = max(1, min(4, (os.cpu_count() or 2) - 1))
-    config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
-        model=str(paths.embedding_model),
-        num_threads=threads,
-        provider="cpu",
-    )
-    if not config.validate():
-        raise TranscriptionError(t("transcription.embedding_failed"))
-    return sherpa_onnx.SpeakerEmbeddingExtractor(config)
-
-
-def _normalized_embedding(extractor, samples):
-    import numpy as np
-
-    if len(samples) < int(0.7 * TARGET_SAMPLE_RATE):
-        return None
-    stream = extractor.create_stream()
-    stream.accept_waveform(TARGET_SAMPLE_RATE, samples)
-    stream.input_finished()
-    if not extractor.is_ready(stream):
-        return None
-    vector = np.asarray(extractor.compute(stream), dtype=np.float32)
-    length = float(np.linalg.norm(vector))
-    return vector / length if length else None
-
-
-def _speaker_reference_ranges(
-    spans: list[DiarizedSpan],
-    *,
-    maximum_per_speaker: int = 3,
-) -> dict[int, list[tuple[float, float]]]:
-    grouped: dict[int, list[DiarizedSpan]] = {}
-    for span in spans:
-        if span.end - span.start >= 2.0:
-            grouped.setdefault(span.speaker, []).append(span)
-
-    references: dict[int, list[tuple[float, float]]] = {}
-    for speaker, candidates in grouped.items():
-        ranges = []
-        for span in sorted(
-            candidates,
-            key=lambda item: item.end - item.start,
-            reverse=True,
-        ):
-            duration = span.end - span.start
-            if duration >= 4.5:
-                middle = (span.start + span.end) / 2
-                start = middle - 2.0
-                end = middle + 2.0
-            else:
-                start = span.start + 0.15
-                end = span.end - 0.15
-            if end - start >= 1.7:
-                ranges.append((start, end))
-            if len(ranges) >= maximum_per_speaker:
-                break
-        if ranges:
-            references[speaker] = ranges
-    return references
-
-
-def refine_dialogue_speakers(
-    samples,
-    words: list[TimedWord],
-    spans: list[DiarizedSpan],
-    paths: ModelPaths,
-) -> list[int | None]:
-    """Rechecks the voice labels of short turns against the voiceprint."""
-
-    import numpy as np
-
-    phrases = split_timed_words_into_phrases(words)
-    overrides: list[int | None] = [None] * len(phrases)
-    candidates = [
-        (index, phrase)
-        for index, phrase in enumerate(phrases)
-        if phrase
-        and 0.35 <= phrase[-1].end - phrase[0].start <= 12.0
-        and len(
-            {
-                speaker_for_timed_word(word, spans)
-                for word in phrase
-            }
-        ) == 1
-    ]
-    if not candidates:
-        return overrides
-
-    try:
-        extractor = _speaker_embedding_extractor(paths)
-        centroids = {}
-        for speaker, ranges in _speaker_reference_ranges(spans).items():
-            vectors = []
-            for start, end in ranges:
-                vector = _normalized_embedding(
-                    extractor,
-                    samples[
-                        max(0, int(start * TARGET_SAMPLE_RATE)) :
-                        min(len(samples), int(end * TARGET_SAMPLE_RATE))
-                    ],
-                )
-                if vector is not None:
-                    vectors.append(vector)
-            if vectors:
-                centroid = np.mean(vectors, axis=0)
-                length = float(np.linalg.norm(centroid))
-                if length:
-                    centroids[speaker] = centroid / length
-        if len(centroids) < 2:
-            return overrides
-
-        for index, phrase in candidates:
-            vector = _embedding_for_range(
-                extractor,
-                samples,
-                phrase[0].start - 0.04,
-                phrase[-1].end + 0.04,
-            )
-            if vector is None:
-                continue
-            scores = sorted(
-                (
-                    (float(vector @ centroid), speaker)
-                    for speaker, centroid in centroids.items()
-                ),
-                reverse=True,
-            )
-            best_score, best_speaker = scores[0]
-            second_score = scores[1][0]
-            current_speaker = speaker_for_timed_word(phrase[-1], spans)
-            current_score = next(
-                (score for score, speaker in scores if speaker == current_speaker),
-                -1.0,
-            )
-            if (
-                best_speaker != current_speaker
-                and best_score >= 0.30
-                and best_score - second_score >= 0.16
-                and best_score - current_score >= 0.16
-            ):
-                overrides[index] = best_speaker
-    except Exception:
-        return [None] * len(phrases)
-    return overrides
-
-
-def recognize_words(
-    samples,
-    paths: ModelPaths,
-    *,
-    spans: list[DiarizedSpan] | None = None,
-    progress: JsonProgress,
-    cancel: CancelCallback | None = None,
-) -> list[TimedWord]:
-    """Recognises speech. This work doesn't depend on speaker labelling.
-
-    That is exactly why it can be computed at the same time as
-    diarisation: speakers are assigned to finished words and take no part
-    in recognition."""
-
-    _offline_model_environment()
-    import numpy as np
-    import onnx_asr
-
-    from alumenans.transcription.decoding import recognized_words
-
-    progress.emit("speech", t("transcription.loading_recognition"))
-    # The words are read from the model's whole table (see `decoding`),
-    # which the package computes and has no public way to hand out. Its
-    # `recognize` does these same two steps and then keeps only the chosen
-    # pieces. The names are private to the package: check them when its
-    # version in pyproject.toml changes.
-    model = onnx_asr.load_model(
-        paths.speech.onnx_asr,
-        paths.asr,
-        quantization=paths.speech.quantization,
-        providers=["CPUExecutionProvider"],
-    ).asr
-    vad = onnx_asr.load_vad(
-        "silero",
-        paths.vad,
-        providers=["CPUExecutionProvider"],
-    )
-    progress.emit("speech", t("transcription.finding_pauses"))
-    speech_ranges = _speech_ranges(samples, vad)
-    if not speech_ranges and spans:
-        speech_ranges = [(spans[0].start, spans[-1].end)]
-    duration = len(samples) / TARGET_SAMPLE_RATE
-    chunks = plan_asr_chunks(
-        duration,
-        speech_ranges,
-        target_seconds=ASR_TARGET_SECONDS,
-        minimum_seconds=ASR_MINIMUM_SECONDS,
-        maximum_seconds=ASR_MAXIMUM_SECONDS,
-        minimum_silence_seconds=ASR_MINIMUM_SILENCE_SECONDS,
-        forced_overlap_seconds=ASR_FORCED_OVERLAP_SECONDS,
-        boundary_padding_seconds=ASR_BOUNDARY_PADDING_SECONDS,
-    )
-    if not chunks:
-        raise TranscriptionError(t("transcription.no_speech"))
-
-    chunk_words: list[list[TimedWord]] = []
-    for index, chunk in enumerate(chunks):
-        if _cancelled(cancel):
-            raise TranscriptionCancelled(t("transcription.cancelled"))
-        start_frame = max(0, int(chunk.start * TARGET_SAMPLE_RATE))
-        end_frame = min(len(samples), int(chunk.end * TARGET_SAMPLE_RATE))
-        fragment = samples[start_frame:end_frame]
-        chunk_words.append([])
-        if len(fragment) >= int(0.18 * TARGET_SAMPLE_RATE):
-            tables, lengths = model._encode(
-                *model._preprocessor(
-                    fragment[None, :], np.asarray([len(fragment)], dtype=np.int64)
-                )
-            )
-            chunk_words[-1] = recognized_words(
-                tables[0, : int(lengths[0])],
-                model._vocab,
-                model._blank_idx,
-                frame_seconds=model.window_step * model._subsampling_factor,
-                chunk_start=start_frame / TARGET_SAMPLE_RATE,
-                chunk_end=end_frame / TARGET_SAMPLE_RATE,
-            )
-        progress.emit(
-            "speech",
-            t("transcription.recognising"),
-            (index + 1) / len(chunks),
-            processed_seconds=chunk.end,
-            total_seconds=duration,
-        )
-
-    progress.emit("speech", t("transcription.recognised"), 1.0)
-    return glue_chunk_words(chunks, chunk_words)
-
-
-def build_turns(
-    samples,
-    words: list[TimedWord],
-    spans: list[DiarizedSpan],
-    paths: ModelPaths,
-    *,
-    progress: JsonProgress,
-) -> list[TranscriptTurn]:
-    """Assigns speakers to recognised words. The fast part of the work."""
-
-    progress.emit("speech", t("transcription.short_turns"), 1.0)
-    speaker_overrides = refine_dialogue_speakers(
-        samples,
-        words,
-        spans,
-        paths,
-    )
-    turns = words_to_transcript_turns(
-        words,
-        spans,
-        speaker_overrides=speaker_overrides,
-    )
+def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: Report) -> Transcription:
+    """Transcribes the recording in the files `sources`, in which `speakers`
+    people speak, with the speech model `speech`. Several files are
+    transcribed as one conversation. `report` is told how far the whole
+    transcription is.
+
+    Raises MediaError if a file cannot be a recording, and
+    TranscriptionError if the recording cannot be transcribed."""
+
+    paths = [media.validate(source) for source in sources]
+    if models.missing((*models.SHARED, speech.model)):
+        raise TranscriptionError(t("transcription.models_missing"))
+
+    samples = audio.decode(paths, _stage(report, 0.0, AUDIO_END))
+    report(t("transcription.finding_pauses"), AUDIO_END)
+    speech_ranges = audio.speech_ranges(samples)
+    recognized = RECOGNITION_END if speakers > 1 else 1.0
+    words = recognition.recognize(samples, speech_ranges, speech, _stage(report, AUDIO_END, recognized))
+    spans = diarization.diarize(samples, speech_ranges, speakers, _stage(report, recognized, 1.0))
+    turns = turns_of(words, spans)
     if not turns:
         raise TranscriptionError(t("transcription.no_text"))
-    return turns
+    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns))
 
 
-# Recognition costs roughly twice as much as diarisation: under the former
-# progress ranges, voices took about a third of the total time.
-DIARIZATION_SHARE = 0.35
+def _stage(report: Report, start: float, end: float) -> Report:
+    """Returns the function through which a stage reports. The stage
+    covers the whole job from the fraction `start` to the fraction `end`."""
 
+    def stage(message: str, fraction: float | None) -> None:
+        report(message, None if fraction is None else start + (end - start) * fraction)
 
-class MergedProgress:
-    """One progress value for two stages running at the same time.
-
-    Without this the bar would jitter: two threads report in an interleaved
-    way, and the label would jump between «различаю говорящих» ("telling
-    speakers apart") and «распознаю речь» ("recognising speech")."""
-
-    def __init__(self, progress: JsonProgress) -> None:
-        self._progress = progress
-        self._lock = threading.Lock()
-        self._parts = {"speakers": 0.0, "speech": 0.0}
-        self._done: set[str] = set()
-
-    def emit(self, stage, message, fraction=None, **details):
-        with self._lock:
-            if fraction is not None and stage in self._parts:
-                self._parts[stage] = max(self._parts[stage], float(fraction))
-            combined = (
-                self._parts["speakers"] * DIARIZATION_SHARE
-                + self._parts["speech"] * (1.0 - DIARIZATION_SHARE)
-            )
-            waiting = [
-                name
-                for name in ("speakers", "speech")
-                if name not in self._done
-            ]
-        title = {
-            ("speakers", "speech"): t("transcription.separating_and_recognising"),
-            ("speakers",): t("transcription.separating_speakers_short"),
-            ("speech",): t("transcription.recognising"),
-        }.get(tuple(waiting), message)
-        self._progress.emit("listening", title, combined, **details)
-
-    def finished(self, stage: str) -> None:
-        with self._lock:
-            self._done.add(stage)
-            if stage in self._parts:
-                self._parts[stage] = 1.0
-
-    def __getattr__(self, name):
-        return getattr(self._progress, name)
-
-
-def _run_together(stages: dict):
-    """Runs independent stages at the same time and returns what each
-    returned, by name.
-
-    Each stage is a function that takes a guard, which says whether the
-    stage should stop. If one stage fails, the guard tells the other to
-    stop, and the error of the stage that failed is raised."""
-
-    results: dict = {}
-    failures: dict = {}
-    stopped = threading.Event()
-
-    def worker(name, action):
-        try:
-            results[name] = action(stopped.is_set)
-        except BaseException as error:  # noqa: BLE001 — re-raised further up
-            failures[name] = error
-            stopped.set()
-
-    threads = [
-        threading.Thread(target=worker, args=(name, action), name=f"stage-{name}")
-        for name, action in stages.items()
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-    if failures:
-        # A stage that stopped because the other failed is not the reason.
-        real = [error for error in failures.values() if not isinstance(error, TranscriptionCancelled)]
-        raise (real or list(failures.values()))[0]
-    return results
-
-
-def transcribe(
-    source_path: str | Path | Sequence[str | Path],
-    paths: ModelPaths,
-    *,
-    speaker_count: int,
-    speaker_label: str,
-    progress: JsonProgress,
-) -> TranscriptResult:
-    # An interrupted interview arrives as several files, but the
-    # conversation in them is one, and there must be a single transcript.
-    given = (
-        [source_path]
-        if isinstance(source_path, (str, Path))
-        else list(source_path)
-    )
-    sources = [media.validate(item) for item in given]
-    source = sources[0]
-    speaker_count = validate_speaker_count(speaker_count)
-    if not paths.ready():
-        raise TranscriptionError(t("transcription.models_missing"))
-    duration_hint = sum(media.duration(item) or 0.0 for item in sources) or None
-
-    samples, _offsets = decode_media_parts(
-        sources,
-        duration=duration_hint,
-        progress=progress,
-    )
-    duration = len(samples) / TARGET_SAMPLE_RATE
-
-    # Recognition and voice separation don't depend on each other:
-    # speakers are assigned to finished words. So there is no reason to
-    # wait for one to end before starting the other.
-    merged = MergedProgress(progress)
-
-    def run_diarization(guard):
-        try:
-            return diarize(
-                samples,
-                paths,
-                speaker_count=speaker_count,
-                progress=merged,
-                cancel=guard,
-            )
-        finally:
-            merged.finished("speakers")
-
-    def run_recognition(guard):
-        try:
-            return recognize_words(
-                samples,
-                paths,
-                progress=merged,
-                cancel=guard,
-            )
-        finally:
-            merged.finished("speech")
-
-    done = _run_together({"speakers": run_diarization, "speech": run_recognition})
-    spans = done["speakers"]
-    turns = build_turns(
-        samples,
-        done["speech"],
-        spans,
-        paths,
-        progress=progress,
-    )
-
-    progress.emit("speech", t("transcription.assembled"), 1.0)
-    return TranscriptResult(
-        source_name=source.name,
-        duration=duration,
-        turns=tuple(assign_turn_identifiers(turns, source.name)),
-        speaker_label=speaker_label,
-    )
-
-
-def write_result(path: Path, result: TranscriptResult) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".part")
-    temporary.write_text(
-        json.dumps(result.to_dict(), ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temporary, path)
+    return stage
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Transcribes an interview on this machine")
+    parser = argparse.ArgumentParser(description="Transcribes a recording on this machine")
     parser.add_argument(
         "--language",
         required=True,
         help="the code of the language of the recording, as a language pack has it",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="check that the models are there")
+    commands.add_parser("check", help="say whether the models of the language are there")
     run = commands.add_parser("transcribe", help="transcribe a recording")
     run.add_argument("source", type=Path, nargs="+", help="the file of the recording, or its several files")
     run.add_argument(
         "--output",
         type=Path,
-        help="write the result to this file (without it the result goes to stdout)",
+        help="write the result to this file (without it the result goes to standard output)",
     )
     run.add_argument(
         "--speakers",
@@ -1119,40 +128,38 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    _configure_stdio()
     arguments = build_parser().parse_args(argv)
-    progress = JsonProgress(jobs.open_channel())
+    reporter = jobs.Reporter(jobs.open_channel())
+    # This process loads models and must not reach the network.
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     try:
-        language = languages.get(arguments.language)
-        if language.speech is None:
+        speech = languages.get(arguments.language).speech
+        if speech is None:
             raise TranscriptionError(t("transcription.no_speech_model"))
-        paths = ModelPaths(language.speech)
         if arguments.command == "check":
-            progress.send({"type": "check", "ready": paths.ready()})
-            return 0 if paths.ready() else 1
+            ready = not models.missing((*models.SHARED, speech.model))
+            reporter.send({"type": "check", "ready": ready})
+            return 0 if ready else 1
 
-        result = transcribe(
-            arguments.source,
-            paths,
-            speaker_count=arguments.speakers,
-            speaker_label=language.default_pseudonyms["speaker"],
-            progress=progress,
-        )
-        if arguments.output is None:
-            progress.result(result)
+        output = None if arguments.output is None else arguments.output.expanduser().resolve()
+        if output is not None:
+            # Before the work, so that a folder that cannot be made fails at once.
+            output.parent.mkdir(parents=True, exist_ok=True)
+        result = transcribe(arguments.source, speech, arguments.speakers, reporter.progress).as_json()
+        if output is None:
+            reporter.result(transcript=result)
         else:
-            output = arguments.output.expanduser().resolve()
-            write_result(output, result)
-            progress.result(result, output)
+            output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+            reporter.result(output=str(output))
         return 0
-    except KeyboardInterrupt:
-        progress.error(t("transcription.cancelled"))
-        return 1
     except (TranscriptionError, MediaError) as error:
-        progress.error(str(error))
+        reporter.error(str(error))
         return 1
     except Exception as error:
-        progress.error(str(error)[:600] or type(error).__name__)
+        # For the log: the app logs what a job writes to standard error.
+        log.exception("the transcription failed")
+        reporter.error(str(error)[:600] or type(error).__name__)
         return 1
 
 
