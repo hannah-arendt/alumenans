@@ -4,6 +4,7 @@ stand-ins for them, and the process as a whole on a file that is not there."""
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -105,11 +106,15 @@ class CommandLineTests(unittest.TestCase):
         with self.assertRaises(SystemExit), patch("sys.stderr"):
             self.arguments("--speakers", "0")
 
-    def test_a_failure_is_reported_as_an_error_message_of_the_job(self):
-        answer = subprocess.run(
+    @staticmethod
+    def worker(*options):
+        """Runs the worker on a recording that is not there, so that it
+        stops before it reads any audio."""
+
+        return subprocess.run(
             [
                 sys.executable, "-m", "alumenans.transcription.worker",
-                "--language", "ru", "transcribe", "no-such-file.m4a",
+                "--language", "ru", "transcribe", "no-such-file.m4a", *options,
             ],
             capture_output=True,
             text=True,
@@ -117,6 +122,17 @@ class CommandLineTests(unittest.TestCase):
             env=jobs.environment(),
             timeout=120,
         )
+
+    def test_the_folder_of_the_output_is_made_before_the_work(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder, "new", "result.json")
+            answer = self.worker("--output", str(output))
+
+            self.assertEqual(answer.returncode, 1, answer.stderr[-600:])
+            self.assertTrue(output.parent.is_dir())
+
+    def test_a_failure_is_reported_as_an_error_message_of_the_job(self):
+        answer = self.worker()
 
         self.assertEqual(answer.returncode, 1, answer.stderr[-600:])
         self.assertEqual(

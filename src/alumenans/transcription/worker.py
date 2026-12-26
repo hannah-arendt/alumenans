@@ -142,11 +142,14 @@ def main(argv: list[str] | None = None) -> int:
             reporter.send({"type": "check", "ready": ready})
             return 0 if ready else 1
 
+        output = None if arguments.output is None else arguments.output.expanduser().resolve()
+        if output is not None:
+            # Before the work, so that a folder that cannot be made fails at once.
+            output.parent.mkdir(parents=True, exist_ok=True)
         result = transcribe(arguments.source, speech, arguments.speakers, reporter.progress).as_json()
-        if arguments.output is None:
+        if output is None:
             reporter.result(transcript=result)
         else:
-            output = arguments.output.expanduser().resolve()
             output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
             reporter.result(output=str(output))
         return 0
