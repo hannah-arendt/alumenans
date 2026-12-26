@@ -18,7 +18,7 @@ from alumenans.study.open_interview import OpenFindings, OpenInterview, StaleRev
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import Details, InterviewStore
 
-from test_detection_findings import without_models
+from tests.test_detection_findings import without_models
 
 
 def machine_turn(speaker, text, start, step=1.0):

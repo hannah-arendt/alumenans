@@ -6,7 +6,7 @@ from alumenans import languages
 from alumenans.anonymization.detectors import CONTACTS
 from alumenans.anonymization.findings import detect
 
-from test_detection_findings import found_by, transcript_of, without_models, worded
+from tests.test_detection_findings import found_by, transcript_of, without_models, worded
 
 RU = languages.get("ru")
 DETECTORS = {detector.name: detector for detector in RU.detectors}

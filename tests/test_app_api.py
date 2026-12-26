@@ -23,7 +23,7 @@ from alumenans.storage.interview_store import InterviewStore
 from alumenans.storage.study_store import study_path_for
 from alumenans.window import Window
 
-from test_detection_findings import without_models
+from tests.test_detection_findings import without_models
 
 
 def transcription(*turns):
