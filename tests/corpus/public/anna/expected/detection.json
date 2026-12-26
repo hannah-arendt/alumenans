@@ -1,7 +1,7 @@
 {
  "findings": [
   {
-   "by": "public_names",
+   "by": "vocabulary",
    "cat": "person",
    "start": 0,
    "stop": 6,
@@ -63,14 +63,6 @@
    "stop": 125,
    "text": "Люнебурге",
    "turn": 13
-  },
-  {
-   "by": "natasha",
-   "cat": "person",
-   "start": 0,
-   "stop": 6,
-   "text": "Хмм...",
-   "turn": 14
   },
   {
    "by": "natasha+gliner",
@@ -329,13 +321,6 @@
    ]
   },
   {
-   "cat": "person",
-   "pseudonym": "Персона 2",
-   "texts": [
-    "Хмм..."
-   ]
-  },
-  {
    "cat": "place:country",
    "pseudonym": "Страна 1",
    "texts": [
@@ -420,14 +405,14 @@
   },
   {
    "cat": "person",
-   "pseudonym": "Персона 3",
+   "pseudonym": "Персона 2",
    "texts": [
     "Юлю"
    ]
   },
   {
    "cat": "person",
-   "pseudonym": "Персона 4",
+   "pseudonym": "Персона 3",
    "texts": [
     "Надю,"
    ]

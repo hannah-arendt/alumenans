@@ -1,6 +1,6 @@
 """Measurements of the search for personal data on the corpus references:
 what each detector of a language adds, what the detectors that only speak
-against remove, and what a detector that asks GLiNER does by itself at
+against remove, and what a detector that has a threshold does by itself at
 other thresholds.
 
 `tools/corpus.py` has the command (`detectors`).
@@ -31,8 +31,9 @@ import metrics
 # form of what is kept changes, so that old files are not read.
 KEPT_FORMAT = 6
 
-# A detector that asks GLiNER is asked once, at the lowest of these and of
-# the program's own threshold; the higher ones are cut from what it returned.
+# The thresholds that a detector with a threshold is measured at, besides
+# its own. Each is a cut of what the detector returned, so one that is under
+# the least sure answer the detector returns shows nothing new.
 THRESHOLDS = (0.3, 0.4, 0.5, 0.6, 0.7)
 
 CATEGORIES = ("person", "org", "place")
@@ -53,8 +54,7 @@ class Read:
     # Detector -> turn text -> what it returned.
     kept: dict
     seconds: dict
-    # The detectors that ask GLiNER, each with the threshold the program
-    # cuts its answers at.
+    # The detectors that have a threshold, each with it.
     thresholds: dict
     # The detectors that only speak against: the "filter" of the tables.
     filters: tuple[str, ...] = ()
@@ -67,12 +67,11 @@ def _code(language) -> str:
     from alumenans.paths import PACKAGE_DIR
 
     pack = PACKAGE_DIR / "languages" / language.code
-    files = [*(PACKAGE_DIR / "detection").glob("*.py"), *pack.rglob("*.py"), *pack.rglob("*.txt")]
+    files = [*(PACKAGE_DIR / "anonymization").glob("*.py"), *pack.rglob("*.py"), *pack.rglob("*.txt")]
     return "".join(path.read_text(encoding="utf-8") for path in sorted(files))
 
 
 def read_case(number: int, case: corpus.Case) -> Read:
-    from alumenans.detection.detectors import gliner
     from alumenans.document.transcript import from_machine_turns
 
     language = case.pack
@@ -90,19 +89,11 @@ def read_case(number: int, case: corpus.Case) -> Read:
     texts = [turn.text for turn in transcript.turns]
     words = len(list(transcript.words()))
 
-    asked = {detector.name: detector.asks for detector in language.detectors if detector.asks}
-    thresholds = {name: threshold for name, (_, threshold) in asked.items()}
-    lowest = {name: min(threshold, *THRESHOLDS) for name, threshold in thresholds.items()}
-    readers = {
-        detector.name: gliner(asked[detector.name][0], lowest[detector.name]).read
-        if detector.name in asked
-        else detector.read
-        for detector in language.detectors
-    }
+    thresholds = {detector.name: detector.threshold for detector in language.detectors if detector.threshold}
+    readers = {detector.name: detector.read for detector in language.detectors}
 
     path = case.folder / "out" / "detectors.json"
-    asking = {name: [dict(prompts), lowest[name]] for name, (prompts, _) in asked.items()}
-    digest = hashlib.sha256(json.dumps([KEPT_FORMAT, texts, asking, _code(language)]).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([KEPT_FORMAT, texts, _code(language)]).encode()).hexdigest()
     if path.is_file():
         stored = json.loads(path.read_text(encoding="utf-8"))
         if stored.get("digest") == digest:
@@ -137,8 +128,8 @@ class Setup:
     parts: tuple[str, ...]
     # Whether the detectors that only speak against are on.
     filtered: bool = True
-    # Where the answers of the detectors that ask GLiNER are cut; None for
-    # the program's own thresholds.
+    # Where the answers of the detectors that have a threshold are cut;
+    # None for their own thresholds.
     threshold: float | None = None
 
     def without(self, *parts: str) -> "Setup":
@@ -165,8 +156,8 @@ def run(read: Read, setup: Setup) -> list[dict]:
 
 
 def _run(read: Read, setup: Setup) -> list[dict]:
-    from alumenans.detection import findings
-    from alumenans.detection.detectors import Detector, Found
+    from alumenans.anonymization import findings
+    from alumenans.anonymization.detectors import Detector, Found
     from alumenans.document.transcript import span_words, word_ranges
 
     def kept(name):
@@ -397,8 +388,9 @@ def _report(code: str, reads: list[Read]) -> None:
         print(f"The marks the search loses to the filter ({len(lost)}):\n")
         _lost(lost)
     for detector in languages.get(code).detectors:
-        if detector.asks:
+        if detector.threshold:
             _report_thresholds(reads, detector, bool(filters))
+        if _names_kinds(reads, detector.name):
             _report_place_kinds(reads, detector.name)
     _report_time(reads)
 
@@ -427,10 +419,10 @@ def _detector_table(reads: list[Read], base: Setup, category: str | None) -> Non
 
 
 def _report_thresholds(reads: list[Read], detector, filtered: bool) -> None:
-    """A detector that asks GLiNER, alone, with its answers cut at each
+    """A detector that has a threshold, alone, with its answers cut at each
     threshold."""
 
-    prompts, own = detector.asks
+    own = detector.threshold
     print(f"## {detector.name} by itself, by threshold\n")
     print(f"Every other detector that makes claims off. The program cuts its answers at {own}.\n")
     for title, on in (("filter on", True), ("filter off", False)) if filtered else (("no filter", True),):
@@ -454,7 +446,6 @@ def _report_thresholds(reads: list[Read], detector, filtered: bool) -> None:
              *(f"Recall, {category}" for category in CATEGORIES)],
             rows,
         )
-    print("The prompts: " + "; ".join(f"\"{label}\" for {category}" for label, category in prompts.items()) + "\n")
 
 
 def _lost(lost: list[tuple[Read, dict]], most: int = 40) -> None:
@@ -466,6 +457,13 @@ def _lost(lost: list[tuple[Read, dict]], most: int = 40) -> None:
     for read, mark in lost:
         print(f"- case {read.number}, {mark['cat']}: {_context(read, mark)}")
     print()
+
+
+def _names_kinds(reads: list[Read], name: str) -> bool:
+    """Whether the detector said of anything on these cases what kind of
+    place it is."""
+
+    return any(":" in found[2] for read in reads for said in read.kept[name].values() for found in said)
 
 
 def _report_place_kinds(reads: list[Read], name: str) -> None:

@@ -10,7 +10,7 @@ import {currentMode} from "./tabs.js";
    `current` is the index of the current match, -1 when there is none. */
 export const SEARCH = {query:"", matches:[], current:-1};
 
-/* `bare` and `key` are copies of the functions in text.py: a change to one is
+/* `bare` and `normalized` are copies of the functions in text.py: a change to one is
    a change to both, and tests/test_page_logic.py compares them. They agree on
    the letters of the languages that have packs; on a few others, such as
    "ß", toLowerCase and Python's casefold differ. */
@@ -18,7 +18,7 @@ export function bare(text){
   return text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
-export function key(word, sameLetters){
+export function normalized(word, sameLetters){
   word = word.toLowerCase();
   for (const [letter, same] of Object.entries(sameLetters)) word = word.replaceAll(letter, same);
   return word;
@@ -28,7 +28,7 @@ export function key(word, sameLetters){
    The query may begin and end in the middle of a word. Places do not
    overlap. */
 export function findWords(turns, query, sameLetters){
-  const wanted = query.split(/\s+/).map(word => key(bare(word), sameLetters)).filter(Boolean).join(" ");
+  const wanted = query.split(/\s+/).map(word => normalized(bare(word), sameLetters)).filter(Boolean).join(" ");
   const found = [];
   if (!wanted) return found;
   turns.forEach((turn, index) => {
@@ -58,7 +58,7 @@ function comparedForm(text, sameLetters){
     }
     const first = start + word.indexOf(core);
     for (let place = 0; place < core.length; place++){
-      const letters = key(core[place], sameLetters);
+      const letters = normalized(core[place], sameLetters);
       compared += letters;
       // A letter may become two.
       for (let n = 0; n < letters.length; n++) origin.push(first + place);

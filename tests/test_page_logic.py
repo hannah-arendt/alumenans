@@ -15,7 +15,7 @@ from pathlib import Path
 
 from alumenans import languages
 from alumenans.paths import RESOURCES
-from alumenans.text import bare, key
+from alumenans.text import bare, normalized
 
 TESTS = sorted(Path(__file__).parent.joinpath("page").glob("*.test.mjs"))
 NODE = shutil.which("node")
@@ -23,11 +23,11 @@ NODE = shutil.which("node")
 # Gives the words on stdin in the form in which the page compares them.
 COMPARED = """
 await import(process.argv[1]);
-const {bare, key} = await import(process.argv[2]);
+const {bare, normalized} = await import(process.argv[2]);
 let given = "";
 for await (const piece of process.stdin) given += piece;
 const {words, sameLetters} = JSON.parse(given);
-console.log(JSON.stringify(words.map(word => key(bare(word), sameLetters))));
+console.log(JSON.stringify(words.map(word => normalized(bare(word), sameLetters))));
 """
 
 # The alphabets of the languages that have packs, and words with signs at
@@ -62,7 +62,7 @@ class PageLogicTests(unittest.TestCase):
                     capture_output=True, text=True, encoding="utf-8", timeout=120,
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual(json.loads(run.stdout), [key(bare(word), language) for word in WORDS])
+                self.assertEqual(json.loads(run.stdout), [normalized(bare(word), language) for word in WORDS])
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ The search for personal data reads the reference and not the machine
 transcript, because in the app anonymization comes after proofreading.
 Grouping reads the reference's marks and not what the search found, so that
 it is judged on its own: it is given every mark as a finding, as when a
-person opens the key and has decided nothing yet.
+person opens the anonymization key and has decided nothing yet.
 
 `expected/` holds the output of each stage that a person accepted. An output
 that differs from it waits in `out/` until it is accepted or the code is
@@ -160,8 +160,8 @@ The app is the easier place to listen and correct. Open the recording there
 tab accept every real finding with the right category, mark what the program
 missed, and dismiss the false findings. Masking is not needed: an entity that
 is left visible is marked just the same. A finding that is neither accepted
-nor dismissed is not a mark. Check the key as well: each group there becomes
-a number in the reference, so every place of a group must name the same
+nor dismissed is not a mark. Check the anonymization key as well: each group there becomes
+a number in the reference, so every occurrence of a group must name the same
 thing, and no two groups the same one. Then:
 
 ```

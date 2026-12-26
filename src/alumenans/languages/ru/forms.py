@@ -6,6 +6,7 @@ import threading
 from functools import lru_cache
 
 from alumenans.languages.ru.dictionary import analyzer
+from alumenans.languages.ru.embedding import embedding
 
 
 # Separate locks: a long load of one model must not hold up the work of
@@ -28,8 +29,8 @@ def morph_tools():
     global _morph
     with _morph_lock:
         if _morph is None:
-            from natasha import Segmenter, NewsEmbedding, NewsMorphTagger
-            _morph = (Segmenter(), NewsMorphTagger(NewsEmbedding()))
+            from natasha import Segmenter, NewsMorphTagger
+            _morph = (Segmenter(), NewsMorphTagger(embedding()))
     return _morph, analyzer()
 
 

@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 574" width="880" height="574" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">Occurrences and groups in two turns of an interview</title>
+  <desc id="desc">Two turns are drawn as rows of words, each word with its identifier. Speaker 1 says: Anna (1) Petrova, (2) you (3) grew (4) up (5) in (6) Tver? (7). The second turn is by speaker 2, whom the user named Anna: Yes, (8) Tver (9) is (10) my (11) home. (12). Above the words are the findings that the app computes: a person on the span (1, 2), a city on word 7 and a city on word 9. Below the words is what the interview stores: a mention on the span (1, 2) of entity 1, and the name of speaker 2. Under the turns are the two groups that the anonymization tab shows. The first group belongs to entity 1, a person who is masked as Person 1. It has two occurrences: Anna Petrova, which is fixed because it is a mention, and Anna, the name of speaker 2, which is free and shows as new because it reads like Anna Petrova. The second group has no entity yet. It is a city and would be masked as City 1. Both of its occurrences, Tver? and Tver, are free: they are open findings.</desc>
+
+  <defs>
+    <style>
+      .name     { font-size: 15px; font-weight: 700; fill: #1f2937; }
+      .word     { font-size: 15px; font-weight: 700; fill: #1f2937; }
+      .label    { font-size: 14px; fill: #4b5563; }
+      .id       { font-size: 12px; fill: #6b7280; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .what     { font-size: 13px; fill: #4b5563; }
+      .note     { font-size: 12px; fill: #6b7280; }
+      .row      { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #6b7280; }
+      .decision { fill: none; stroke: #3b6fd4; stroke-width: 2; }
+      .decision-text { font-size: 13px; fill: #2a55a8; }
+      .decision-row  { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #2a55a8; }
+      .computed { fill: none; stroke: #b45309; stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .computed-text { font-size: 13px; fill: #b45309; }
+      .computed-row  { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #b45309; }
+      .head     { font-size: 14px; font-weight: 700; fill: #1f2937; }
+      .rule     { stroke: #e5e7eb; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <!-- Card: keeps the diagram readable on light and dark pages alike. -->
+  <rect x="0.5" y="0.5" width="879" height="573" rx="14" fill="#ffffff" stroke="#d9dce3"/>
+
+  <text class="name" x="40" y="44">Two turns of an interview</text>
+
+  <!-- The first turn -->
+  <text class="computed-row" x="40" y="88">FINDINGS</text>
+  <path class="computed" d="M236 100 V92 H380 V100"/>
+  <text class="computed-text" x="308" y="84" text-anchor="middle">finding: a person</text>
+  <path class="computed" d="M610 100 V92 H670 V100"/>
+  <text class="computed-text" x="640" y="84" text-anchor="middle">finding: a city</text>
+
+  <text class="row" x="40" y="135">WORDS</text>
+  <text class="label" x="190" y="128" text-anchor="middle">Speaker 1:</text>
+  <text class="word" x="262" y="128" text-anchor="middle">Anna</text>
+  <text class="id" x="262" y="146" text-anchor="middle">1</text>
+  <text class="word" x="340" y="128" text-anchor="middle">Petrova,</text>
+  <text class="id" x="340" y="146" text-anchor="middle">2</text>
+  <text class="word" x="424" y="128" text-anchor="middle">you</text>
+  <text class="id" x="424" y="146" text-anchor="middle">3</text>
+  <text class="word" x="482" y="128" text-anchor="middle">grew</text>
+  <text class="id" x="482" y="146" text-anchor="middle">4</text>
+  <text class="word" x="536" y="128" text-anchor="middle">up</text>
+  <text class="id" x="536" y="146" text-anchor="middle">5</text>
+  <text class="word" x="580" y="128" text-anchor="middle">in</text>
+  <text class="id" x="580" y="146" text-anchor="middle">6</text>
+  <text class="word" x="640" y="128" text-anchor="middle">Tver?</text>
+  <text class="id" x="640" y="146" text-anchor="middle">7</text>
+
+  <text class="decision-row" x="40" y="186">ANNOTATIONS</text>
+  <path class="decision" d="M236 158 V166 H380 V158"/>
+  <text class="decision-text" x="308" y="186" text-anchor="middle">mention of entity 1</text>
+
+  <!-- The second turn -->
+  <text class="computed-row" x="40" y="240">FINDINGS</text>
+  <path class="computed" d="M304 252 V244 H356 V252"/>
+  <text class="computed-text" x="330" y="236" text-anchor="middle">finding: a city</text>
+
+  <text class="row" x="40" y="287">WORDS</text>
+  <text class="word" x="190" y="280" text-anchor="middle">Anna:</text>
+  <text class="word" x="262" y="280" text-anchor="middle">Yes,</text>
+  <text class="id" x="262" y="298" text-anchor="middle">8</text>
+  <text class="word" x="330" y="280" text-anchor="middle">Tver</text>
+  <text class="id" x="330" y="298" text-anchor="middle">9</text>
+  <text class="word" x="386" y="280" text-anchor="middle">is</text>
+  <text class="id" x="386" y="298" text-anchor="middle">10</text>
+  <text class="word" x="430" y="280" text-anchor="middle">my</text>
+  <text class="id" x="430" y="298" text-anchor="middle">11</text>
+  <text class="word" x="494" y="280" text-anchor="middle">home.</text>
+  <text class="id" x="494" y="298" text-anchor="middle">12</text>
+
+  <text class="decision-row" x="40" y="322">ANNOTATIONS</text>
+  <path class="decision" d="M162 302 V310 H218 V302"/>
+  <text class="decision-text" x="230" y="322">the name that the user gave speaker 2</text>
+
+  <line class="rule" x1="40" y1="352" x2="840" y2="352"/>
+
+  <!-- The groups -->
+  <text class="name" x="40" y="384">The groups that the anonymization tab shows</text>
+
+  <rect class="decision" x="40" y="400" width="390" height="120" rx="10"/>
+  <text class="head" x="58" y="426">Entity 1: a person, masked as “Person 1”</text>
+  <rect class="decision" x="58" y="440" width="112" height="24" rx="12"/>
+  <text class="word" x="114" y="457" text-anchor="middle" style="font-size: 13px">Anna Petrova,</text>
+  <text class="what" x="182" y="457">fixed: a mention</text>
+  <rect class="computed" x="58" y="474" width="56" height="24" rx="12"/>
+  <text class="word" x="86" y="491" text-anchor="middle" style="font-size: 13px">Anna</text>
+  <text class="what" x="126" y="491">free: the name of speaker 2, shown as new</text>
+
+  <rect class="computed" x="450" y="400" width="390" height="120" rx="10"/>
+  <text class="head" x="468" y="426">No entity yet: a city, would be “City 1”</text>
+  <rect class="computed" x="468" y="440" width="56" height="24" rx="12"/>
+  <text class="word" x="496" y="457" text-anchor="middle" style="font-size: 13px">Tver?</text>
+  <text class="what" x="536" y="457">free: an open finding</text>
+  <rect class="computed" x="468" y="474" width="56" height="24" rx="12"/>
+  <text class="word" x="496" y="491" text-anchor="middle" style="font-size: 13px">Tver</text>
+  <text class="what" x="536" y="491">free: an open finding</text>
+
+  <!-- Legend -->
+  <path class="decision" d="M40 548 H62"/>
+  <text class="note" x="70" y="552">Stored in the interview: entities, mentions, the names of speakers.</text>
+  <path class="computed" d="M470 548 H492"/>
+  <text class="note" x="500" y="552">Computed each time, never stored: findings and groups.</text>
+</svg>

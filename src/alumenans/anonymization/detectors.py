@@ -4,19 +4,21 @@ data.
 A language lists its own detectors (`Language.detectors`); nothing here
 decides which a language has. This module holds the type and the pieces
 that are not about any language, for a pack to use or not: the contact
-patterns, a detector made from a list of names, and one that asks GLiNER.
+patterns, a detector of the names in a vocabulary, one that asks GLiNER,
+and detectors that only speak against.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import Callable, Iterable, Mapping, NamedTuple
 
+from alumenans.anonymization import CATEGORIES
+from alumenans.lexicon import Reading, Vocabulary, agree
 from alumenans.models import Model
-from alumenans.text import WORD
+from alumenans.text import WORD, bare
 
 
 class Found(NamedTuple):
@@ -25,8 +27,7 @@ class Found(NamedTuple):
 
     start: int
     stop: int
-    # "person", "org", "place", "contact", "age", "birth". A place may say
-    # its kind: "place:city".
+    # One of `anonymization.ALL_CATEGORIES`.
     category: str
     # From 0 to 1: how sure the detector is; 1 for one that cannot say.
     # Below 0, it speaks against: this is not of that category.
@@ -49,9 +50,9 @@ class Detector:
     # before the detector reads, so that a model that does not load is
     # reported as that.
     load: Callable[[], object] | None = None
-    # Of a detector that asks GLiNER: the prompts and the threshold it asks
-    # with, for measuring it at other thresholds.
-    asks: tuple[Mapping[str, str], float] | None = field(default=None, compare=False)
+    # The least score at which an answer of the detector counts. `read`
+    # may return answers that are less sure than this.
+    threshold: float = 0.0
 
     @property
     def available(self) -> bool:
@@ -87,60 +88,52 @@ CONTACTS = patterns(
 )
 
 
-# A name of the list has at most this many words: trying every run of
-# words of a text gets more expensive with each one more.
-NAME_WORDS = 3
-
-
 def names_list(
-    path: Path,
-    base_forms: Callable[[str], frozenset[str]],
-    name: str = "public_names",
+    vocabulary: Vocabulary,
+    reading: Callable[[str], Reading],
+    name: str = "vocabulary",
 ) -> Detector:
-    """A detector of the names in a list.
+    """Makes a detector of the names in a vocabulary.
 
-    The list is a vocabulary (`alumenans.lexicon`): a name per line, other
-    spellings after a comma. A heading between "===" is the category of
-    the names under it, as the program writes it: "=== person ===". A line
-    that begins with "---" is a comment.
+    The detector finds every spelling of every entry that has a category,
+    and claims that category for it. It says nothing about an entry
+    without a category, because such an entry is not known to be personal
+    data.
 
-    A name in a text is rarely in the form the list has it in, so the two
-    are compared as the lexicon compares words: they are forms of one word
-    when any of their possible base forms (`base_forms`) agree."""
+    A name in a text is rarely in the form in which the vocabulary has it,
+    so the two are compared by their readings (`lexicon.agree`).
+    `reading` returns the reading of a text in the language of the
+    vocabulary (`lexicon.reading`)."""
 
     @lru_cache(maxsize=1)
-    def index() -> dict[str, list]:
+    def index() -> tuple[dict[str, list[tuple[Reading, str]]], list[int]]:
         """The names by what the base form of their first word may be: for
-        each such form, the names as (the possible base forms of each word,
-        the category), in the order of the list."""
+        each such form, the names as (reading, category), in the order of
+        the vocabulary. With them, the numbers of words that the names
+        have, the largest first."""
 
-        names: dict[str, list] = {}
-        category = None
-        for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if line.startswith("==="):
-                category = line.strip("= ")
+        names: dict[str, list[tuple[Reading, str]]] = {}
+        lengths: set[int] = set()
+        for entry in vocabulary.entries:
+            if entry.category is None:
                 continue
-            if not line or line.startswith("---"):
-                continue
-            if category is None:
-                raise ValueError(f"{path.name}: a name before the first heading has no category")
-            for spelling in line.split(","):
-                words = WORD.findall(spelling)
-                if words and len(words) <= NAME_WORDS:
-                    forms = tuple(base_forms(word) for word in words)
-                    for form in forms[0]:
-                        names.setdefault(form, []).append((forms, category))
-        return names
+            for spelling in entry.spellings:
+                listed = reading(spelling)
+                if listed:
+                    lengths.add(len(listed))
+                    for form in listed[0]:
+                        names.setdefault(form, []).append((listed, entry.category))
+        return names, sorted(lengths, reverse=True)
 
     def read(text: str) -> list[Found]:
-        names = index()
+        names, lengths = index()
+        # A reading has the possible base forms of each word of WORD.
         words = list(WORD.finditer(text))
-        forms = [base_forms(word.group()) for word in words]
+        forms = reading(text)
         found = []
         taken: set[int] = set()
         # The longer names first: a full name before its part.
-        for length in range(NAME_WORDS, 0, -1):
+        for length in lengths:
             for start in range(len(words) - length + 1):
                 here = range(start, start + length)
                 if not taken.isdisjoint(here):
@@ -150,8 +143,7 @@ def names_list(
                         category
                         for form in sorted(forms[start])
                         for listed, category in names.get(form, ())
-                        if len(listed) == length
-                        and all(one & other for one, other in zip(listed, forms[start : start + length]))
+                        if agree(listed, forms[start : start + length])
                     ),
                     None,
                 )
@@ -172,6 +164,44 @@ def names_list(
     return Detector(name, read)
 
 
+# The score with which a detector speaks against a category. It outweighs
+# two detectors that agree, because each of them scores at most 1. On the
+# Russian corpus, where two detectors saw a name in a word that was spoken
+# against, the word was a filler sound each time.
+AGAINST = -2.0
+
+
+def against(name: str, test: Callable[[str], bool], categories: Iterable[str] = CATEGORIES) -> Detector:
+    """Makes a detector that only speaks against. Of every word that
+    passes `test`, it says that the word is of none of `categories`.
+
+    The detector looks at each run of characters between two spaces,
+    because a claim covers such a run as a whole. It tests the run without
+    the punctuation at its edges, and only if that is a single word
+    (`text.WORD`): not a number, and not two words that are written
+    together."""
+
+    categories = tuple(categories)
+
+    def read(text: str) -> list[Found]:
+        return [
+            Found(piece.start(), piece.end(), category, AGAINST)
+            for piece in re.finditer(r"\S+", text)
+            if WORD.fullmatch(word := bare(piece.group())) and test(word)
+            for category in categories
+        ]
+
+    return Detector(name, read)
+
+
+def fillers(is_filler: Callable[[str], bool], name: str = "filler") -> Detector:
+    """Makes a detector that speaks against every category in each filler
+    sound, because a filler is not personal data. `is_filler` says whether
+    a word is a filler of the language (`lexicon.filler`)."""
+
+    return against(name, is_filler)
+
+
 # GLiNER, a model that finds in a text what it is asked for in words, in
 # many languages: `urchade/gliner_multi-v2.1`, as exported for ONNX Runtime.
 GLINER = Model(
@@ -184,23 +214,26 @@ GLINER = Model(
 def gliner_model():
     """GLiNER, loaded on first use from the program's own folder."""
 
-    from alumenans.detection.gliner import load
+    from alumenans.anonymization.gliner import load
 
     return load(GLINER.folder)
 
 
+# A detector that asks GLiNER returns the answers that are at least this
+# sure, also when its threshold is higher. The less sure answers cost nothing
+# more, and with them other thresholds can be measured without asking the
+# model again.
+GLINER_LEAST = 0.3
+
+
 def gliner(prompts: Mapping[str, str], threshold: float, name: str = "gliner") -> Detector:
     """A detector that asks GLiNER. `prompts` gives the category of what
-    each prompt finds; the model's answers under `threshold` are dropped."""
+    each prompt finds, and `threshold` is the threshold of the detector."""
 
     def read(text: str) -> list[Found]:
-        model = gliner_model()
-        found = []
-        # Cut into pieces: the model can't digest a long text in one go.
-        step = 1200
-        for start in range(0, len(text), step):
-            for answer in model.read(text[start : start + step], list(prompts), threshold):
-                found.append(Found(start + answer.start, start + answer.stop, prompts[answer.prompt], answer.score))
-        return found
+        return [
+            Found(answer.start, answer.stop, prompts[answer.prompt], answer.score)
+            for answer in gliner_model().read(text, list(prompts), min(threshold, GLINER_LEAST))
+        ]
 
-    return Detector(name, read, models=(GLINER,), load=gliner_model, asks=(prompts, threshold))
+    return Detector(name, read, models=(GLINER,), load=gliner_model, threshold=threshold)

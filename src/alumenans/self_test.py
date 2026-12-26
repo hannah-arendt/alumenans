@@ -147,16 +147,13 @@ def _check_languages() -> str:
     the detectors that need no download, the dictionary and the forms."""
 
     from alumenans import languages
-    from alumenans.detection.findings import claims
+    from alumenans.anonymization.findings import claims
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
     from alumenans.proofreading import check
 
     for code in languages.codes():
         language = languages.get(code)
-        for path in language.vocabularies:
-            if not path.is_file():
-                raise AssertionError(f"missing {path}")
         # The pack's own words: its default pseudonyms, brackets aside.
         words = " ".join(language.default_pseudonyms.values()).replace("[", "").replace("]", "").split()
         heard = from_machine_turns(

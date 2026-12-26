@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from alumenans.languages import Language  # noqa: E402
 from alumenans.lexicon import filler  # noqa: E402
-from alumenans.text import key  # noqa: E402
+from alumenans.text import normalized  # noqa: E402
 
 
 TIMECODE = r"^\s*\[?\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)\s*\]?\s*"
@@ -217,12 +217,12 @@ def parse_reference(text: str, language: Language) -> Reference:
 
 
 def normalize_words(text: str, language: Language) -> list[str]:
-    """Words in comparable form: in key form, without punctuation, fillers
+    """Words in comparable form: normalized, without punctuation, fillers
     in one spelling."""
 
     words = []
     for match in WORD.finditer(str(text or "")):
-        word = key(match.group(0), language).replace("’", "'")
+        word = normalized(match.group(0), language).replace("’", "'")
         sound = filler(word, language)
         if sound is None:
             words.append(word)

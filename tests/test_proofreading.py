@@ -6,7 +6,7 @@ from alumenans import languages
 from alumenans.document.editing import retext
 from alumenans.document.interview import Dismissal, Hint
 from alumenans.document.transcript import from_machine_turns
-from alumenans.lexicon import Lexicon
+from alumenans.lexicon import Lexicon, Vocabulary
 from alumenans.proofreading import (
     LEXICON,
     POLICY,
@@ -74,7 +74,7 @@ class SourceTests(unittest.TestCase):
             [(item.span, item.source, item.score) for item in not_in_lexicon(turn, Lexicon(RU))],
             [((2, 2), LEXICON, 1.0), ((3, 3), LEXICON, 1.0)],
         )
-        known = Lexicon(RU, ["задонатить"])
+        known = Lexicon(RU, [Vocabulary.of(["задонатить"])])
         self.assertEqual([item.span for item in not_in_lexicon(turn, known)], [(2, 2)])
 
 
@@ -165,7 +165,7 @@ class SuggestionTests(unittest.TestCase):
     def test_a_word_of_the_study_s_vocabulary_can_be_the_suggestion(self):
         self.assertEqual(flagged(heard(("Морэм", 0.9, [["Марем", 0.3]]))), [("Морэм", 0.25, [LEXICON], None)])
         self.assertEqual(
-            flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(RU, ["Марем"])),
+            flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(RU, [Vocabulary.of(["Марем"])])),
             [("Морэм", 0.25, [LEXICON], "Марем")],
         )
 

@@ -40,14 +40,14 @@ test("an undecided group: every key that decides, and the way on", () => {
     ["anon.mask", "anon.leave_visible", "anon.not_pd", "anon.next", "anon.deselect"]);
 });
 
-test("a decided group with new places: Enter takes them in, and says how many", () => {
+test("a decided group with new occurrences: Enter takes them in, and says how many", () => {
   const hints = hintsFor({tab: "anonymization", group: {decided: true, fresh: 3}});
   assert.deepEqual(hints.map(hint => hint.say),
     ["hint.anon.take_in", "hint.anon.leave_visible", "hint.anon.not_pd", "hint.anon.deselect"]);
   assert.equal(hints[0].n, 3);
 });
 
-test("a decided group without new places: Enter has nothing to do", () => {
+test("a decided group without new occurrences: Enter has nothing to do", () => {
   assert.deepEqual(says({tab: "anonymization", group: {decided: true, fresh: 0}}),
     ["anon.leave_visible", "anon.not_pd", "anon.deselect"]);
 });

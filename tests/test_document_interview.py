@@ -223,7 +223,7 @@ class AnonymizationTests(unittest.TestCase):
         after = checked(add_entity(start, [(2, 3)], "person", Visible()))
         self.assertEqual(after.dismissals, {Dismissal((2, 2), Hint.PROOFREADING)})
 
-    def test_marking_by_hand_takes_every_other_place_with_the_same_words(self):
+    def test_marking_by_hand_takes_every_other_occurrence_with_the_same_words(self):
         start = interview_of("у Анны Павловны был «Анны Павловны» дом", "Анны Павловны, да. анны павловны")
         start = add_entity(start, [(6, 6)], "person", Visible())  # the second "Павловны»"
         marked = checked(mark(start, (2, 3), "person"))
@@ -292,7 +292,7 @@ class AnonymizationTests(unittest.TestCase):
         with self.assertRaises(EditError):
             set_category(visible, 2, "person")
 
-    def test_a_place_moved_out_names_nothing_and_is_apart_from_what_it_left(self):
+    def test_an_occurrence_moved_out_names_nothing_and_is_apart_from_what_it_left(self):
         start = add_entity(interview_of("звонил Иван Петров", "Иван да"), [(2, 3), (4, 4)], "person")
         moved = checked(keep_apart(start, 1, [(4, 4)]))
         self.assertEqual(mentioned(moved), [("Иван Петров", 1)])
@@ -303,7 +303,7 @@ class AnonymizationTests(unittest.TestCase):
         self.assertEqual(other.aparts, {Apart((4, 4), 1)})
         # What the person says later wins: put back, it is apart no longer.
         self.assertEqual(checked(add_mentions(other, [(4, 4)], 1)).aparts, frozenset())
-        # The last place moved out leaves no entity to be apart from.
+        # The last occurrence moved out leaves no entity to be apart from.
         alone = checked(keep_apart(moved, 1, [(2, 3)]))
         self.assertEqual((alone.entities, alone.aparts), ({}, frozenset()))
 
@@ -393,7 +393,7 @@ class OtherAnnotationTests(unittest.TestCase):
         self.assertEqual(checked(name_speaker(alone, 2, "")).entities, {})
         self.assertIs(name_speaker(start, 2, ""), start)
 
-    def test_a_speakers_name_is_moved_like_any_place(self):
+    def test_a_speakers_name_is_moved_like_any_occurrence(self):
         start = name_speaker(interview_of("раз", "два Ирина"), 2, "Ирина")
         start = add_entity(start, [(3, 3)], "person", speakers=[2])
         out = checked(keep_apart(start, 1, speakers=[2]))

@@ -145,7 +145,7 @@ class ScreenCatalogTests(unittest.TestCase):
 
     def test_pseudonyms_stay_in_the_recording_language(self):
         # What goes into the transcript is language data, not interface text.
-        from alumenans import rendering
+        from alumenans.anonymization import masking
         from alumenans import languages
         from alumenans.document.interview import Interview
 
@@ -153,7 +153,7 @@ class ScreenCatalogTests(unittest.TestCase):
         i18n.set_language("en", persist=False)
         russian = languages.get("ru")
         self.assertEqual(russian.default_pseudonyms["person"], "Персона")
-        self.assertEqual(rendering.speaker_label(Interview(), 2, {}, russian), "Спикер 2")
+        self.assertEqual(masking.speaker_label(Interview(), 2, {}, russian), "Спикер 2")
 
 
 class TranslationTests(LanguageState):

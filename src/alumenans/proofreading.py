@@ -99,18 +99,27 @@ def flags(
     lexicon: Lexicon,
     dismissals: Iterable[Dismissal] = (),
 ) -> list[Evidence]:
-    """Which spans get a flag, with what score and what suggestion.
+    """Decides which spans get a flag, with what score and what suggestion.
+    Returns the flags in the order of the transcript.
 
-    * A word that is not in the lexicon, whatever the model's confidence
-      and whoever wrote it. Its score is the model's doubt, and at least
-      UNKNOWN_FLOOR.
+    This function is the policy of proofreading. The sources only give
+    evidence, and every decision about that evidence is made here, so a
+    change of policy is a change to this function and to the constants
+    above. The current policy rests on the measurements on the corpus
+    (`tools/corpus.py flags`):
 
-    A word in the lexicon gets no flag, however much the model doubted it:
-    at no confidence is even half of such words wrong.
+    * A word that is not in the lexicon gets a flag, whatever the speech
+      model's confidence was and whoever wrote the word. The score of the
+      flag is the model's doubt, but never less than UNKNOWN_FLOOR.
+    * A word that is in the lexicon gets no flag, however much the model
+      doubted it. At every confidence, fewer than half of such words are
+      wrong.
+    * A flag suggests another wording when `_suggestion` finds one.
 
-    A flag rests on the evidence that gives it its score. A span the
-    person dismissed gets none. `words` are those of the transcript, in
-    its order."""
+    A span that the user dismissed gets no flag. The `because` of a flag
+    is the evidence that its score comes from. `words` maps the
+    identifier of each word of the transcript to the word, in the order
+    of the transcript."""
 
     said: dict[Span, dict[str, Evidence]] = {}
     for item in evidence:

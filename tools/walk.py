@@ -215,7 +215,7 @@ await until("the group thrown out", () => !key().length);
 note("Delete says it is not personal data", [firstChip(), anonymization.ANON.view.dismissed.map(entry => entry.spans.length)]);
 document.querySelector('#key [data-fold="dismissed"]').click();
 document.querySelector("#key [data-restore]").click();
-await until("the place put back", () => key().length);
+await until("the occurrence put back", () => key().length);
 note("put back, it is free again and selected", [key()[0][2], anonymization.ANON.selected !== null]);
 const field = document.querySelector("#key .key-pseudonym");
 field.focus();
@@ -240,10 +240,10 @@ note("selected words get a button that opens what they can be marked as",
 anonymization.hideAnonMenu();
 getSelection().removeAllRanges();
 
-// One more name, so that there are two groups: a place is moved, groups are merged.
+// One more name, so that there are two groups: an occurrence is moved, groups are merged.
 await transcript.sendEdit(revision => app.interview_mark(revision, [3, 3], "person"));
 anonymization.renderAnon();
-const groups = () => anonymization.ANON.view.groups.map(group => [group.decision, group.places.map(place => place.key)]);
+const groups = () => anonymization.ANON.view.groups.map(group => [group.decision, group.occurrences.map(occurrence => occurrence.key)]);
 note("words marked by hand are a masked group at once", groups());
 const marked = anonymization.ANON.view.groups[0].key;
 const menuOn = node => node.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 50, clientY: 50}));
@@ -252,12 +252,12 @@ const pick = async label => {
   items.find(item => item.textContent.includes(label)).click();
 };
 menuOn(document.querySelector('#anonTurns .chip[data-g="' + marked + '"]'));
-note("a right-click on a chip offers what can be done to the place and to its group",
+note("a right-click on a chip offers what can be done to the occurrence and to its group",
      [...document.querySelectorAll("#anonMenu button")].length > 4);
 await pick(tr("key.move_to_group"));
 document.querySelector("#anonMenu button").click();
-await until("the place moved", () => groups().length === 1);
-note("a place moved to another group is fixed there", [groups(), !document.getElementById("toast").hidden]);
+await until("the occurrence moved", () => groups().length === 1);
+note("an occurrence moved to another group is fixed there", [groups(), !document.getElementById("toast").hidden]);
 await anonymization.undoAnon();
 note("and undo brings its group back", groups().length);
 // A drag: the row of one group, by its handle, onto the row of the other.
@@ -278,7 +278,7 @@ rename.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true})
 await until("the name", () => anonymization.ANON.view.groups[0].named);
 note("the group is called what the person typed", anonymization.ANON.view.groups[0].name);
 document.querySelector("#key [data-out]").click();
-await until("the place moved out", () => groups().length === 2);
+await until("the occurrence moved out", () => groups().length === 2);
 note("moved out, words marked by hand are a masked group of their own again", groups());
 
 // The text search finds the original words, so the masked "name" too.
@@ -553,8 +553,8 @@ EXPECTED = {
     "undo takes the decision back and selects the group it was about": [[["person", "Персона 1", None]], "w9-10"],
     "selected words get a button that opens what they can be marked as": [True, True, True],
     "words marked by hand are a masked group at once": [["masked", ["w3-3"]], [None, ["w9-10"]]],
-    "a right-click on a chip offers what can be done to the place and to its group": True,
-    "a place moved to another group is fixed there": [[["masked", ["w3-3", "w9-10"]]], True],
+    "a right-click on a chip offers what can be done to the occurrence and to its group": True,
+    "an occurrence moved to another group is fixed there": [[["masked", ["w3-3", "w9-10"]]], True],
     "and undo brings its group back": 2,
     "a group held over another says what a drop would do": [True, "merge into this"],
     "dropped, the two are one group, which is selected": [2, True],

@@ -1,6 +1,6 @@
 """English. Nothing here is measured yet."""
 
-from alumenans.detection.detectors import CONTACTS, gliner
+from alumenans.anonymization.detectors import CONTACTS, gliner
 from alumenans.languages import Language
 from alumenans.models import Model, Speech
 

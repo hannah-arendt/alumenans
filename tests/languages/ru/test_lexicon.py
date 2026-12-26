@@ -4,7 +4,7 @@ and the names it ships."""
 import unittest
 
 from alumenans import languages
-from alumenans.lexicon import Lexicon, in_dictionary, study_lexicon
+from alumenans.lexicon import Lexicon, Vocabulary, in_dictionary, study_lexicon
 
 RU = languages.get("ru")
 
@@ -28,13 +28,13 @@ class LexiconTests(unittest.TestCase):
 
     def test_a_vocabulary_makes_a_word_known_in_its_forms(self):
         self.assertFalse(Lexicon(RU).knows("задонатила"))
-        lexicon = Lexicon(RU, ["задонатить\nМарем\n"])
+        lexicon = Lexicon(RU, [Vocabulary.of(["задонатить", "Марем"])])
         for word in ("задонатить", "задонатила", "Задонатили,", "Марем"):
             self.assertTrue(lexicon.knows(word), word)
         self.assertFalse(lexicon.knows("мжно"))
 
     def test_a_name_is_known_in_the_cases_it_is_said_in(self):
-        lexicon = Lexicon(RU, ["Пакман\nБаунов\nМедиазона\nРосстат"])
+        lexicon = Lexicon(RU, [Vocabulary.of(["Пакман", "Баунов", "Медиазона", "Росстат"])])
         for word in (
             "Пакмана", "Пакману", "Пакманом",
             "Баунова", "Бауновым",
@@ -45,7 +45,7 @@ class LexiconTests(unittest.TestCase):
 
     def test_the_lexicon_of_a_study_has_the_shipped_names(self):
         self.assertFalse(Lexicon(RU).knows("Вахштайн"))
-        lexicon = study_lexicon(RU, ["задонатить"])
+        lexicon = study_lexicon(RU, Vocabulary.of(["задонатить"]))
         self.assertTrue(lexicon.knows("Вахштайн"))
         self.assertTrue(lexicon.knows("задонатили"))
 

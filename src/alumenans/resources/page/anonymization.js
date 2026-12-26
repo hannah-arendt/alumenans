@@ -1,4 +1,4 @@
-/* The anonymization tab: the transcript with its chips, and the key. */
+/* The anonymization tab: the transcript with its chips, and the anonymization key. */
 
 import {$, esc, escAttr, isTypingTarget} from "./dom.js";
 import {app} from "./client.js";
@@ -18,16 +18,16 @@ import {
   lookOf,
   lookOfGroup,
   nextUndecided,
-  placesByWord,
+  occurrencesByWord,
   samePseudonym,
   typedCommand
 } from "./groups.js";
 import {watchTurns, wordSpans, wordsBetween} from "./marks.js";
 
-/* The tab shows the open interview. The key (the groups the interview
-   names, each with its places, and what was said not to be personal data)
-   comes from the application with every reply; the page draws it and
-   sends back what the person does. Selecting a group is the page's own
+/* The tab shows the open interview. The anonymization key (the groups the
+   interview names, each with its occurrences, and what was said not to be
+   personal data) comes from the application with every reply; the page
+   draws it and sends back what the person does. Selecting a group is the page's own
    and saves nothing. */
 export const ANON = {
   view:null,           // what the application last sent; null until this text was searched
@@ -49,35 +49,35 @@ const spanKey = span => span[0] + "-" + span[1];
 const groupOf = key => (ANON.view ? ANON.view.groups : []).find(group => group.key === key) || null;
 const selectedGroup = () => groupOf(ANON.selected);
 
-/* Where each word is: its turn and its place in the turn. */
-function wordPlaces(){
-  const places = new Map();
+/* Where each word is: its turn and its position in the turn. */
+function wordPositions(){
+  const positions = new Map();
   PROOF.turns.forEach((turn, turnIndex) => {
-    turn.words.forEach((word, wordIndex) => places.set(word.id, [turnIndex, wordIndex]));
+    turn.words.forEach((word, wordIndex) => positions.set(word.id, [turnIndex, wordIndex]));
   });
-  return places;
+  return positions;
 }
 
 /* The words of a span, in order; none if it is not a run inside one turn. */
-function wordsOf(places, span){
-  const first = places.get(span[0]);
-  const last = places.get(span[1]);
+function wordsOf(positions, span){
+  const first = positions.get(span[0]);
+  const last = positions.get(span[1]);
   if (!first || !last || first[0] !== last[0]) return [];
   return PROOF.turns[first[0]].words.slice(first[1], last[1] + 1);
 }
 
 /* Whether every word of one span is a word of the other. */
 function wordsInside(span, other){
-  const places = wordPlaces();
-  const inner = wordsOf(places, span);
-  const outer = new Set(wordsOf(places, other).map(word => word.id));
+  const positions = wordPositions();
+  const inner = wordsOf(positions, span);
+  const outer = new Set(wordsOf(positions, other).map(word => word.id));
   return inner.length > 0 && inner.every(word => outer.has(word.id));
 }
 
 /* A run of words, with the five words on either side of it. */
-function inContext(places, span){
-  const first = places.get(span[0]);
-  const last = places.get(span[1]);
+function inContext(positions, span){
+  const first = positions.get(span[0]);
+  const last = positions.get(span[1]);
   if (!first || !last || first[0] !== last[0]) return {before:"", after:""};
   const words = PROOF.turns[first[0]].words.map(word => word.text);
   return {
@@ -88,13 +88,13 @@ function inContext(places, span){
 
 /* ---------- the transcript ---------- */
 
-/* One place as a chip. Dashed: free. Filled: fixed and masked, and it
+/* One occurrence as a chip. Dashed: free. Filled: fixed and masked, and it
    shows the pseudonym, unless its group is selected: then it shows the
    words with the pseudonym as a small label above them. A solid outline:
    fixed and left visible. While a group is selected, every other chip is
    gray. */
-function chipHtml(group, place, inner, more = ""){
-  const look = lookOf(group, place);
+function chipHtml(group, occurrence, inner, more = ""){
+  const look = lookOf(group, occurrence);
   const chosen = ANON.selected === group.key;
   const classes = ["chip", look];
   if (chosen) classes.push("sel");
@@ -104,11 +104,11 @@ function chipHtml(group, place, inner, more = ""){
       classes.push("reveal");
       inner = `<span class="ps">${esc(group.pseudonym)}</span>${inner}`;
     } else {
-      inner = esc(place.shown || group.pseudonym);
+      inner = esc(occurrence.shown || group.pseudonym);
     }
   }
   return `<span class="${classes.join(" ")}" data-cat="${baseCategory(group.category)}"` +
-    ` data-g="${escAttr(group.key)}" data-p="${escAttr(place.key)}"${more}>${inner}</span>`;
+    ` data-g="${escAttr(group.key)}" data-p="${escAttr(occurrence.key)}"${more}>${inner}</span>`;
 }
 
 function anonTurnHtml(turn, marks){
@@ -123,7 +123,7 @@ function anonTurnHtml(turn, marks){
     ).join(" ");
     if (index) html += " ";
     html += mark
-      ? chipHtml(mark.group, mark.place, plain,
+      ? chipHtml(mark.group, mark.occurrence, plain,
           ` data-first="${words[0].id}" data-last="${words[words.length - 1].id}"`)
       : plain;
     index = end;
@@ -138,19 +138,21 @@ function renderAnonText(){
     return;
   }
   const groups = ANON.view ? ANON.view.groups : [];
-  const places = wordPlaces();
-  const marks = placesByWord(groups, span => wordsOf(places, span).map(word => word.id));
-  /* A speaker's name is a place too: it stands before their turns. */
+  const positions = wordPositions();
+  const marks = occurrencesByWord(groups, span => wordsOf(positions, span).map(word => word.id));
+  /* A speaker's name is an occurrence too: it stands before their turns. */
   const names = new Map();
   for (const group of groups){
-    for (const place of group.places) if (place.speaker != null) names.set(place.speaker, {group, place});
+    for (const occurrence of group.occurrences){
+      if (occurrence.speaker != null) names.set(occurrence.speaker, {group, occurrence});
+    }
   }
   const top = $("sheet").scrollTop;
   box.innerHTML = PROOF.turns.map((turn, index) => {
     const name = names.get(turn.speaker);
     return turnArticle(turn, index, {
       label:PROOF.labels.get(turn.speaker) || tr("speaker.n", {n: turn.speaker}),
-      labelHtml:name ? chipHtml(name.group, name.place, esc(name.place.text)) : "",
+      labelHtml:name ? chipHtml(name.group, name.occurrence, esc(name.occurrence.text)) : "",
       html:anonTurnHtml(turn, marks)
     });
   }).join("");
@@ -183,12 +185,12 @@ function wordElement(text, turn, index){
       .find(chip => at(chip.dataset.first) <= index && index <= at(chip.dataset.last));
 }
 
-/* ---------- the key ---------- */
+/* ---------- the anonymization key ---------- */
 
-function rowHtml(group, places, inKind){
+function rowHtml(group, positions, inKind){
   const chosen = ANON.selected === group.key;
   const look = lookOfGroup(group);
-  const fresh = group.decision ? group.places.filter(place => !place.fixed) : [];
+  const fresh = group.decision ? group.occurrences.filter(occurrence => !occurrence.fixed) : [];
   const key = escAttr(group.key);
   let html = `<div class="key-row ${look}${chosen ? " sel" : ""}${inKind ? " in-kind" : ""}"
         data-cat="${baseCategory(group.category)}" data-g="${key}" data-drop="group:${key}">
@@ -200,29 +202,29 @@ function rowHtml(group, places, inKind){
         : `<span class="key-name" title="${escAttr(group.wordings.join(" · "))}">${esc(group.name)}</span>`}
       ${hasSpeaker(group) ? `<span class="key-badge">${tr("key.speaker")}</span>` : ""}
       ${fresh.length ? `<span class="key-new">${tr("key.new_n", {n: fresh.length})}</span>` : ""}
-      <span class="key-count">${group.wordings.length > 1 ? "+" + (group.wordings.length - 1) + " · " : ""}×${group.places.length}</span>
+      <span class="key-count">${group.wordings.length > 1 ? "+" + (group.wordings.length - 1) + " · " : ""}×${group.occurrences.length}</span>
       <span class="key-arrow">→</span>
       <input class="key-pseudonym" data-g="${key}" spellcheck="false" autocomplete="off"
              value="${escAttr(look === "masked" ? group.pseudonym : "")}"
              placeholder="${escAttr(look === "visible" ? tr("key.visible") : group.pseudonym)}">
     </div>`;
   if (!chosen) return html;
-  /* The selected group is open: its wordings, its places (a new one first),
-     and what can be decided. */
-  const listed = [...group.places].sort((a, b) => Number(a.fixed) - Number(b.fixed));
-  const several = group.places.length > 1;
+  /* The selected group is open: its wordings, its occurrences (a new one
+     first), and what can be decided. */
+  const listed = [...group.occurrences].sort((a, b) => Number(a.fixed) - Number(b.fixed));
+  const several = group.occurrences.length > 1;
   const enter = fresh.length ? tr("key.take_in", {n: fresh.length}) : look === "free" ? tr("key.mask") : "";
   html += `<div class="key-detail" data-cat="${baseCategory(group.category)}">
       ${group.wordings.length > 1 ? `<div class="key-wordings">${group.wordings.map(esc).join(" · ")}</div>` : ""}
-      <div class="key-places">${listed.map(place => {
-        const around = place.span ? inContext(places, place.span) : null;
-        return `<div class="key-place${place.fixed ? "" : " free"}" data-goto="${escAttr(place.key)}">
-          ${several ? `<span class="key-grip" title="${escAttr(tr("key.drag_place"))}">⠿</span>` : ""}
+      <div class="key-occurrences">${listed.map(occurrence => {
+        const around = occurrence.span ? inContext(positions, occurrence.span) : null;
+        return `<div class="key-occurrence${occurrence.fixed ? "" : " free"}" data-goto="${escAttr(occurrence.key)}">
+          ${several ? `<span class="key-grip" title="${escAttr(tr("key.drag_occurrence"))}">⠿</span>` : ""}
           <span>${around
-            ? `…${esc(around.before)} <b>${esc(place.text)}</b> ${esc(around.after)}…`
-            : `<b>${esc(place.text)}</b>, ${tr("key.speaker_name", {n: place.speaker})}`}</span>
-          ${place.fixed || !group.decision ? "" : `<span class="key-new">${tr("key.new")}</span>`}
-          ${several ? `<button class="key-out" data-out="${escAttr(place.key)}"
+            ? `…${esc(around.before)} <b>${esc(occurrence.text)}</b> ${esc(around.after)}…`
+            : `<b>${esc(occurrence.text)}</b>, ${tr("key.speaker_name", {n: occurrence.speaker})}`}</span>
+          ${occurrence.fixed || !group.decision ? "" : `<span class="key-new">${tr("key.new")}</span>`}
+          ${several ? `<button class="key-out" data-out="${escAttr(occurrence.key)}"
                                title="${escAttr(tr("key.move_out"))}">⤵</button>` : ""}
         </div>`;
       }).join("")}</div>
@@ -244,7 +246,7 @@ function renderKey(){
   const view = ANON.view;
   if (!view){ box.innerHTML = ""; return; }
   const groups = view.groups;
-  const places = wordPlaces();
+  const positions = wordPositions();
   const undecided = groups.filter(hasFree).length;
   let html = `<div class="key-head"><h3>${tr("key.title")}</h3>
       <span class="key-progress">${tr("key.progress", {n: groups.length - undecided, total: groups.length})}</span>
@@ -258,7 +260,7 @@ function renderKey(){
     html += `<div class="key-category${category.kind ? " kind" : ""}" data-cat="${base}" data-fold="${category.key}"
                   data-drop="category:${category.key}">
         <span class="swatch"></span>${tr(category.name)} <span class="n">${within || ""}</span></div>`;
-    if (!ANON.folded.has(category.key)) html += mine.map(group => rowHtml(group, places, category.kind)).join("");
+    if (!ANON.folded.has(category.key)) html += mine.map(group => rowHtml(group, positions, category.kind)).join("");
   }
   const shut = ANON.folded.has("dismissed");
   html += `<div class="key-dismissed" data-cat="other">
@@ -278,8 +280,8 @@ function renderKey(){
   if (again) again.focus();
 }
 
-/* The field of the key an element is, if it is one: a group's pseudonym or
-   its name. */
+/* The field of the anonymization key an element is, if it is one: a group's
+   pseudonym or its name. */
 const fieldOf = element =>
   element && element.matches && element.matches(".key-pseudonym, .key-rename") ? element : null;
 
@@ -314,18 +316,18 @@ export function renderAnon(){
 /* ---------- selecting ---------- */
 
 /* Shows a group where the person is not looking: its first chip in the
-   text ("text"), its row in the key ("key"), or both. */
+   text ("text"), its row in the anonymization key ("key"), or both. */
 function reveal(key, where){
   const group = groupOf(key);
   if (!group) return;
-  if (where !== "key") showPlace((group.places.find(place => place.span) || group.places[0]).key);
+  if (where !== "key") showOccurrence((group.occurrences.find(item => item.span) || group.occurrences[0]).key);
   if (where !== "text"){
     const row = $("key").querySelector(`.key-row[data-g="${key}"]`);
     if (row) row.scrollIntoView({block:"nearest", behavior:"smooth"});
   }
 }
 
-function showPlace(key){
+function showOccurrence(key){
   const chip = $("anonTurns").querySelector(`.chip[data-p="${key}"]`);
   if (!chip) return;
   chip.scrollIntoView({block:"center", behavior:"smooth"});
@@ -341,8 +343,8 @@ export function selectInAnon(key, where){
   if (key && where) reveal(key, where);
 }
 
-/* On to the next group, in the order of the text, that has a place nobody
-   decided on. */
+/* On to the next group, in the order of the text, that has an occurrence
+   nobody decided on. */
 function selectNext(at){
   const next = nextUndecided(ANON.view ? ANON.view.groups : [], at);
   if (next) selectInAnon(next.key, "both");
@@ -365,8 +367,8 @@ export async function anonAct(call){
   return reply;
 }
 
-/* Enter, Space and Delete: if the group had a place nobody decided on, the
-   selection moves on to the next such group. */
+/* Enter, Space and Delete: if the group had an occurrence nobody decided on,
+   the selection moves on to the next such group. */
 async function decide(group, call){
   const had = hasFree(group);
   const reply = await anonAct(call);
@@ -400,15 +402,15 @@ function enter(group){
 
 async function dismissGroup(group){
   if (hasSpeaker(group)) return;
-  const spans = group.places.map(place => place.span);
+  const spans = group.occurrences.map(occurrence => occurrence.span);
   const reply = await decide(group, revision => app.interview_dismiss(revision, spans, "personal_data"));
   if (reply.ok) done(tr("toast.not_pd", {name: group.name}));
 }
 
-async function dismissPlace(place){
-  if (!place.span) return;
-  const reply = await anonAct(revision => app.interview_dismiss(revision, [place.span], "personal_data"));
-  if (reply.ok) done(tr("toast.not_pd", {name: place.text}));
+async function dismissOccurrence(occurrence){
+  if (!occurrence.span) return;
+  const reply = await anonAct(revision => app.interview_dismiss(revision, [occurrence.span], "personal_data"));
+  if (reply.ok) done(tr("toast.not_pd", {name: occurrence.text}));
 }
 
 async function setCategory(group, category){
@@ -423,28 +425,28 @@ async function merge(group, into){
   if (reply.ok) done(tr("toast.merged", {name: group.name, into: into.name}));
 }
 
-const placeOf = key => {
+const occurrenceOf = key => {
   for (const group of ANON.view ? ANON.view.groups : []){
-    const place = group.places.find(item => item.key === key);
-    if (place) return {group, place};
+    const occurrence = group.occurrences.find(item => item.key === key);
+    if (occurrence) return {group, occurrence};
   }
   return null;
 };
 
-/* "Move out of this group": the place is free again, and the application
+/* "Move out of this group": the occurrence is free again, and the application
    says where it shows now. The toast tells the person. */
-async function moveOut(place){
-  const reply = await anonAct(revision => app.interview_move_out(revision, place.key));
-  const now = reply.ok && placeOf(place.key);
+async function moveOut(occurrence){
+  const reply = await anonAct(revision => app.interview_move_out(revision, occurrence.key));
+  const now = reply.ok && occurrenceOf(occurrence.key);
   if (!now) return;
-  const message = now.group.places.length < 2 ? tr("toast.out_alone", {text: place.text})
-    : tr(now.group.decision ? "toast.out_new" : "toast.out_like", {text: place.text, name: now.group.name});
+  const message = now.group.occurrences.length < 2 ? tr("toast.out_alone", {text: occurrence.text})
+    : tr(now.group.decision ? "toast.out_new" : "toast.out_like", {text: occurrence.text, name: now.group.name});
   done(message);
 }
 
-async function movePlace(place, into){
-  const reply = await anonAct(revision => app.interview_move_place(revision, place.key, into.key));
-  if (reply.ok) done(tr("toast.moved", {text: place.text, name: into.name}));
+async function moveOccurrence(occurrence, into){
+  const reply = await anonAct(revision => app.interview_move_occurrence(revision, occurrence.key, into.key));
+  if (reply.ok) done(tr("toast.moved", {text: occurrence.text, name: into.name}));
 }
 
 /* The person's own name for a group. Emptied, it is the one taken from the
@@ -463,7 +465,7 @@ function done(message){
 async function putBack(entry){
   const reply = await anonAct(revision => app.interview_restore(revision, entry.spans));
   const back = reply.ok && ANON.view
-    && ANON.view.groups.find(group => group.places.some(place => place.key === "w" + spanKey(entry.spans[0])));
+    && ANON.view.groups.find(group => group.occurrences.some(item => item.key === "w" + spanKey(entry.spans[0])));
   if (back) selectInAnon(back.key, "both");
 }
 
@@ -480,7 +482,7 @@ function commitPseudonym(group, value, entered){
 /* ---------- menus ---------- */
 
 function groupItems(group){
-  const fresh = group.decision ? group.places.filter(place => !place.fixed).length : 0;
+  const fresh = group.decision ? group.occurrences.filter(occurrence => !occurrence.fixed).length : 0;
   const others = ANON.view.groups.filter(other => other.key !== group.key);
   return [
     fresh && {label:tr("key.take_in", {n: fresh}), run:() => enter(group)},
@@ -501,18 +503,18 @@ function groupItems(group){
   ].filter(Boolean);
 }
 
-/* The menu of a chip: what can be done to this place, then to its group. */
-function placeItems(group, place){
+/* The menu of a chip: what can be done to this occurrence, then to its group. */
+function occurrenceItems(group, occurrence){
   const others = ANON.view.groups.filter(other => other.key !== group.key);
   return [
-    {head:tr("key.this_place", {text: place.text})},
-    group.places.length > 1 && {label:tr("key.move_out"), run:() => moveOut(place)},
+    {head:tr("key.this_occurrence", {text: occurrence.text})},
+    group.occurrences.length > 1 && {label:tr("key.move_out"), run:() => moveOut(occurrence)},
     others.length && {label:tr("key.move_to_group"), more:() => others.map(other => ({
       label:other.name,
       note:other.decision === "masked" ? other.pseudonym : "",
-      run:() => movePlace(place, other)
+      run:() => moveOccurrence(occurrence, other)
     }))},
-    place.span && {label:tr("key.place_not_pd"), run:() => dismissPlace(place)},
+    occurrence.span && {label:tr("key.occurrence_not_pd"), run:() => dismissOccurrence(occurrence)},
     {head:tr("key.the_group", {name: group.name})},
     ...groupItems(group)
   ].filter(Boolean);
@@ -574,8 +576,8 @@ export function markHintClicked(){
 }
 
 /* A right-click: on selected words, what to mark them as; on a chip or a
-   row of the key, what can be done to its group. Elsewhere the ordinary
-   menu. */
+   row of the anonymization key, what can be done to its group. Elsewhere the
+   ordinary menu. */
 export function openAnonMenu(event){
   const on = event.target.closest(".chip, .key-row[data-g]");
   /* A right-click selects the word under it by itself. Words selected
@@ -595,8 +597,8 @@ export function openAnonMenu(event){
   event.preventDefault();
   const chip = on.classList.contains("chip");
   if (ANON.selected !== group.key) selectInAnon(group.key, chip ? "key" : null);
-  const place = chip && group.places.find(item => item.key === on.dataset.p);
-  showMenu(place ? placeItems(group, place) : [{head:group.name}, ...groupItems(group)],
+  const occurrence = chip && group.occurrences.find(item => item.key === on.dataset.p);
+  showMenu(occurrence ? occurrenceItems(group, occurrence) : [{head:group.name}, ...groupItems(group)],
            event.clientX, event.clientY);
 }
 
@@ -633,12 +635,12 @@ export function keyClicked(event){
   }
   if (target.dataset.restore){ void putBack(ANON.view.dismissed[Number(target.dataset.restore)]); return; }
   if (target.dataset.out){
-    const found = placeOf(target.dataset.out);
-    if (found) void moveOut(found.place);
+    const found = occurrenceOf(target.dataset.out);
+    if (found) void moveOut(found.occurrence);
     return;
   }
-  const place = target.closest("[data-goto]");
-  if (place){ showPlace(place.dataset.goto); return; }
+  const occurrence = target.closest("[data-goto]");
+  if (occurrence){ showOccurrence(occurrence.dataset.goto); return; }
   if (fieldOf(target) || target.closest(".key-detail")) return;
   const row = target.closest(".key-row[data-g]");
   if (row){
@@ -741,7 +743,7 @@ export function redoAnon(){ return stepIn(true); }
 
 /* ---------- dragging ----------
    A group is dragged by its handle onto a category, onto another group or
-   onto "not personal data"; one place by its own handle onto a group or
+   onto "not personal data"; one occurrence by its own handle onto a group or
    onto "not personal data". Built on pointer events, not on the browser's
    drag and drop, which the window's two engines treat differently. */
 const DRAG = {held:null};
@@ -752,19 +754,19 @@ export function keyGripPressed(event){
   const grip = event.target.closest(".key-grip");
   if (!grip || event.button !== 0) return;
   event.preventDefault();
-  const line = grip.closest(".key-place");
-  const found = line ? placeOf(line.dataset.goto) : null;
+  const line = grip.closest(".key-occurrence");
+  const found = line ? occurrenceOf(line.dataset.goto) : null;
   const group = found ? found.group : groupOf(grip.closest(".key-row").dataset.g);
   if (!group) return;
   const ghost = document.createElement("div");
   ghost.className = "key-ghost";
   ghost.dataset.cat = baseCategory(group.category);
-  ghost.textContent = found ? found.place.text : group.name;
+  ghost.textContent = found ? found.occurrence.text : group.name;
   document.body.append(ghost);
   DRAG.held = {
     dragged:{
-      group:group.key, category:group.category, place:found ? found.place.key : null,
-      speaker:found ? found.place.speaker != null : hasSpeaker(group)
+      group:group.key, category:group.category, occurrence:found ? found.occurrence.key : null,
+      speaker:found ? found.occurrence.speaker != null : hasSpeaker(group)
     },
     ghost, drop:null
   };
@@ -784,7 +786,7 @@ export function dragMoved(event){
     target.classList.add("drop");
     target.dataset.says = tr(DROP_SAYS[held.drop.command]);
   }
-  /* Near its edge the key scrolls under what is held. */
+  /* Near its edge the anonymization key scrolls under what is held. */
   const key = $("key");
   const box = key.getBoundingClientRect();
   if (event.clientY < box.top + 50) key.scrollTop -= 14;
@@ -799,13 +801,13 @@ export function dragEnded(){
   document.querySelectorAll(".key .drop").forEach(node => node.classList.remove("drop"));
   const drop = held.drop;
   const group = groupOf(held.dragged.group);
-  const found = held.dragged.place ? placeOf(held.dragged.place) : null;
-  if (!drop || !group || (held.dragged.place && !found)) return;
+  const found = held.dragged.occurrence ? occurrenceOf(held.dragged.occurrence) : null;
+  if (!drop || !group || (held.dragged.occurrence && !found)) return;
   const into = drop.into ? groupOf(drop.into) : null;
   if (drop.command === "category") void setCategory(group, drop.category);
   else if (drop.command === "merge" && into) void merge(group, into);
-  else if (drop.command === "move" && into) void movePlace(found.place, into);
-  else if (drop.command === "dismiss") void (found ? dismissPlace(found.place) : dismissGroup(group));
+  else if (drop.command === "move" && into) void moveOccurrence(found.occurrence, into);
+  else if (drop.command === "dismiss") void (found ? dismissOccurrence(found.occurrence) : dismissGroup(group));
 }
 
 export async function openAnonymizer(){

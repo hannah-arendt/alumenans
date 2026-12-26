@@ -23,7 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from alumenans.detection.detectors import DetectorsError
+from alumenans.anonymization.detectors import DetectorsError
 from alumenans.i18n import t
 from alumenans.jobs import Job
 from alumenans.media import MediaError

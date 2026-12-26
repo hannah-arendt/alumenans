@@ -45,7 +45,7 @@ export function renderExport(){
     gate.className = "export-gate busy";
     gate.innerHTML = `<span class="spin"></span>${tr("export.checking")}`;
   } else {
-    const left = groups.reduce((sum, group) => sum + group.places.filter(place => !place.fixed).length, 0);
+    const left = groups.reduce((sum, group) => sum + group.occurrences.filter(item => !item.fixed).length, 0);
     decided = !left;
     gate.className = `export-gate ${decided ? "open" : "bad"}`;
     gate.innerHTML = decided
