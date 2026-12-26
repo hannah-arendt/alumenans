@@ -10,7 +10,6 @@ the middle of a monologue may land with the wrong speaker. A second pass
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -98,7 +97,9 @@ def _extractor():
 
     config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
         model=str(models.VOICES.folder / models.VOICE_FILE),
-        num_threads=max(1, min(4, (os.cpu_count() or 2) - 1)),
+        # 0 leaves the number of threads to ONNX Runtime, as for the speech
+        # model. Without it sherpa-onnx uses one thread.
+        num_threads=0,
         provider="cpu",
     )
     if not config.validate():
