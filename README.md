@@ -322,11 +322,12 @@ nothing is installed at runtime.
 Transcription runs in its own process. That keeps its memory free before
 the anonymization models (GLiNER, Natasha) load in the app.
 
-- `service.TranscriptionManager` spawns `worker`. The worker reports
-  progress as JSON lines on stdout and writes the large result to a file.
-- `core.py` holds the pure logic that needs no models: chunking,
-  validation, sentence endings and turn boundaries. Most transcription
-  tests target it.
+- The app starts `worker` as a job (`jobs.py`). The worker reports its
+  progress as JSON lines on stdout and sends the transcript in its last
+  message.
+- The stages are one module each: `audio` (decoding with ffmpeg, and where
+  the speech is), `recognition` with `decoding` (chunks, the speech model,
+  words), `diarization` (who speaks when) and `turns` (words into turns).
 
 ### Anonymization: `anonymization.findings.detect`
 

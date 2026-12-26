@@ -42,7 +42,6 @@ def transcription(*turns):
             }
         )
     return {
-        "source_name": "интервью.m4a",
         "duration": 10.0 * len(turns),
         "turns": result_turns,
     }
@@ -340,7 +339,7 @@ class AppApiTests(unittest.TestCase):
         outside = Path(elsewhere.name, "снаружи.m4a").resolve()
         outside.touch()
         self.session.enter(Chosen(self.study, Recording.of([outside])))
-        self.transcriber.result = {**transcription((1, "Да.")), "source_name": outside.name}
+        self.transcriber.result = transcription((1, "Да."))
         self.api.transcribe(2)
         settled(self.session)
         self.session.enter(Unlocked(self.study))

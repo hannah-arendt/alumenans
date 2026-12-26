@@ -216,7 +216,7 @@ class OpenStudy:
                 store.create(
                     machine,
                     Details(
-                        recording=str(result.get("source_name") or ""),
+                        recording=recording.first.name,
                         duration=float(result.get("duration") or 0.0),
                         language=self.language.code,
                         name=name or (instead_of.name if instead_of else recording.first.stem),

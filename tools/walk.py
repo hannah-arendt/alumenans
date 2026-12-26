@@ -651,8 +651,7 @@ def turn(speaker, start, text):
 
 
 turns = [turn(1, 0.0, "Good morning."), turn(2, 10.0, "Good morning to you.")]
-result = {"schema": 1, "source_name": source.name, "duration": 20.0, "requested_speakers": args.speakers,
-          "turns": turns, "text": " ".join(item["text"] for item in turns)}
+result = {"duration": 20.0, "turns": turns}
 print(json.dumps({"type": "result", "transcript": result}), flush=True)
 """
 
