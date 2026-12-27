@@ -1,5 +1,6 @@
 """Tests of `alumenans.transcription.worker`: the order of the stages, with
-stand-ins for them, and the process as a whole on a file that is not there."""
+stand-ins for them, the turns that are made of the words, and the process
+as a whole on a file that is not there."""
 
 import json
 import subprocess
@@ -16,12 +17,11 @@ from alumenans.i18n import t
 from alumenans.models import Model, Speech
 from alumenans.transcription import TranscriptionError
 from alumenans.transcription.decoding import TimedWord
-from alumenans.transcription.diarization import DiarizedSpan
-from alumenans.transcription.worker import build_parser, transcribe
+from alumenans.transcription.worker import build_parser, transcribe, turns_of
 
 SPEECH = Speech(Model("a-speech-model"), "a-speech-model")
 WORDS = [TimedWord(1.0, 2.0, "Вопрос?", 0.9, (("вопрос", 0.5),)), TimedWord(12.0, 13.0, "Ответ.")]
-SPANS = [DiarizedSpan(0.0, 10.0, 1), DiarizedSpan(10.0, 30.0, 2)]
+SPEAKERS = [1, 2]
 
 
 def halfway(result):
@@ -46,7 +46,7 @@ class TranscribeTests(unittest.TestCase):
             patch("alumenans.transcription.worker.audio.decode", halfway(np.zeros(30 * 16_000, dtype=np.float32))),
             patch("alumenans.transcription.worker.audio.speech_ranges", return_value=[(0.0, 30.0)]),
             patch("alumenans.transcription.worker.recognition.recognize", halfway(words)),
-            patch("alumenans.transcription.worker.diarization.diarize", halfway(SPANS)),
+            patch("alumenans.transcription.worker.diarization.diarize", halfway(SPEAKERS)),
         ):
             return transcribe(
                 [Path("recording.m4a")], SPEECH, speakers, lambda message, fraction: self.reported.append(fraction)
@@ -85,6 +85,11 @@ class TranscribeTests(unittest.TestCase):
         with self.assertRaises(TranscriptionError):
             self.transcribed(words=[])
 
+    def test_a_recording_whose_only_words_are_dashes_is_refused(self):
+        with self.assertRaises(TranscriptionError) as refused:
+            self.transcribed(words=[TimedWord(0.04, 0.08, "—"), TimedWord(12.0, 12.1, "—")])
+        self.assertEqual(str(refused.exception), t("transcription.no_text"))
+
     def test_missing_models_are_refused_before_the_recording_is_read(self):
         with patch("alumenans.transcription.worker.media.validate", side_effect=Path):
             with patch("alumenans.transcription.worker.models.missing", return_value=[SPEECH.model]):
@@ -92,6 +97,66 @@ class TranscribeTests(unittest.TestCase):
                     with self.assertRaises(TranscriptionError):
                         transcribe([Path("recording.m4a")], SPEECH, 2, lambda message, fraction: None)
         decode.assert_not_called()
+
+
+def said(turns):
+    return [(turn.speaker, turn.text) for turn in turns]
+
+
+class TurnsTests(unittest.TestCase):
+    def test_a_turn_is_a_run_of_words_with_one_speaker(self):
+        turns = turns_of(
+            [TimedWord(1, 2, "Первый"), TimedWord(2.1, 3, "вопрос."), TimedWord(10, 11, "Ответ.")],
+            [1, 1, 2],
+        )
+
+        self.assertEqual(said(turns), [(1, "Первый вопрос."), (2, "Ответ.")])
+        self.assertEqual((turns[0].start, turns[0].end), (1, 3))
+
+    def test_a_turn_ends_where_the_speaker_changes_even_inside_a_sentence(self):
+        turns = turns_of(
+            [
+                TimedWord(0.2, 1.0, "Предыдущий"),
+                TimedWord(1.0, 1.2, "ответ."),
+                TimedWord(1.2, 2.0, "Извини,"),
+                TimedWord(2.1, 3.0, "повтори"),
+                TimedWord(3.1, 4.5, "пожалуйста."),
+                TimedWord(6.1, 6.6, "Угу."),
+            ],
+            [1, 1, 1, 1, 2, 1],
+        )
+
+        self.assertEqual(
+            said(turns),
+            [(1, "Предыдущий ответ. Извини, повтори"), (2, "пожалуйста."), (1, "Угу.")],
+        )
+
+    def test_a_speaker_who_pauses_goes_on_in_the_same_turn(self):
+        turns = turns_of(
+            [TimedWord(1, 2, "Отписалась."), TimedWord(3.2, 4, "Совсем."), TimedWord(47.4, 49, "Потом")],
+            [1, 1, 1],
+        )
+
+        self.assertEqual(said(turns), [(1, "Отписалась. Совсем. Потом")])
+
+    def test_a_dash_that_opens_an_utterance_is_dropped_and_another_dash_is_kept(self):
+        turns = turns_of(
+            [
+                TimedWord(1, 2, "Вопрос?"),
+                TimedWord(2.1, 2.2, "—"),
+                TimedWord(2.2, 3, "Ответ"),
+                TimedWord(3.1, 3.2, "—"),
+                TimedWord(3.2, 4, "это"),
+                TimedWord(4.1, 5, "да."),
+                TimedWord(5.2, 5.3, "—"),
+                TimedWord(5.3, 6, "Угу."),
+                TimedWord(20, 21, "—Ясно."),
+            ],
+            [1, 2, 2, 2, 2, 2, 2, 2, 1],
+        )
+
+        self.assertEqual(said(turns), [(1, "Вопрос?"), (2, "Ответ — это да. Угу."), (1, "Ясно.")])
+        self.assertEqual(turns[1].start, 2.2)
 
 
 class CommandLineTests(unittest.TestCase):

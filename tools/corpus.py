@@ -656,7 +656,8 @@ def recognition_numbers(transcript: dict, reference, language) -> dict:
     report = metrics.evaluate(reference, transcript, language)
     return {
         "wer": report["recognition"]["wer"],
-        "speaker_error_rate": report["speakers"]["speaker_error_rate"],
+        "speaker_repairs": report["speakers"]["repairs"],
+        "speaker_wrong_words": report["speakers"]["wrong_words"],
     }
 
 

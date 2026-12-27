@@ -327,7 +327,8 @@ the anonymization models (GLiNER, Natasha) load in the app.
   message.
 - The stages are one module each: `audio` (decoding with ffmpeg, and where
   the speech is), `recognition` with `decoding` (chunks, the speech model,
-  words), `diarization` (who speaks when) and `turns` (words into turns).
+  words) and `diarization` (who speaks each word). The worker then joins the
+  words into turns.
 
 ### Anonymization: `anonymization.findings.detect`
 

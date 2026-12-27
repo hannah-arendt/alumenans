@@ -1,12 +1,14 @@
 """Transcription: from the files of a recording to turns of words.
 
-Transcription runs in a process of its own (`worker`), in four stages:
+Transcription runs in a process of its own (`worker`), in three stages:
 
 1. `audio` decodes the files into samples and finds where someone speaks.
 2. `recognition` cuts the samples into chunks at pauses, and reads the
    words of each chunk from the output of the speech model (`decoding`).
-3. `diarization` tells the voices apart: it says who speaks when.
-4. `turns` gives each word its speaker and joins the words into turns.
+3. `diarization` tells the voices apart: it says who speaks each word.
+
+The worker then joins the words into turns: a turn is a run of words that
+one speaker says.
 """
 
 from __future__ import annotations
