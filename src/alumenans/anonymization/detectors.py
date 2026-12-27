@@ -16,6 +16,7 @@ from functools import lru_cache
 from typing import Callable, Iterable, Mapping, NamedTuple
 
 from alumenans.anonymization import CATEGORIES
+from alumenans.errors import UserError
 from alumenans.lexicon import Reading, Vocabulary, agree
 from alumenans.models import Model
 from alumenans.text import WORD, bare
@@ -34,7 +35,7 @@ class Found(NamedTuple):
     score: float = 1.0
 
 
-class DetectorsError(RuntimeError):
+class DetectorsError(UserError):
     """The detectors of a language could not be loaded. The message is
     written for the user."""
 

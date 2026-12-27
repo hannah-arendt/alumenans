@@ -3,28 +3,37 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
 from alumenans import languages, media
 from alumenans.document.interview import Interview
 from alumenans.document.transcript import from_machine_turns
+from alumenans.errors import UserError
 from alumenans.i18n import t
 from alumenans.languages import Language
 from alumenans.lexicon import Vocabulary
-from alumenans.storage import cipher
+from alumenans.storage import cipher, database
 from alumenans.storage.cipher import StudySecret
-from alumenans.storage.interview_store import (
-    Details,
-    InterviewFileError,
-    InterviewStore,
-    new_interview_path,
-    summaries,
-)
-from alumenans.storage.study_store import StudyError, StudyStore, study_path_for
-from alumenans.study.open_interview import OpenInterview
+from alumenans.storage.interview_store import INTERVIEW_SUFFIX, Details, InterviewStore, summarize
+from alumenans.storage.study_store import STUDY_FILE_NAME, StudyStore
+from alumenans.study.open_interview import OpenInterview, Tab
 from alumenans.study.recording import Recording
-from alumenans.study.study import Export, Forgotten, Study, Unstarted, Worked, located, name_order
+from alumenans.study.study import (
+    Export,
+    Forgotten,
+    Study,
+    StudyError,
+    Unstarted,
+    Worked,
+    located,
+    name_order,
+    new_interview_path,
+)
+
+# The longest word that the vocabulary takes, in characters.
+WORD_LENGTH = 80
 
 
 class OpenStudy:
@@ -47,20 +56,21 @@ class OpenStudy:
         # files.
         self._lock = threading.Lock()
 
+    @staticmethod
+    def exists(folder: Path) -> bool:
+        """Returns whether `folder` holds a study."""
+
+        return (folder / STUDY_FILE_NAME).is_file()
+
     @classmethod
     def unlock(cls, folder: Path, password: str) -> OpenStudy:
         """Opens the study in `folder` with its password. Raises
         StudyError if the folder holds no study, and cipher.WrongPassword
         if the password is wrong."""
 
-        target = study_path_for(folder)
-        if not target.is_file():
+        if not cls.exists(folder):
             raise StudyError(t("study.no_study_file"))
-        secret = StudySecret.for_file(target, password)
-        # Open the file once and close it. This checks the password before
-        # anything else is set up.
-        cipher.connect(target, secret).close()
-        return cls.open(folder, secret)
+        return cls.open(folder, StudySecret.for_file(folder / STUDY_FILE_NAME, password))
 
     @classmethod
     def create(cls, folder: Path, password: str, language: str) -> OpenStudy:
@@ -69,34 +79,41 @@ class OpenStudy:
         recorded in. Raises StudyError if the folder already holds a
         study or the password is too short."""
 
-        if study_path_for(folder).is_file():
+        if cls.exists(folder):
             raise StudyError(t("study.already_exists"))
         if len(password) < cipher.MIN_PASSWORD_LENGTH:
             raise StudyError(t("study.password_too_short", n=cipher.MIN_PASSWORD_LENGTH))
+        # Before the key is derived, which takes a moment.
         languages.get(language)
-        return cls.open(folder, StudySecret.create(password), language)
+        return cls.new(folder, StudySecret.create(password), language)
 
     @classmethod
-    def open(cls, folder: Path, secret: StudySecret, language: str | None = None) -> OpenStudy:
+    def open(cls, folder: Path, secret: StudySecret) -> OpenStudy:
         """Opens the study in `folder` with the secret of its password.
-        If `language` (a language code) is given, the study file is
-        created first, for recordings in that language. A study without a
-        title is given the name of its folder."""
+        Raises cipher.WrongPassword if the secret does not open the study
+        file, and StudyError if the study is in a language that this app
+        does not know."""
 
-        store = StudyStore(study_path_for(folder), secret)
+        store = StudyStore.open(folder / STUDY_FILE_NAME, secret)
         try:
-            store.ensure_study(language)
-            saved = store.load_study()
+            code = store.language()
             try:
-                found = languages.get(saved["language"])
+                language = languages.get(code)
             except languages.UnknownLanguage:
-                raise StudyError(t("study.unknown_language", code=saved["language"])) from None
-            if not saved["title"]:
-                store.set_title(folder.name)
-            return cls(folder, secret, store, found)
+                raise StudyError(t("study.unknown_language", code=code)) from None
         except BaseException:
             store.close()
             raise
+        return cls(folder, secret, store, language)
+
+    @classmethod
+    def new(cls, folder: Path, secret: StudySecret, language: str) -> OpenStudy:
+        """Starts a new study in `folder`, whose files are encrypted with
+        `secret`. `language` is the code of the language that its
+        interviews are recorded in."""
+
+        found = languages.get(language)
+        return cls(folder, secret, StudyStore.create(folder / STUDY_FILE_NAME, secret, language), found)
 
     def close(self) -> None:
         """Closes the study file."""
@@ -115,21 +132,36 @@ class OpenStudy:
 
         The list is based on the interview files, not on the recordings:
         a recording may be deleted once it has been transcribed, and the
-        work on it must stay in the list."""
+        work on it must stay in the list.
+
+        An interview file that cannot be read is reported in `unreadable`
+        and not left out: it may be someone's whole interview. An interview
+        in another language than the study is such a file."""
 
         with self._lock:
-            title = self._store.load_study()["title"]
-            forgotten = self._store.forgotten()
-            found, unreadable = summaries(self.folder, self._secret, self.language.code)
+            items = sorted(self.folder.iterdir())
             entries: list[Worked | Unstarted] = []
+            unreadable: list[str] = []
             claimed: set[Path] = set()
-            for summary in found:
+            for item in items:
+                if not item.name.endswith(INTERVIEW_SUFFIX):
+                    continue
+                try:
+                    summary = summarize(item, self._secret)
+                    if summary.details.language != self.language.code:
+                        raise StudyError(t("interview.other_language"))
+                except (UserError, OSError) as error:
+                    # A file that was deleted while the folder was being
+                    # read is left out.
+                    if item.exists():
+                        unreadable.append(t("api.unreadable_interview", name=item.name, error=error))
+                    continue
                 details = summary.details
                 recording = located(summary.recording_files)
                 claimed.update(recording)
                 entries.append(
                     Worked(
-                        summary.path,
+                        item,
                         details.name,
                         summary.recording_files,
                         recording,
@@ -138,16 +170,16 @@ class OpenStudy:
                         Export(details.export_name, details.exported_at, details.exported_file, summary.exported),
                     )
                 )
-            for item in sorted(self.folder.iterdir()):
+            for item in items:
                 if item.suffix.lower() in media.SUFFIXES and item.resolve() not in claimed:
                     entries.append(Unstarted(item.resolve()))
             entries.sort(key=lambda entry: name_order(entry.name))
             return Study(
                 self.folder,
-                title or self.folder.name,
+                self._store.title() or self.folder.name,
                 self.language,
-                (*entries, *(Forgotten(**line) for line in forgotten)),
-                tuple(t("api.unreadable_interview", name=name, error=error) for name, error in unreadable),
+                (*entries, *(Forgotten(*record) for record in self._store.forgotten())),
+                tuple(unreadable),
             )
 
     def rename(self, title: str) -> None:
@@ -158,32 +190,24 @@ class OpenStudy:
 
     # -- the interviews -------------------------------------------------------------
 
-    def _existing(self, entry: Worked) -> InterviewStore:
-        """Returns the store of an interview's file. Raises StudyError if
-        the file is no longer there: a store creates a file that is
-        missing, and a deleted interview must not come back as an empty
-        file."""
+    def _opened(self, entry: Worked) -> InterviewStore:
+        """Opens the file of an interview. Raises StudyError if the file
+        is no longer there."""
 
-        if not entry.file.is_file():
-            raise StudyError(t("api.work_file_not_found"))
-        return InterviewStore(entry.file, self._secret)
+        try:
+            return InterviewStore.open(entry.file, self._secret)
+        except FileNotFoundError:
+            raise StudyError(t("api.work_file_not_found")) from None
 
-    def open_interview(self, entry: Worked, recording: Recording | None) -> OpenInterview | None:
-        """Opens an interview of the study for work. Returns None if its
-        file holds no interview. If `recording` is given, the interview
-        file stores these files as the place of its recording. Raises
-        StudyError if the file is no longer there."""
+    def open_interview(self, entry: Worked, recording: Recording | None) -> OpenInterview:
+        """Opens an interview of the study for work. If `recording` is
+        given, the interview file stores these files as the place of its
+        recording. Raises StudyError if the file is no longer there."""
 
         with self._lock:
-            store = self._existing(entry)
+            store = self._opened(entry)
             try:
                 interview = store.load()
-                details = store.details()
-                if details is not None and details.language != self.language.code:
-                    raise InterviewFileError(t("project.other_language"))
-                if interview is None:
-                    store.close()
-                    return None
                 if recording is not None:
                     store.remember_recording(recording.paths)
             except BaseException:
@@ -208,26 +232,30 @@ class OpenStudy:
         `name` is empty, the interview is named after the recording."""
 
         with self._lock:
-            path = instead_of.file if instead_of else new_interview_path(recording.first, self.folder)
-            store = InterviewStore(path, self._secret)
+            machine = from_machine_turns(result.get("turns") or [])
+            duration = float(result.get("duration") or 0.0)
+            if instead_of is None:
+                details = Details(duration, self.language.code, name or recording.first.stem)
+                path = new_interview_path(recording.first, self.folder)
+                store = InterviewStore.create(path, self._secret, machine, details)
+            else:
+                store = self._opened(instead_of)
             try:
-                was = (store.details() if instead_of else None) or Details()
-                machine = from_machine_turns(result.get("turns") or [])
-                store.create(
-                    machine,
-                    Details(
-                        recording=recording.first.name,
-                        duration=float(result.get("duration") or 0.0),
-                        language=self.language.code,
-                        name=name or (instead_of.name if instead_of else recording.first.stem),
-                        export_name=was.export_name,
-                        # -1 is not a revision of the new interview, so a text
-                        # that was saved earlier counts as out of date.
-                        exported_revision=None if was.exported_at is None else -1,
-                        exported_at=was.exported_at,
-                        exported_file=was.exported_file,
-                    ),
-                )
+                if instead_of is not None:
+                    was = store.details()
+                    # -1 is not a revision of the new interview, so a text
+                    # that was saved earlier counts as out of date.
+                    stale = None if was.exported_at is None else -1
+                    store.restart(
+                        machine,
+                        replace(
+                            was,
+                            duration=duration,
+                            name=name or was.name,
+                            stage=Tab.PROOFREADING,
+                            exported_revision=stale,
+                        ),
+                    )
                 store.remember_recording(recording.paths)
             except BaseException:
                 store.close()
@@ -240,7 +268,7 @@ class OpenStudy:
         there."""
 
         with self._lock:
-            store = self._existing(entry)
+            store = self._opened(entry)
             try:
                 store.set_name(name)
             finally:
@@ -252,7 +280,7 @@ class OpenStudy:
         there."""
 
         with self._lock:
-            store = self._existing(entry)
+            store = self._opened(entry)
             try:
                 store.remember_recording(paths)
             finally:
@@ -270,9 +298,7 @@ class OpenStudy:
         with self._lock:
             for path in entry.recording if with_recording else ():
                 path.unlink(missing_ok=True)
-            # The database keeps two more files beside the interview file.
-            for suffix in ("", "-wal", "-shm"):
-                entry.file.with_name(entry.file.name + suffix).unlink(missing_ok=True)
+            database.delete(entry.file)
             if entry.export.at:
                 self._store.add_forgotten(entry.export.file or entry.export.name, entry.export.at)
 
@@ -286,10 +312,16 @@ class OpenStudy:
             return Vocabulary.of(self._store.words())
 
     def add_word(self, word: str) -> str:
-        """Adds a word to the vocabulary. Returns the word as it was stored."""
+        """Adds a word to the vocabulary, with single spaces between its
+        parts. Returns the word as it was stored. Raises StudyError if the
+        word is empty or too long."""
 
+        word = " ".join(word.split())
+        if not word or len(word) > WORD_LENGTH:
+            raise StudyError(t("study.bad_word"))
         with self._lock:
-            return self._store.add_word(word)
+            self._store.add_word(word)
+        return word
 
     def remove_word(self, word: str) -> None:
         """Removes a word from the vocabulary."""

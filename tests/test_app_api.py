@@ -20,7 +20,6 @@ from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
 from alumenans.storage.cipher import StudySecret
 from alumenans.storage.interview_store import InterviewStore
-from alumenans.storage.study_store import study_path_for
 from alumenans.window import Window
 
 from tests.test_detection_findings import without_models
@@ -143,7 +142,7 @@ class AppApiTests(unittest.TestCase):
         self.enterContext(patch("alumenans.operations.study.LAST_FOLDER", Path(self.temporary.name, ".last-folder")))
         # An unlocked study with a recording chosen: a state is a value.
         self.secret = StudySecret(os.urandom(16), os.urandom(32))
-        self.study = OpenStudy.open(self.home, self.secret, "ru")
+        self.study = OpenStudy.new(self.home, self.secret, "ru")
         self.session.enter(Chosen(self.study, Recording.of([self.media])))
 
     def tearDown(self):
@@ -195,7 +194,7 @@ class AppApiTests(unittest.TestCase):
         """The turns in the one interview file of the study, as it stands."""
 
         [file] = Path(self.temporary.name).glob("*.interview.alumenans")
-        store = InterviewStore(file, self.secret)
+        store = InterviewStore.open(file, self.secret)
         try:
             return [turn.text for turn in store.load().transcript.turns]
         finally:
@@ -926,7 +925,7 @@ class StudyLockTests(unittest.TestCase):
     def test_create_then_unlock(self):
         self.api.study_open(str(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "ru")))
-        self.assertTrue(study_path_for(self.folder).is_file())
+        self.assertTrue(OpenStudy.exists(self.folder))
         [entry] = self.api.study_view()["study"]["interviews"]
         self.assertEqual(self.api.open_interview(entry["key"])["session"]["state"], "chosen")
 
@@ -946,7 +945,7 @@ class StudyLockTests(unittest.TestCase):
         self.api.study_open(str(self.folder))
         with self.assertLogs("alumenans.session", "ERROR"):
             self.assertFalse(self.api.study_create("правильный пароль", "xx")["ok"])
-        self.assertFalse(study_path_for(self.folder).exists())
+        self.assertFalse(OpenStudy.exists(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("правильный пароль", "en")))
         self.assertEqual(self.session.state.study.language.code, "en")
         # And stays in it: the language is read from the study file.
@@ -957,7 +956,7 @@ class StudyLockTests(unittest.TestCase):
     def test_short_password_and_second_create_are_refused(self):
         self.api.study_open(str(self.folder))
         self.assertFalse(self.api.study_create("кратко", "ru")["ok"])
-        self.assertFalse(study_path_for(self.folder).exists())
+        self.assertFalse(OpenStudy.exists(self.folder))
         self.assertTrue(self.unlocked(self.api.study_create("достаточно длинный", "ru")))
         self.assertFalse(self.api.study_create("достаточно длинный", "ru")["ok"])
 

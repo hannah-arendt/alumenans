@@ -1,28 +1,23 @@
 """The interview file: where one interview is kept.
 
-One encrypted file per interview, in the study folder. It holds the
-transcript as transcription returned it, written once and never changed,
-and the interview as it stands now: the transcript and the person's
-annotations of it. A change rewrites the rows of the turns it touched and
-the annotations that differ, in one transaction. Beside that it holds what
-the person calls the interview, the tab it was left on, and what was saved
-of it for others.
+It holds the transcript as transcription returned it, written once and
+never changed, and the interview as it stands now: the transcript and the
+user's annotations of it. A change rewrites the rows of the turns that it
+touched and the annotations that differ, in one transaction. Beside that
+it holds the interview's name, the tab that it was left on, where the
+files of its recording are, and what was saved of it for others.
 
-A file of an earlier schema is converted when it is opened (`MIGRATIONS`);
-one made by a newer version of the program is refused.
+A file of an earlier schema is converted when it is opened (`MIGRATIONS`).
 """
 
 from __future__ import annotations
 
 import json
-import re
 import time
 import zlib
-from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass, fields
 from pathlib import Path, PureWindowsPath
 
-# The SQLCipher driver under the stdlib name: its exceptions are its own.
 from sqlcipher3 import dbapi2 as sqlite3
 
 from alumenans.document.interview import (
@@ -38,20 +33,15 @@ from alumenans.document.interview import (
 )
 from alumenans.document.transcript import Author, Transcript, Turn, Word, changed_turns
 from alumenans.i18n import t
-from alumenans.storage import cipher
+from alumenans.storage import database
 from alumenans.storage.cipher import StudySecret
 
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
-CREATE TABLE meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
 -- The transcript as transcription returned it, compressed. One row.
 CREATE TABLE machine_transcript (
     id      INTEGER PRIMARY KEY CHECK (id = 1),
@@ -91,10 +81,9 @@ CREATE INDEX words_by_turn ON words (turn_id, ordinal);
 -- What is known about the interview besides its transcript. One row.
 CREATE TABLE interview (
     id          INTEGER PRIMARY KEY CHECK (id = 1),
-    recording   TEXT NOT NULL,  -- the recording's file name
-    duration    REAL NOT NULL,
+    duration    REAL NOT NULL,  -- of the recording, in seconds
     language    TEXT NOT NULL,  -- the code of the language it is recorded in
-    name        TEXT NOT NULL,  -- what the person calls the interview
+    name        TEXT NOT NULL,  -- what the user calls the interview
     stage       TEXT NOT NULL,  -- the tab it was left on
     -- What the files written for others call it, and the anonymized text
     -- as it was last saved: at which revision, when, under which file name.
@@ -102,6 +91,16 @@ CREATE TABLE interview (
     exported_revision INTEGER,
     exported_at       REAL,
     exported_file     TEXT
+);
+
+-- Where the files of the recording are, in their order.
+CREATE TABLE recording_files (
+    ordinal  INTEGER PRIMARY KEY,
+    -- 1: the file is in the folder of this interview file, or under it,
+    -- and `path` is its path from that folder, with forward slashes.
+    -- 0: the file is elsewhere, and `path` is its whole path.
+    in_study INTEGER NOT NULL,
+    path     TEXT NOT NULL
 );
 
 -- The annotations. Their words and turns are checked when the interview is
@@ -157,24 +156,24 @@ CREATE TABLE speakers (
 """
 
 
-class InterviewFileError(RuntimeError):
-    """The interview file can't be used; the text is for the person."""
-
-
 @dataclass(frozen=True)
 class Details:
-    """What is known about an interview besides its transcript."""
+    """What an interview file stores about the interview besides its
+    transcript and annotations. The fields are the columns of the table
+    `interview`, in their order."""
 
-    recording: str = ""
-    duration: float = 0.0
-    # The code of the language of the study it was made in. An interview
-    # file travels alone, so it says its language itself.
-    language: str = ""
-    name: str = ""
+    # The duration of the recording when it was transcribed, in seconds.
+    duration: float
+    # The code of the language of the recording.
+    language: str
+    # What the user calls the interview.
+    name: str
+    # The tab that the interview was left on.
     stage: str = "proofreading"
+    # The name that the files written for others carry.
     export_name: str = ""
-    # The revision the anonymized text was last saved at, when, and the
-    # name of the file; None before it was ever saved.
+    # The revision at which the anonymized text was last saved, when, and
+    # the name of the file. All are None before it was ever saved.
     exported_revision: int | None = None
     exported_at: float | None = None
     exported_file: str | None = None
@@ -182,9 +181,8 @@ class Details:
 
 @dataclass(frozen=True)
 class Summary:
-    """What the list of a study's interviews shows about one interview file."""
+    """What a list of interviews shows about one interview file."""
 
-    path: Path
     details: Details
     # Whether the anonymized text that was saved is of the interview as it
     # stands now.
@@ -194,91 +192,62 @@ class Summary:
 
 
 class InterviewStore:
-    def __init__(self, path: str | Path, secret: StudySecret) -> None:
-        self.path = Path(path).expanduser()
-        self._secret = secret
-        self._connection: sqlite3.Connection | None = None
+    """An open interview file."""
 
-    def connect(self) -> sqlite3.Connection:
-        if self._connection is not None:
-            return self._connection
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            connection = cipher.connect(self.path, self._secret)
-        except cipher.CipherError as error:
-            raise InterviewFileError(str(error)) from error
-        except (OSError, sqlite3.Error) as error:
-            raise InterviewFileError(t("project.open_failed", error=error)) from error
-        try:
-            connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("PRAGMA foreign_keys = ON")
-            if not connection.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]:
-                with connection:
-                    connection.executescript(SCHEMA)
-                    connection.execute(
-                        "INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),)
-                    )
-            else:
-                _migrate(connection)
-        except sqlite3.Error as error:
-            # A file that cannot be written to, or that something else holds.
-            connection.close()
-            raise InterviewFileError(t("project.open_failed", error=error)) from error
-        except BaseException:
-            connection.close()
-            raise
+    def __init__(self, path: Path, connection: sqlite3.Connection) -> None:
+        self.path = path
         self._connection = connection
-        return connection
+
+    @classmethod
+    def create(
+        cls, path: str | Path, secret: StudySecret, machine: Transcript, details: Details
+    ) -> InterviewStore:
+        """Makes the file of a new interview at `path`, and opens it.
+        `machine` is the transcript as transcription returned it: the
+        interview starts as that transcript, without annotations.
+
+        Raises FileExistsError if there is something at `path` already,
+        and database.StorageError if the file cannot be written."""
+
+        def fill(connection: sqlite3.Connection) -> None:
+            _start(connection, machine, details)
+
+        return cls(Path(path), database.create(path, secret, FORMAT, fill))
+
+    @classmethod
+    def open(cls, path: str | Path, secret: StudySecret) -> InterviewStore:
+        """Opens the interview file at `path`. Raises what
+        `database.open` raises."""
+
+        return cls(Path(path), database.open(path, secret, FORMAT))
 
     def close(self) -> None:
-        if self._connection is not None:
-            self._connection.close()
-            self._connection = None
+        self._connection.close()
 
-    def create(self, machine: Transcript, details: Details) -> None:
-        """Starts the interview from a fresh transcription, replacing the
-        interview and the details that the file held."""
+    def restart(self, machine: Transcript, details: Details) -> None:
+        """Replaces the interview with a new transcription of the same
+        recording: `machine` becomes both the stored machine transcript
+        and the interview, and `details` replace the stored details. The
+        places of the recording's files stay."""
 
-        connection = self.connect()
-        with connection:
-            connection.execute("DELETE FROM turns")
-            connection.execute("DELETE FROM document")
+        with self._connection:
+            _start(self._connection, machine, details)
+
+    def machine(self) -> Transcript:
+        """Returns the transcript as transcription returned it."""
+
+        row = _held(self._connection.execute("SELECT content FROM machine_transcript").fetchone())
+        return _from_json(json.loads(zlib.decompress(row[0])))
+
+    def load(self) -> Interview:
+        """Returns the interview as it stands now."""
+
+        connection = self._connection
+        revision, next_word_id, next_turn_id, next_entity_id = _held(
             connection.execute(
-                "INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    details.recording,
-                    details.duration,
-                    details.language,
-                    details.name,
-                    details.stage,
-                    details.export_name,
-                    details.exported_revision,
-                    details.exported_at,
-                    details.exported_file,
-                ),
-            )
-            connection.execute(
-                "INSERT OR REPLACE INTO machine_transcript VALUES (1, ?)",
-                (zlib.compress(json.dumps(_as_json(machine)).encode("utf-8")),),
-            )
-            self._write(connection, Interview(transcript=machine), machine.turns, None)
-
-    def machine(self) -> Transcript | None:
-        """The transcript as transcription returned it."""
-
-        row = self.connect().execute("SELECT content FROM machine_transcript").fetchone()
-        return None if row is None else _from_json(json.loads(zlib.decompress(row[0])))
-
-    def load(self) -> Interview | None:
-        """The interview as it stands now; None before the first transcription."""
-
-        connection = self.connect()
-        document = connection.execute(
-            "SELECT revision, next_word_id, next_turn_id, next_entity_id FROM document"
-        ).fetchone()
-        if document is None:
-            return None
-        revision, next_word_id, next_turn_id, next_entity_id = document
+                "SELECT revision, next_word_id, next_turn_id, next_entity_id FROM document"
+            ).fetchone()
+        )
         words: dict[int, list[Word]] = {}
         for turn_id, *word in connection.execute(
             "SELECT turn_id, id, text, start, end, confidence, author, origin, alternatives"
@@ -330,35 +299,17 @@ class InterviewStore:
         Going back to an earlier version is the same operation."""
 
         changed, removed = changed_turns(previous.transcript, interview.transcript)
-        connection = self.connect()
-        with connection:
-            connection.executemany(
+        with self._connection:
+            self._connection.executemany(
                 "DELETE FROM turns WHERE id = ?", [(turn_id,) for turn_id in changed + removed]
             )
             turns = [interview.transcript.turn(turn_id) for turn_id in changed]
-            self._write(connection, interview, turns, previous)
+            _write(self._connection, interview, turns, previous)
 
     # -- beside the transcript ------------------------------------------------
 
-    def details(self) -> Details | None:
-        row = self.connect().execute(f"SELECT {_DETAILS} FROM interview").fetchone()
-        return None if row is None else Details(*row)
-
-    def remember_recording(self, files) -> None:
-        """Where the recording's files are, for the interview to find them
-        again to be listened to. A file is in one of two places, and which
-        one is written down: in the study's folder (the folder of this
-        file), by its path from there, so that the study can be moved with
-        its sound; or elsewhere on this computer, by its whole path. Kept
-        beside the schema's version, as a fact that a file may lack."""
-
-        folder = self.path.resolve().parent
-        connection = self.connect()
-        with connection:
-            connection.execute(
-                "INSERT OR REPLACE INTO meta VALUES ('recording_files', ?)",
-                (json.dumps([_place(Path(file).resolve(), folder) for file in files]),),
-            )
+    def details(self) -> Details:
+        return Details(*_held(self._connection.execute(f"SELECT {_DETAILS} FROM interview").fetchone()))
 
     def set_name(self, name: str) -> None:
         self._set(name=name)
@@ -370,123 +321,188 @@ class InterviewStore:
         self._set(export_name=name)
 
     def remember_export(self, revision: int, file: str) -> None:
-        """The anonymized text of this revision was saved now, as `file`."""
+        """Records that the anonymized text of the revision `revision` was
+        saved now, as the file `file`."""
 
         self._set(exported_revision=revision, exported_at=time.time(), exported_file=file)
 
     def _set(self, **columns) -> None:
-        connection = self.connect()
-        with connection:
-            connection.execute(
+        with self._connection:
+            self._connection.execute(
                 f"UPDATE interview SET {', '.join(f'{column} = ?' for column in columns)}",
                 tuple(columns.values()),
             )
 
-    @staticmethod
-    def _write(
-        connection: sqlite3.Connection, interview: Interview, turns, previous: Interview | None
-    ) -> None:
-        """Inserts `turns`, which the file doesn't hold, and makes the order
-        of turns, the counters and the annotations those of `interview`. Of
-        the annotations, those that `previous` has the same are left alone."""
+    def remember_recording(self, files) -> None:
+        """Stores where the files of the recording are, in their order.
 
-        transcript = interview.transcript
-        connection.executemany(
-            "INSERT INTO turns VALUES (?, 0, ?)", [(turn.id, turn.speaker) for turn in turns]
+        A file in the folder of this interview file, or under it, is stored
+        by its path from that folder, so that the folder can be moved
+        together with its recordings. Any other file is stored by its
+        whole path."""
+
+        folder = self.path.resolve().parent
+        rows = []
+        for ordinal, file in enumerate(Path(file).resolve() for file in files):
+            inside = file.is_relative_to(folder)
+            rows.append((ordinal, inside, file.relative_to(folder).as_posix() if inside else str(file)))
+        with self._connection:
+            self._connection.execute("DELETE FROM recording_files")
+            self._connection.executemany("INSERT INTO recording_files VALUES (?, ?, ?)", rows)
+
+    def recording_files(self) -> tuple[str, ...]:
+        """Returns where the files of the recording should be now, in their
+        order. A file that was stored by its path from the folder of this
+        interview file is looked for in the folder that the file is in
+        now."""
+
+        folder = self.path.resolve().parent
+        return tuple(
+            str(folder / path) if inside else path
+            for inside, path in self._connection.execute(
+                "SELECT in_study, path FROM recording_files ORDER BY ordinal"
+            )
         )
-        connection.executemany(
-            "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+
+
+def summarize(path: str | Path, secret: StudySecret) -> Summary:
+    """Reads from the interview file at `path` what a list of interviews
+    shows about it. A file of an earlier schema is converted first;
+    nothing else is changed.
+
+    Raises what `database.open` raises, and database.StorageError also if
+    the file holds no interview or is damaged."""
+
+    store = InterviewStore.open(path, secret)
+    try:
+        details = store.details()
+        [revision] = store._connection.execute("SELECT revision FROM document").fetchone()
+        return Summary(details, details.exported_revision == revision, store.recording_files())
+    except sqlite3.Error as error:
+        raise database.unusable(error) from error
+    finally:
+        store.close()
+
+
+_DETAILS = ", ".join(field.name for field in fields(Details))
+
+
+def _held(row):
+    """Returns `row`, the one row of a table. Raises database.StorageError
+    if it is None: the file holds no interview."""
+
+    if row is None:
+        raise database.StorageError(t("interview.empty"))
+    return row
+
+
+def _start(connection: sqlite3.Connection, machine: Transcript, details: Details) -> None:
+    """Makes `machine` the stored machine transcript and the interview,
+    and `details` the stored details, in place of what the file holds."""
+
+    connection.execute("DELETE FROM turns")
+    connection.execute("INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)", astuple(details))
+    connection.execute(
+        "INSERT OR REPLACE INTO machine_transcript VALUES (1, ?)",
+        (zlib.compress(json.dumps(_as_json(machine)).encode("utf-8")),),
+    )
+    _write(connection, Interview(transcript=machine), machine.turns, None)
+
+
+def _write(
+    connection: sqlite3.Connection, interview: Interview, turns, previous: Interview | None
+) -> None:
+    """Inserts `turns`, which the file doesn't hold, and makes the order
+    of turns, the counters and the annotations those of `interview`. Of
+    the annotations, those that `previous` has the same are left alone."""
+
+    transcript = interview.transcript
+    connection.executemany(
+        "INSERT INTO turns VALUES (?, 0, ?)", [(turn.id, turn.speaker) for turn in turns]
+    )
+    connection.executemany(
+        "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                word.id,
+                turn.id,
+                ordinal,
+                word.text,
+                word.start,
+                word.end,
+                word.confidence,
+                word.author.value,
+                json.dumps(word.origin),
+                json.dumps(word.alternatives, ensure_ascii=False),
+            )
+            for turn in turns
+            for ordinal, word in enumerate(turn.words)
+        ],
+    )
+    connection.executemany(
+        "UPDATE turns SET ordinal = ? WHERE id = ?",
+        [(ordinal, turn.id) for ordinal, turn in enumerate(transcript.turns)],
+    )
+    connection.execute(
+        "INSERT OR REPLACE INTO document VALUES (1, ?, ?, ?, ?)",
+        (
+            interview.revision,
+            transcript.next_word_id,
+            transcript.next_turn_id,
+            interview.next_entity_id,
+        ),
+    )
+
+    def rewrite(table: str, rows: list[tuple]) -> None:
+        connection.execute(f"DELETE FROM {table}")
+        if rows:
+            marks = ", ".join("?" * len(rows[0]))
+            connection.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+
+    def differs(name: str) -> bool:
+        return previous is None or getattr(interview, name) != getattr(previous, name)
+
+    if any(map(differs, ("mentions", "aparts", "entities", "speakers"))):
+        # The others refer to entities, so they leave first and return
+        # last.
+        connection.execute("DELETE FROM mentions")
+        connection.execute("DELETE FROM aparts")
+        connection.execute("DELETE FROM speakers")
+        rewrite(
+            "entities",
             [
                 (
-                    word.id,
-                    turn.id,
-                    ordinal,
-                    word.text,
-                    word.start,
-                    word.end,
-                    word.confidence,
-                    word.author.value,
-                    json.dumps(word.origin),
-                    json.dumps(word.alternatives, ensure_ascii=False),
+                    entity.id,
+                    entity.category,
+                    isinstance(entity.decision, Masked),
+                    getattr(entity.decision, "pseudonym", None),
+                    entity.name,
                 )
-                for turn in turns
-                for ordinal, word in enumerate(turn.words)
+                for entity in interview.entities.values()
             ],
         )
-        connection.executemany(
-            "UPDATE turns SET ordinal = ? WHERE id = ?",
-            [(ordinal, turn.id) for ordinal, turn in enumerate(transcript.turns)],
+        rewrite("mentions", [(*mention.span, mention.entity) for mention in interview.mentions])
+        rewrite("aparts", [(*apart.span, apart.entity) for apart in interview.aparts])
+        rewrite(
+            "speakers",
+            [
+                (speaker, named.name, named.entity, json.dumps(sorted(named.apart)))
+                for speaker, named in interview.speakers.items()
+            ],
         )
-        connection.execute(
-            "INSERT OR REPLACE INTO document VALUES (1, ?, ?, ?, ?)",
-            (
-                interview.revision,
-                transcript.next_word_id,
-                transcript.next_turn_id,
-                interview.next_entity_id,
-            ),
+    if differs("dismissals"):
+        rewrite(
+            "dismissals", [(*dismissal.span, dismissal.of.value) for dismissal in interview.dismissals]
         )
-
-        def rewrite(table: str, rows: list[tuple]) -> None:
-            connection.execute(f"DELETE FROM {table}")
-            if rows:
-                marks = ", ".join("?" * len(rows[0]))
-                connection.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
-
-        def differs(name: str) -> bool:
-            return previous is None or getattr(interview, name) != getattr(previous, name)
-
-        if any(map(differs, ("mentions", "aparts", "entities", "speakers"))):
-            # The others refer to entities, so they leave first and return
-            # last.
-            connection.execute("DELETE FROM mentions")
-            connection.execute("DELETE FROM aparts")
-            connection.execute("DELETE FROM speakers")
-            rewrite(
-                "entities",
-                [
-                    (
-                        entity.id,
-                        entity.category,
-                        isinstance(entity.decision, Masked),
-                        getattr(entity.decision, "pseudonym", None),
-                        entity.name,
-                    )
-                    for entity in interview.entities.values()
-                ],
-            )
-            rewrite("mentions", [(*mention.span, mention.entity) for mention in interview.mentions])
-            rewrite("aparts", [(*apart.span, apart.entity) for apart in interview.aparts])
-            rewrite(
-                "speakers",
-                [
-                    (speaker, named.name, named.entity, json.dumps(sorted(named.apart)))
-                    for speaker, named in interview.speakers.items()
-                ],
-            )
-        if differs("dismissals"):
-            rewrite(
-                "dismissals", [(*dismissal.span, dismissal.of.value) for dismissal in interview.dismissals]
-            )
-        if differs("topics"):
-            rewrite("topic_marks", list(interview.topics.items()))
-
-
-_DETAILS = (
-    "recording, duration, language, name, stage,"
-    " export_name, exported_revision, exported_at, exported_file"
-)
+    if differs("topics"):
+        rewrite("topic_marks", list(interview.topics.items()))
 
 
 def _from_10(connection: sqlite3.Connection) -> None:
     """Schema 10 kept the interview's guide and notes, a key archive and a
     revision nobody read. Schema 11 keeps the interview's name (it used to
     be read out of the recording's file name), the tab it was left on, and
-    what was saved of it for others.
-
-    The tables are spelled out here as schema 11 has them, and not taken
-    from `SCHEMA`: a step is written once, and a later schema must not
-    change what it makes."""
+    what was saved of it for others."""
 
     row = connection.execute("SELECT recording, duration, language FROM interview").fetchone()
     # Schema 10 remembered every file of the recording by its whole path,
@@ -545,153 +561,34 @@ def _from_10(connection: sqlite3.Connection) -> None:
     connection.execute("DROP TABLE document_10")
 
 
-# What brings a file of a schema to the next one. Each runs in the
-# transaction that also writes the new version.
-MIGRATIONS = {10: _from_10}
+def _from_11(connection: sqlite3.Connection) -> None:
+    """Schema 11 kept the name of the recording's first file, which nothing
+    read, and the places of the recording's files as JSON in the table
+    `meta`. Schema 12 keeps the places in a table of their own."""
 
-
-def _migrate(connection: sqlite3.Connection) -> None:
-    """Brings a file of an earlier schema to this one, step by step. A file
-    of a schema this program does not know, a newer one say, is refused."""
-
-    version = _schema_version(connection)
-    while version != str(SCHEMA_VERSION):
-        step = MIGRATIONS.get(int(version)) if (version or "").isdigit() else None
-        if step is None:
-            raise InterviewFileError(t("project.other_version"))
-        # Spelled out: the driver opens no transaction for a change of tables.
-        connection.execute("BEGIN")
-        try:
-            step(connection)
-            version = str(int(version) + 1)
-            connection.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (version,))
-            connection.execute("COMMIT")
-        except BaseException:
-            connection.execute("ROLLBACK")
-            raise
-
-
-_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-
-
-def safe_file_name(name: str) -> str:
-    """A name as part of a file name: without what a file system refuses."""
-
-    return _UNSAFE_NAME.sub("_", name).strip(" .")
-
-
-def interview_path_for(media_path: str | Path, folder: str | Path) -> Path:
-    """The interview file named after a recording. It lives in the study
-    folder and not beside the recording, which may be deleted once the
-    interview has been processed."""
-
-    stem = safe_file_name(Path(media_path).expanduser().stem) or "interview"
-    return Path(folder).expanduser() / f"{stem}{INTERVIEW_SUFFIX}"
-
-
-def new_interview_path(media_path: str | Path, folder: str | Path) -> Path:
-    """A file for a new interview of a recording: named after it, with a
-    number if that name is taken."""
-
-    path = interview_path_for(media_path, folder)
-    stem = path.name[: -len(INTERVIEW_SUFFIX)]
-    number = 1
-    while path.exists():
-        number += 1
-        path = path.with_name(f"{stem}-{number}{INTERVIEW_SUFFIX}")
-    return path
-
-
-def summaries(
-    folder: str | Path, secret: StudySecret, language: str
-) -> tuple[list[Summary], list[tuple[str, str]]]:
-    """The interviews in the folder of a study in this language, and the
-    interview files that can't be read, each as the name of the file and
-    the error. An interview in another language is one of those.
-
-    An unreadable file is reported and not left out: it may be someone's
-    whole interview. A file that was deleted while the folder was being
-    read is left out."""
-
-    home = Path(folder).expanduser()
-    found = []
-    unreadable = []
-    for item in sorted(home.iterdir()) if home.is_dir() else ():
-        if not item.name.endswith(INTERVIEW_SUFFIX):
-            continue
-        try:
-            summary = summarize(item, secret)
-            if summary is not None and summary.details.language != language:
-                raise InterviewFileError(t("project.other_language"))
-        except (cipher.CipherError, InterviewFileError, OSError, sqlite3.Error) as error:
-            if item.exists():
-                unreadable.append((item.name, str(error)))
-            continue
-        if summary is not None:
-            found.append(summary)
-    return found, unreadable
-
-
-def summarize(path: str | Path, secret: StudySecret) -> Summary | None:
-    """What the list of interviews shows about one existing file. None for
-    a file that holds no interview yet. A file of an earlier schema is
-    converted first; nothing else is changed.
-
-    Raises cipher.CipherError for a file this study's password does not
-    open, InterviewFileError for one made by a newer version, and
-    FileNotFoundError for one that is no longer there."""
-
-    with closing(cipher.connect(path, secret, read_only=True)) as connection:
-        version = _schema_version(connection)
-    if version is None:
-        raise InterviewFileError(t("project.other_version"))
-    if version != str(SCHEMA_VERSION):
-        store = InterviewStore(path, secret)
-        try:
-            store.connect()
-        finally:
-            store.close()
-    with closing(cipher.connect(path, secret, read_only=True)) as connection:
-        row = connection.execute(f"SELECT {_DETAILS} FROM interview").fetchone()
-        if row is None:
-            return None
-        details = Details(*row)
-        [revision] = connection.execute("SELECT revision FROM document").fetchone()
-        return Summary(
-            Path(path),
-            details,
-            details.exported_revision == revision,
-            tuple(_recording_files(connection, Path(path).resolve().parent)),
+    connection.execute("ALTER TABLE interview DROP COLUMN recording")
+    connection.execute(
+        """
+        CREATE TABLE recording_files (
+            ordinal  INTEGER PRIMARY KEY,
+            in_study INTEGER NOT NULL,
+            path     TEXT NOT NULL
         )
-
-
-def _place(file: Path, folder: Path) -> dict:
-    """Where a file of a recording is, as it is written down: in the study's
-    folder `folder` or under it, or elsewhere."""
-
-    if file.is_relative_to(folder):
-        return {"in_study": file.relative_to(folder).as_posix()}
-    return {"elsewhere": str(file)}
-
-
-def _recording_files(connection: sqlite3.Connection, folder: Path) -> list[str]:
-    """Where the files of the recording should be, for an interview file
-    in `folder`. A file that was in the study's folder is looked for in the
-    folder the study is in now, and one that was elsewhere only there."""
-
+        """
+    )
     row = connection.execute("SELECT value FROM meta WHERE key = 'recording_files'").fetchone()
-    places = [] if row is None else json.loads(row[0])
-    # A bare path is how the first files of this schema wrote a place.
-    places = [{"elsewhere": place} if isinstance(place, str) else place for place in places]
-    return [str(folder / place["in_study"]) if "in_study" in place else place["elsewhere"] for place in places]
+    for ordinal, place in enumerate(json.loads(row[0]) if row else ()):
+        inside = "in_study" in place
+        connection.execute(
+            "INSERT INTO recording_files VALUES (?, ?, ?)",
+            (ordinal, inside, place["in_study" if inside else "elsewhere"]),
+        )
+    connection.execute("DELETE FROM meta WHERE key = 'recording_files'")
 
 
-def _schema_version(connection: sqlite3.Connection) -> str | None:
-    try:
-        row = connection.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
-    except sqlite3.Error:
-        return None  # no such table: not a file of this program's making
-    return None if row is None else str(row[0])
+MIGRATIONS = {10: _from_10, 11: _from_11}
+
+FORMAT = database.Format(SCHEMA_VERSION, SCHEMA, MIGRATIONS)
 
 
 def _word(word_id, text, start, end, confidence, author, origin, alternatives) -> Word:

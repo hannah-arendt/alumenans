@@ -1,5 +1,6 @@
 """The study as it is on disk at one moment, and the questions it answers."""
 
+import sqlite3
 import tempfile
 import threading
 import time
@@ -8,10 +9,24 @@ from pathlib import Path
 from unittest.mock import patch
 
 from alumenans import i18n, languages
+from alumenans.document.transcript import from_machine_turns
 from alumenans.storage.cipher import StudySecret
-from alumenans.storage.study_store import StudyError
+from alumenans.storage.database import StorageError
+from alumenans.storage.interview_store import Details, InterviewStore, summarize
+from alumenans.storage.study_store import STUDY_FILE_NAME
 from alumenans.study.open_study import OpenStudy
-from alumenans.study.study import Export, Forgotten, Study, Unstarted, Worked, located, name_order
+from alumenans.study.study import (
+    Export,
+    Forgotten,
+    Study,
+    StudyError,
+    Unstarted,
+    Worked,
+    interview_path_for,
+    located,
+    name_order,
+    new_interview_path,
+)
 
 
 def setUpModule():
@@ -75,18 +90,116 @@ class HelperTests(unittest.TestCase):
         names = ["Interview 10", "interview 2", "Anna"]
         self.assertEqual(sorted(names, key=name_order), ["Anna", "interview 2", "Interview 10"])
 
+    def test_an_interview_file_is_named_after_the_recording_and_lives_in_the_study(self):
+        self.assertEqual(
+            interview_path_for("/audio/interview-3.mp3", "/study"),
+            Path("/study/interview-3.interview.alumenans"),
+        )
+
+    def test_a_new_interview_gets_a_name_that_no_file_has(self):
+        with tempfile.TemporaryDirectory() as folder:
+            first = new_interview_path(Path(folder, "a.mp3"), folder)
+            self.assertEqual(first.name, "a.interview.alumenans")
+            first.touch()
+            self.assertEqual(new_interview_path(Path(folder, "a.mp3"), folder).name, "a-2.interview.alumenans")
+
+    def test_no_recording_name_turns_into_the_study_file(self):
+        for recording in ("study.mp3", "Study.m4a", "STUDY.wav"):
+            with self.subTest(recording=recording):
+                path = interview_path_for(f"/audio/{recording}", "/study")
+                self.assertNotEqual(path.name.casefold(), STUDY_FILE_NAME.casefold())
+
 
 class OpenStudyTests(unittest.TestCase):
-    """The lock of the handle serializes its methods."""
-
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.folder = Path(self.temporary.name)
-        self.study = OpenStudy.open(self.folder, StudySecret(b"s" * 16, b"k" * 32), "ru")
+        self.secret = StudySecret(b"s" * 16, b"k" * 32)
+        self.study = OpenStudy.new(self.folder, self.secret, "ru")
         self.addCleanup(self.study.close)
 
+    def save(self, recording, secret=None, language="ru"):
+        """Makes the interview file of a recording, behind the study's back."""
+
+        machine = from_machine_turns([{"speaker": 1, "words": [{"text": "Hello.", "start": 0.0, "end": 0.5}]}])
+        InterviewStore.create(
+            interview_path_for(recording, self.folder),
+            secret or self.secret,
+            machine,
+            Details(31.5, language, Path(recording).stem),
+        ).close()
+
+    def names(self, study):
+        return [entry.name for entry in study.entries]
+
+    # -- the list ------------------------------------------------------------
+
+    def test_the_list_has_the_interviews_and_not_the_study_file(self):
+        self.save("interview-1.mp3")
+        study = self.study.look()
+        self.assertEqual((self.names(study), study.unreadable), (["interview-1"], ()))
+        # Reading the list leaves no "-wal" or "-shm" files beside an interview file.
+        self.assertEqual(
+            [item.name for item in self.folder.iterdir() if "interview" in item.name],
+            ["interview-1.interview.alumenans"],
+        )
+
+    def test_files_that_cannot_be_read_are_reported_and_not_dropped(self):
+        self.save("mine.mp3")
+        self.save("theirs.mp3", StudySecret(b"t" * 16, b"k" * 32))
+        self.save("english.mp3", language="en")
+        plain = interview_path_for("old.mp3", self.folder)
+        sqlite3.connect(plain).execute("CREATE TABLE t (x)").connection.close()
+        study = self.study.look()
+        self.assertEqual(self.names(study), ["mine"])
+        self.assertEqual(len(study.unreadable), 3)
+        for name in (plain.name, "theirs.interview.alumenans", "english.interview.alumenans"):
+            [message] = [message for message in study.unreadable if name in message]
+            # The message says more than the name of the file.
+            self.assertRegex(message, r"could not be opened: \w")
+
+    def test_a_damaged_file_is_reported_and_does_not_hide_the_others(self):
+        self.save("mine.mp3")
+        self.save("damaged.mp3")
+
+        def damaged(path, secret):
+            if path.name.startswith("damaged"):
+                raise StorageError("database disk image is malformed")
+            return summarize(path, secret)
+
+        with patch("alumenans.study.open_study.summarize", damaged):
+            study = self.study.look()
+        self.assertEqual(self.names(study), ["mine"])
+        [message] = study.unreadable
+        self.assertIn("damaged.interview.alumenans", message)
+        self.assertIn("database disk image is malformed", message)
+
+    def test_a_file_that_was_deleted_meanwhile_is_left_out_and_not_made_again(self):
+        self.save("gone.mp3")
+
+        def deleted_first(path, secret):
+            path.unlink()
+            return summarize(path, secret)
+
+        with patch("alumenans.study.open_study.summarize", deleted_first):
+            study = self.study.look()
+        self.assertEqual((study.entries, study.unreadable), ((), ()))
+        self.assertEqual(list(self.folder.glob("gone*")), [])
+
+    # -- the vocabulary ------------------------------------------------------
+
+    def test_a_word_is_stored_with_single_spaces_and_a_bad_word_is_refused(self):
+        self.assertEqual(self.study.add_word("  civil   society "), "civil society")
+        self.assertEqual([entry.spellings[0] for entry in self.study.vocabulary().entries], ["civil society"])
+        for word in (" ", "x" * 81):
+            with self.assertRaises(StudyError):
+                self.study.add_word(word)
+
+    # -- the lock ------------------------------------------------------------
+
     def test_two_looks_do_not_read_the_folder_at_the_same_time(self):
+        (self.folder / "anna.interview.alumenans").write_bytes(b"an interview")
         reading = []
         overlapped = []
 
@@ -95,9 +208,9 @@ class OpenStudyTests(unittest.TestCase):
             reading.append(True)
             time.sleep(0.05)
             reading.pop()
-            return [], []
+            raise StorageError("not an interview")
 
-        with patch("alumenans.study.open_study.summaries", slow):
+        with patch("alumenans.study.open_study.summarize", slow):
             looks = [threading.Thread(target=self.study.look) for _ in range(2)]
             for look in looks:
                 look.start()
@@ -126,9 +239,9 @@ class OpenStudyTests(unittest.TestCase):
         def slow(*arguments):
             reading.set()
             read.wait(5)
-            return [], []
+            raise StorageError("not an interview")
 
-        with patch("alumenans.study.open_study.summaries", slow):
+        with patch("alumenans.study.open_study.summarize", slow):
             look = threading.Thread(target=self.study.look)
             look.start()
             reading.wait(5)

@@ -9,7 +9,7 @@ at it (see CLAUDE.md, "Recording language and UI language are independent").
 
 The catalogs are plain dicts in `alumenans.locales.<code>`; every language
 has the same keys (tests/test_i18n.py checks this). Strings use
-`str.format` placeholders: ``t("study.open_failed", error=error)``.
+`str.format` placeholders: ``t("storage.open_failed", error=error)``.
 
 The choice is kept in the `.ui-language` state file. A child process
 (the transcription worker) gets it through ALUMENANS_UI_LANGUAGE, which

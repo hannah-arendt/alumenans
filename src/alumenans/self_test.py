@@ -273,9 +273,8 @@ def _check_encrypted_storage() -> str:
     with tempfile.TemporaryDirectory(prefix="alumenans-self-test-") as folder:
         path = Path(folder) / STUDY_FILE_NAME
         secret = StudySecret.create("self-test password")
-        store = StudyStore(path, secret)
+        store = StudyStore.create(path, secret, languages.codes()[0])
         try:
-            store.ensure_study(languages.codes()[0])
             store.set_title(SAMPLE)
             # Read while still open: the newest pages are in the WAL then.
             for item in (path, path.with_name(path.name + "-wal")):
@@ -285,20 +284,20 @@ def _check_encrypted_storage() -> str:
                 raise AssertionError("the file does not start with the study salt")
         finally:
             store.close()
-        again = StudyStore(path, StudySecret.for_file(path, "self-test password"))
+        again = StudyStore.open(path, StudySecret.for_file(path, "self-test password"))
         try:
-            title = (again.load_study() or {}).get("title")
+            title = again.title()
         finally:
             again.close()
         if title != SAMPLE:
             raise AssertionError("the encrypted study did not read back")
         try:
-            cipher.connect(path, StudySecret.for_file(path, "wrong password")).close()
+            cipher.open(path, StudySecret.for_file(path, "wrong password")).close()
         except cipher.WrongPassword:
             pass
         else:
             raise AssertionError("a wrong password opened the study")
-        with closing(cipher.connect(path, secret)) as connection:
+        with closing(cipher.open(path, secret)) as connection:
             details = cipher.cipher_details(connection)
     return f"SQLCipher {details['version']}, {details['provider_version']}"
 

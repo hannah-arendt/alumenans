@@ -11,11 +11,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from sqlcipher3 import dbapi2
+
 from alumenans import i18n
 from alumenans.storage import cipher
 from alumenans.storage.cipher import StudySecret
 from alumenans.document.transcript import from_machine_turns
-from alumenans.storage.interview_store import Details, InterviewFileError, InterviewStore
+from alumenans.storage.interview_store import Details, InterviewStore
 from alumenans.storage.study_store import STUDY_FILE_NAME, StudyStore
 
 NAME = "Мария Ивановна Соколова"
@@ -39,9 +41,7 @@ def transcript():
 
 
 def save_interview(path, secret):
-    store = InterviewStore(path, secret)
-    store.create(transcript(), Details("interview-1.mp3", 10.0))
-    return store
+    return InterviewStore.create(path, secret, transcript(), Details(10.0, "ru", "interview-1"))
 
 
 def on_disk(path):
@@ -110,7 +110,7 @@ class EncryptedFileTests(unittest.TestCase):
         self.temporary.cleanup()
 
     def test_a_file_opened_on_one_thread_is_used_on_another(self):
-        connection = cipher.connect(self.path, self.secret)
+        connection = cipher.create(self.path, self.secret)
         self.addCleanup(connection.close)
         connection.execute("CREATE TABLE note (text TEXT)")
         failures = []
@@ -132,7 +132,7 @@ class EncryptedFileTests(unittest.TestCase):
     def test_a_transcript_reads_back(self):
         save_interview(self.path, self.secret).close()
 
-        again = InterviewStore(self.path, self.secret)
+        again = InterviewStore.open(self.path, self.secret)
         try:
             loaded = again.load()
         finally:
@@ -162,39 +162,53 @@ class EncryptedFileTests(unittest.TestCase):
         finally:
             store.close()
 
-        again = InterviewStore(copy, self.secret)
+        again = InterviewStore.open(copy, self.secret)
         try:
             self.assertIn(NAME, again.load().transcript.turns[1].text)
         finally:
             again.close()
 
-    def test_a_read_only_connection_does_not_create_a_file(self):
+    def test_opening_does_not_create_a_file(self):
         with self.assertRaises(FileNotFoundError):
-            cipher.connect(self.path, self.secret, read_only=True)
+            cipher.open(self.path, self.secret)
         self.assertFalse(self.path.exists())
 
+    def test_creating_does_not_replace_a_file(self):
+        self.path.write_bytes(b"something else")
+        with self.assertRaises(FileExistsError):
+            cipher.create(self.path, self.secret)
+        self.assertEqual(self.path.read_bytes(), b"something else")
+
     def test_a_wrong_key_does_not_open_the_file(self):
-        with closing(StudyStore(self.path, self.secret)) as store:
-            store.ensure_study("ru")
+        StudyStore.create(self.path, self.secret, "ru").close()
         wrong = StudySecret(self.secret.salt, os.urandom(32))
 
         with self.assertRaises(cipher.WrongPassword):
-            cipher.connect(self.path, wrong)
-        with self.assertRaises(InterviewFileError) as raised:
-            InterviewStore(self.path, wrong).connect()
+            cipher.open(self.path, wrong)
+        with self.assertRaises(cipher.WrongPassword) as raised:
+            InterviewStore.open(self.path, wrong)
         self.assertEqual(str(raised.exception), "Неверный пароль.")
+        self.assertEqual(raised.exception.kind, "wrong_password")
+
+    @patch("alumenans.storage.cipher.BUSY_TIMEOUT", 0.05)
+    def test_a_locked_file_is_not_a_wrong_password(self):
+        with closing(cipher.create(self.path, self.secret)) as holder:
+            holder.execute("CREATE TABLE note (text TEXT)")
+            holder.execute("BEGIN EXCLUSIVE")
+            with self.assertRaisesRegex(dbapi2.OperationalError, "locked"):
+                cipher.open(self.path, self.secret)
 
     def test_a_file_of_another_study_is_told_apart(self):
         save_interview(self.path, a_secret()).close()
 
         with self.assertRaises(cipher.OtherStudy):
-            cipher.connect(self.path, self.secret)
+            cipher.open(self.path, self.secret)
 
     def test_a_plaintext_file_from_an_earlier_version_is_refused(self):
         sqlite3.connect(self.path).execute("CREATE TABLE t (x)").connection.close()
 
         with self.assertRaises(cipher.NotEncrypted):
-            cipher.connect(self.path, self.secret)
+            cipher.open(self.path, self.secret)
         with self.assertRaises(cipher.NotEncrypted):
             StudySecret.for_file(self.path, "пароль")
 
@@ -206,19 +220,15 @@ class EncryptedFileTests(unittest.TestCase):
 
     def test_the_study_file_is_encrypted_with_the_same_secret(self):
         path = self.folder / STUDY_FILE_NAME
-        store = StudyStore(path, self.secret)
+        store = StudyStore.create(path, self.secret, "ru")
         try:
-            store.ensure_study("ru")
             store.set_title(NAME)
             self.assertNotIn(NAME.encode("utf-8"), on_disk(path))
         finally:
             store.close()
 
-        again = StudyStore(path, self.secret)
-        try:
-            self.assertEqual(again.load_study()["title"], NAME)
-        finally:
-            again.close()
+        with closing(StudyStore.open(path, self.secret)) as again:
+            self.assertEqual(again.title(), NAME)
 
 
 if __name__ == "__main__":

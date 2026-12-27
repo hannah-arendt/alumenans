@@ -6,12 +6,13 @@ import math
 import wave
 from pathlib import Path
 
+from alumenans.errors import UserError
 from alumenans.i18n import t
 
 SUFFIXES = frozenset({".mp3", ".wav", ".wma", ".mp4", ".m4a", ".ogg"})
 
 
-class MediaError(RuntimeError):
+class MediaError(UserError):
     """A file cannot be used as a recording. The message is written for the user."""
 
 

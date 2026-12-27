@@ -126,7 +126,7 @@ class OpenInterview:
 
         return self._store.path
 
-    def details(self) -> Details | None:
+    def details(self) -> Details:
         """Returns the details that the interview file stores beside the
         interview, such as its name and the tab that it was left on."""
 

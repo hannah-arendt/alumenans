@@ -44,8 +44,9 @@ from alumenans.jobs import Job
 from alumenans.operations import recording as recording_operations
 from alumenans.operations import study as study_operations
 from alumenans.server import SESSION_PARAMETER, SESSION_SECRET, Server
-from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
+from alumenans.storage.interview_store import Details, InterviewStore
 from alumenans.study.open_study import OpenStudy
+from alumenans.study.study import interview_path_for
 from alumenans.window import Window
 
 PASSWORD = "a long password"
@@ -671,14 +672,12 @@ def make_interview(study) -> None:
         return {"speaker": speaker, "words": words}
 
     # Written behind the study's back, as a file that was already there.
-    store = InterviewStore(interview_path_for("Interview_01.m4a", study.folder), study._secret)
-    try:
-        store.create(
-            from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),
-            Details(recording="Interview_01.m4a", duration=20.0, language=study.language.code, name="Interview_01"),
-        )
-    finally:
-        store.close()
+    InterviewStore.create(
+        interview_path_for("Interview_01.m4a", study.folder),
+        study._secret,
+        from_machine_turns([turn(1, 0.0, "What is your name ?"), turn(2, 10.0, "My name is Anna.")]),
+        Details(duration=20.0, language=study.language.code, name="Interview_01"),
+    ).close()
 
 
 def fail_the_next_look() -> None:

@@ -14,9 +14,8 @@ from alumenans.operations.interview_view import export, report
 from alumenans.operations.study import named
 from alumenans.proofreading import check, shown
 from alumenans.session import Open, Refused, operation
-from alumenans.storage.interview_store import safe_file_name
 from alumenans.study.open_interview import OpenFindings, StaleRevision, Tab, Update
-from alumenans.study.study import Worked
+from alumenans.study.study import Worked, safe_file_name
 
 log = logging.getLogger(__name__)
 
@@ -278,7 +277,7 @@ def interview_save_text(state: Open, *, window):
     try:
         text, revision = interview.anonymized_text(name)
     except OpenFindings as left:
-        raise Refused(t("project.unresolved", count=left.count)) from None
+        raise Refused(t("export.unresolved", count=left.count)) from None
     target = window.ask(
         "save",
         directory=str(state.study.folder),

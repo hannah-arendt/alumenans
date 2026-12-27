@@ -256,7 +256,8 @@ class ReferenceTests(TemporaryCorpus):
         from alumenans.document.interview import Interview, Visible, mark, set_decision
         from alumenans.document.transcript import from_machine_turns
         from alumenans.storage.cipher import StudySecret
-        from alumenans.storage.interview_store import Details, InterviewStore, interview_path_for
+        from alumenans.storage.interview_store import Details, InterviewStore
+        from alumenans.study.study import interview_path_for
 
         case = make_case(self.root, audio="a.m4a")
         machine = from_machine_turns(
@@ -278,10 +279,13 @@ class ReferenceTests(TemporaryCorpus):
         corrected = mark(corrected, (city.id, city.id), "place:city")
         corrected = set_decision(corrected, 2, Visible())
         study = self.root / "study"
-        store = InterviewStore(
-            interview_path_for(case.audio, study), StudySecret.create("a password")
+        study.mkdir()
+        store = InterviewStore.create(
+            interview_path_for(case.audio, study),
+            StudySecret.create("a password"),
+            machine,
+            Details(14.0, "ru", "a"),
         )
-        store.create(machine, Details("a.m4a", 14.0))
         store.save(corrected, opened)
         store.close()
 

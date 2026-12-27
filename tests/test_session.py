@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 
 from alumenans import i18n
 from alumenans.api import AppApi
+from alumenans.errors import UserError
 from alumenans.session import (
     OPERATIONS,
     Chosen,
@@ -116,6 +117,29 @@ class DispatcherTests(unittest.TestCase):
             self.assertEqual(self.session.call("fail"), {"ok": False, "kind": "failed", "error": "boom"})
         self.assertEqual(self.session.state, NoStudy())
 
+    def test_an_error_for_the_user_is_a_reply_of_its_kind(self):
+        class Unreadable(UserError):
+            """Raised below the operations, by code that knows no session."""
+
+        class Mistyped(UserError):
+            kind = "wrong_password"
+
+        @operation(NoStudy)
+        def read(state):
+            raise Unreadable("The file cannot be read.")
+
+        @operation(NoStudy)
+        def unlock(state):
+            raise Mistyped("Wrong password.")
+
+        with self.assertNoLogs("alumenans.session", "ERROR"):
+            self.assertEqual(
+                self.session.call("read"), {"ok": False, "kind": "refused", "error": "The file cannot be read."}
+            )
+            self.assertEqual(
+                self.session.call("unlock"), {"ok": False, "kind": "wrong_password", "error": "Wrong password."}
+            )
+
     def test_what_a_transition_starts_begins_once_the_session_is_in_the_new_state(self):
         seen = []
 
@@ -198,7 +222,7 @@ class StudyTests(unittest.TestCase):
     def test_a_study_is_in_the_language_its_file_says(self):
         with tempfile.TemporaryDirectory() as folder:
             secret = StudySecret(os.urandom(16), os.urandom(32))
-            OpenStudy.open(Path(folder), secret, "en").close()
+            OpenStudy.new(Path(folder), secret, "en").close()
             again = OpenStudy.open(Path(folder), secret)
             self.addCleanup(again.close)
             self.assertEqual(again.language.code, "en")
