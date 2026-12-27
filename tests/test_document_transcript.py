@@ -18,7 +18,7 @@ from alumenans.document.transcript import (
     word_ranges,
     words_in_range,
 )
-from alumenans.text import bare, letters
+from alumenans.text import bare, ends_sentence, letters
 
 
 def machine_turn(speaker, text, start=0.0, step=1.0, length=0.8):
@@ -134,6 +134,12 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual(bare("«Что-то»,"), "Что-то")
         self.assertEqual(bare("Нұрғалиқызы."), "Нұрғалиқызы")
         self.assertEqual(bare("—"), "")
+
+    def test_a_sentence_ends_with_a_mark_and_what_closes_it(self):
+        for word in ("home.", "home?", "home!", "home…", "home.»", 'home?")'):
+            self.assertTrue(ends_sentence(word), word)
+        for word in ("home", "home,", "—", "e.g", "(home.) or"):
+            self.assertFalse(ends_sentence(word), word)
 
     def test_each_word_has_a_place_in_the_text(self):
         turn = sample().turns[0]

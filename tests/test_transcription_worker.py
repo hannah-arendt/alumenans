@@ -16,12 +16,11 @@ from alumenans.i18n import t
 from alumenans.models import Model, Speech
 from alumenans.transcription import TranscriptionError
 from alumenans.transcription.decoding import TimedWord
-from alumenans.transcription.diarization import DiarizedSpan
 from alumenans.transcription.worker import build_parser, transcribe
 
 SPEECH = Speech(Model("a-speech-model"), "a-speech-model")
 WORDS = [TimedWord(1.0, 2.0, "Вопрос?", 0.9, (("вопрос", 0.5),)), TimedWord(12.0, 13.0, "Ответ.")]
-SPANS = [DiarizedSpan(0.0, 10.0, 1), DiarizedSpan(10.0, 30.0, 2)]
+SPEAKERS = [1, 2]
 
 
 def halfway(result):
@@ -46,7 +45,7 @@ class TranscribeTests(unittest.TestCase):
             patch("alumenans.transcription.worker.audio.decode", halfway(np.zeros(30 * 16_000, dtype=np.float32))),
             patch("alumenans.transcription.worker.audio.speech_ranges", return_value=[(0.0, 30.0)]),
             patch("alumenans.transcription.worker.recognition.recognize", halfway(words)),
-            patch("alumenans.transcription.worker.diarization.diarize", halfway(SPANS)),
+            patch("alumenans.transcription.worker.diarization.diarize", halfway(SPEAKERS)),
         ):
             return transcribe(
                 [Path("recording.m4a")], SPEECH, speakers, lambda message, fraction: self.reported.append(fraction)

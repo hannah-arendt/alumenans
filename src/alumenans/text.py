@@ -1,5 +1,5 @@
-"""Text of any language: what a word is, what of it is heard, and when two
-words are the same.
+"""Text of any language: what a word is, what of it is heard, when two
+words are the same, and where a sentence ends.
 
 Letters are told by their Unicode category, never by spelling out an
 alphabet: a pattern like "[A-Za-z]" silently drops the letters of the
@@ -23,6 +23,11 @@ WORD = re.compile(rf"{_LETTER}+(?:['’-]{_LETTER}+)*")
 # Letters in a row, and nothing else: the pieces of a name somebody typed,
 # where a hyphen, an underscore or a digit may stand for a space.
 LETTERS = re.compile(rf"{_LETTER}+")
+
+
+# A mark that ends a sentence, and after it any closing quotation marks and
+# brackets. The marks are enough for the languages that have packs.
+_SENTENCE_END = re.compile(r"[.!?…][»\"')\]]*$")
 
 
 def letters(text: str) -> str:
@@ -64,3 +69,10 @@ def normalized(word: str, language: Language) -> str:
     for letter, same in language.same_letters.items():
         word = word.replace(letter, same)
     return word
+
+
+def ends_sentence(word: str) -> bool:
+    """Says whether a sentence ends with this word: "home." and "home?)"
+    end one, and "home," does not."""
+
+    return bool(_SENTENCE_END.search(word))

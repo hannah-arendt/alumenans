@@ -5,8 +5,8 @@ Transcription runs in a process of its own (`worker`), in four stages:
 1. `audio` decodes the files into samples and finds where someone speaks.
 2. `recognition` cuts the samples into chunks at pauses, and reads the
    words of each chunk from the output of the speech model (`decoding`).
-3. `diarization` tells the voices apart: it says who speaks when.
-4. `turns` gives each word its speaker and joins the words into turns.
+3. `diarization` tells the voices apart: it says who speaks each word.
+4. `turns` joins the words into turns by their speakers.
 """
 
 from __future__ import annotations

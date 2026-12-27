@@ -3,7 +3,6 @@
 import unittest
 
 from alumenans.transcription.decoding import TimedWord
-from alumenans.transcription.diarization import DiarizedSpan
 from alumenans.transcription.turns import turns_of
 
 
@@ -12,10 +11,10 @@ def said(turns):
 
 
 class TurnsTests(unittest.TestCase):
-    def test_a_word_gets_the_speaker_of_its_span(self):
+    def test_a_turn_is_a_run_of_words_with_one_speaker(self):
         turns = turns_of(
             [TimedWord(1, 2, "Первый"), TimedWord(2.1, 3, "вопрос."), TimedWord(10, 11, "Ответ.")],
-            [DiarizedSpan(0, 5, 1), DiarizedSpan(5, 15, 2)],
+            [1, 1, 2],
         )
 
         self.assertEqual(said(turns), [(1, "Первый вопрос."), (2, "Ответ.")])
@@ -31,7 +30,7 @@ class TurnsTests(unittest.TestCase):
                 TimedWord(3.1, 4.5, "пожалуйста."),
                 TimedWord(6.1, 6.6, "Угу."),
             ],
-            [DiarizedSpan(0, 3.5, 1), DiarizedSpan(3.5, 5.5, 2), DiarizedSpan(6, 7, 1)],
+            [1, 1, 1, 1, 2, 1],
         )
 
         self.assertEqual(
@@ -42,18 +41,10 @@ class TurnsTests(unittest.TestCase):
     def test_a_speaker_who_pauses_goes_on_in_the_same_turn(self):
         turns = turns_of(
             [TimedWord(1, 2, "Отписалась."), TimedWord(3.2, 4, "Совсем."), TimedWord(47.4, 49, "Потом")],
-            [DiarizedSpan(0, 50, 1)],
+            [1, 1, 1],
         )
 
         self.assertEqual(said(turns), [(1, "Отписалась. Совсем. Потом")])
-
-    def test_a_word_outside_every_span_gets_the_nearest_speaker(self):
-        turns = turns_of(
-            [TimedWord(0.2, 0.6, "Да."), TimedWord(40, 41, "Нет.")],
-            [DiarizedSpan(1, 5, 1), DiarizedSpan(5, 15, 2)],
-        )
-
-        self.assertEqual(said(turns), [(1, "Да."), (2, "Нет.")])
 
     def test_a_dash_that_opens_an_utterance_is_dropped_and_another_dash_is_kept(self):
         turns = turns_of(
@@ -68,7 +59,7 @@ class TurnsTests(unittest.TestCase):
                 TimedWord(5.3, 6, "Угу."),
                 TimedWord(20, 21, "—Ясно."),
             ],
-            [DiarizedSpan(0, 2.05, 1), DiarizedSpan(2.05, 15, 2), DiarizedSpan(15, 25, 1)],
+            [1, 2, 2, 2, 2, 2, 2, 2, 1],
         )
 
         self.assertEqual(said(turns), [(1, "Вопрос?"), (2, "Ответ — это да. Угу."), (1, "Ясно.")])

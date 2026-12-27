@@ -84,11 +84,10 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
     speech_ranges = audio.speech_ranges(samples)
     recognized = RECOGNITION_END if speakers > 1 else 1.0
     words = recognition.recognize(samples, speech_ranges, speech, _stage(report, AUDIO_END, recognized))
-    spans = diarization.diarize(samples, speech_ranges, speakers, _stage(report, recognized, 1.0))
-    turns = turns_of(words, spans)
-    if not turns:
+    if not words:
         raise TranscriptionError(t("transcription.no_text"))
-    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns))
+    said_by = diarization.diarize(samples, words, speakers, _stage(report, recognized, 1.0))
+    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns_of(words, said_by)))
 
 
 def _stage(report: Report, start: float, end: float) -> Report:
