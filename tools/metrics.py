@@ -1,7 +1,7 @@
 """The measures of the corpus: how far what the program made is from what a
 person made of the same recording.
 
-    recognition    the share of misrecognised words (WER), and the words
+    recognition    the share of misrecognized words (WER), and the words
                    and the changes of speaker that went to the wrong voice;
     flags          whether the proofreading flags are on the words the
                    reference corrects, and how the speech model's

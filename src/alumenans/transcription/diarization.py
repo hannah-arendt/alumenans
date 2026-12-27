@@ -6,7 +6,7 @@ the embedding of a short window around it.
 
 The words are then sorted into speakers by segmental k-means. It is k-means
 clustering of the embeddings with one addition: every change of speaker
-between two neighbouring words has a cost, because people speak in runs of
+between two neighboring words has a cost, because people speak in runs of
 words. The objective is the sum of the similarities of the words to the
 centroids of their speakers, minus the costs of the changes. Two steps
 follow each other until nothing changes: `viterbi_path` finds the speakers
@@ -31,7 +31,7 @@ from alumenans.transcription.audio import SAMPLE_RATE
 from alumenans.transcription.decoding import TimedWord
 
 # The length of the window around a word, in seconds. A shorter window
-# holds less of the neighbouring voices.
+# holds less of the neighboring voices.
 WINDOW_SECONDS = 1.0
 # The time of a word ends where the next word begins, so it includes the
 # pause after the word. Only this many seconds from the start of a word
