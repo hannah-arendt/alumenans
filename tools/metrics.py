@@ -1,8 +1,8 @@
 """The measures of the corpus: how far what the program made is from what a
 person made of the same recording.
 
-    recognition    the share of misrecognised words (WER), and the share
-                   of the time that went to the wrong voice;
+    recognition    the share of misrecognised words (WER), and the words
+                   and the changes of speaker that went to the wrong voice;
     flags          whether the proofreading flags are on the words the
                    reference corrects, and how the speech model's
                    confidence goes with being wrong;
@@ -59,6 +59,9 @@ def _speaker_line(language: Language, timecoded: bool) -> re.Pattern:
 
 # What is counted: a word or a number, of letters and digits of any script.
 WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*")
+# A change of speaker in a transcript answers a change in the reference if it
+# is at most this many words away.
+CHANGE_REACH = 2
 # The lower edges of the bands of the speech model's confidence.
 CONFIDENCE_BANDS = (0.0, 0.42, 0.62, 0.72, 0.85, 0.95)
 
@@ -120,23 +123,43 @@ class ErrorCounts:
 
 @dataclass
 class SpeakerScore:
-    misattributed_seconds: float = 0.0
-    scored_seconds: float = 0.0
+    """How the speakers of a transcript stand to those of the reference,
+    counted in words (see `speaker_errors`)."""
+
+    # The pairs of aligned words, and those of them whose speakers differ.
+    words: int = 0
+    wrong_words: int = 0
+    # The changes of speaker in the reference: how many the transcript has
+    # at the same word, how many it has one or two words off, and how many
+    # it lacks.
+    changes: int = 0
+    at_the_same_word: int = 0
+    off: int = 0
+    missing: int = 0
+    # The changes of speaker in the transcript that answer no change of the
+    # reference.
+    false: int = 0
+    # The speaker of the reference for each speaker of the transcript.
     mapping: dict[int, int] = field(default_factory=dict)
 
     @property
-    def rate(self) -> float:
-        return (
-            self.misattributed_seconds / self.scored_seconds
-            if self.scored_seconds
-            else 0.0
-        )
+    def repairs(self) -> int:
+        """What a person has to repair: every change of the reference that
+        the transcript does not have at the same word, and every false
+        change."""
+
+        return self.off + self.missing + self.false
 
     def as_dict(self) -> dict:
         return {
-            "speaker_error_rate": round(self.rate, 4),
-            "misattributed_seconds": round(self.misattributed_seconds, 2),
-            "scored_seconds": round(self.scored_seconds, 2),
+            "repairs": self.repairs,
+            "wrong_words": self.wrong_words,
+            "words": self.words,
+            "changes": self.changes,
+            "at_the_same_word": self.at_the_same_word,
+            "off": self.off,
+            "missing": self.missing,
+            "false": self.false,
             "mapping": {str(key): value for key, value in sorted(self.mapping.items())},
         }
 
@@ -392,49 +415,6 @@ def confidence_bands(
 # ---------------------------------------------------------------------------
 
 
-def reference_intervals(
-    turns: Sequence[ReferenceTurn],
-    *,
-    until: float,
-) -> list[tuple[float, float, int]]:
-    """The reference only gives turn starts: the end is the start of the next."""
-
-    intervals = []
-    for index, turn in enumerate(turns):
-        end = turns[index + 1].start if index + 1 < len(turns) else until
-        if end > turn.start:
-            intervals.append((turn.start, end, turn.speaker))
-    return intervals
-
-
-def hypothesis_intervals(turns: Iterable[dict]) -> list[tuple[float, float, int]]:
-    intervals = []
-    for turn in turns:
-        try:
-            start = float(turn.get("start"))
-            end = float(turn.get("end"))
-            speaker = int(turn.get("speaker"))
-        except (TypeError, ValueError):
-            continue
-        if end > start:
-            intervals.append((start, end, speaker))
-    return sorted(intervals)
-
-
-def _overlap_matrix(
-    reference: Sequence[tuple[float, float, int]],
-    hypothesis: Sequence[tuple[float, float, int]],
-) -> dict[tuple[int, int], float]:
-    matrix: dict[tuple[int, int], float] = {}
-    for left_start, left_end, left_speaker in reference:
-        for right_start, right_end, right_speaker in hypothesis:
-            shared = min(left_end, right_end) - max(left_start, right_start)
-            if shared > 0:
-                key = (right_speaker, left_speaker)
-                matrix[key] = matrix.get(key, 0.0) + shared
-    return matrix
-
-
 def best_mapping(
     weights: dict[tuple[int, int], float],
     found: Sequence[int],
@@ -442,9 +422,9 @@ def best_mapping(
 ) -> dict[int, int]:
     """Matches up voice numbers: the program numbers them its own way.
 
-    ``weights`` is the weight of a (program voice, reference speaker) pair:
-    seconds or words, it doesn't matter. The matching with the largest
-    total weight is sought."""
+    ``weights`` is the weight of a (program voice, reference speaker) pair,
+    such as the number of words that the two share. The matching with the
+    largest total weight is sought."""
 
     found = sorted(set(found))
     expected = sorted(set(expected))
@@ -481,70 +461,79 @@ def best_mapping(
     return mapping
 
 
-def best_speaker_mapping(
-    reference: Sequence[tuple[float, float, int]],
-    hypothesis: Sequence[tuple[float, float, int]],
-) -> dict[int, int]:
-    return best_mapping(
-        _overlap_matrix(reference, hypothesis),
-        [speaker for _, _, speaker in hypothesis],
-        [speaker for _, _, speaker in reference],
-    )
-
-
-def speaker_error_rate(
-    reference: Reference | Sequence[ReferenceTurn],
+def speaker_errors(
+    reference: Reference | Iterable[ReferenceTurn],
     hypothesis: Iterable[dict],
-    *,
-    until: float | None = None,
-    resolution: float = 0.05,
+    language: Language,
 ) -> SpeakerScore:
-    """The share of annotated speech attributed to the wrong voice.
+    """Compares the speakers of a transcript with those of the reference,
+    word by word.
 
-    Measured by time, not by number of turns: one lost forty-second
-    monologue turn and one mixed-up «угу» ("uh-huh") are very different
-    breakages, and the measure must tell them apart."""
+    The words of the two are aligned as for the word error rate, and only
+    the pairs of aligned words are judged. A word that only one side has
+    counts neither for nor against: a reference may leave out sounds of
+    encouragement on purpose, so a turn of the transcript that is made of
+    such words is not an error.
 
-    turns = list(reference)
-    window_end = until
-    if window_end is None:
-        window_end = getattr(reference, "end", None)
-    if window_end is None:
-        raise ValueError("The end of the annotated window is not set.")
+    A change of speaker is a place in the sequence of pairs where the
+    speaker differs from the speaker of the pair before. A change of the
+    reference is answered by at most one change of the transcript, to the
+    same speaker and at most CHANGE_REACH words away. Without an answer it
+    is missing, and a change of the transcript that answers none is false."""
 
-    intervals = reference_intervals(turns, until=window_end)
-    found = [
-        span for span in hypothesis_intervals(hypothesis) if span[0] < window_end
+    expected_words: list[str] = []
+    expected_speakers: list[int] = []
+    for turn in reference:
+        words = normalize_words(turn.text, language)
+        expected_words += words
+        expected_speakers += [turn.speaker] * len(words)
+    found_words: list[str] = []
+    found_speakers: list[int] = []
+    for turn in hypothesis:
+        words = normalize_words(str(turn.get("text") or ""), language)
+        found_words += words
+        found_speakers += [int(turn["speaker"])] * len(words)
+
+    pairs = [
+        (found_speakers[found], expected_speakers[expected])
+        for _, expected, found in alignment(expected_words, found_words)
+        if expected is not None and found is not None
     ]
-    if not intervals:
-        return SpeakerScore()
+    weights: dict[tuple[int, int], float] = {}
+    for pair in pairs:
+        weights[pair] = weights.get(pair, 0.0) + 1
+    mapping = best_mapping(weights, [found for found, _ in pairs], [expected for _, expected in pairs])
+    said = [mapping.get(found) for found, _ in pairs]
+    expected = [speaker for _, speaker in pairs]
 
-    mapping = best_speaker_mapping(intervals, found)
-    starts = [span[0] for span in found]
-    step = max(0.01, float(resolution))
-    scored = 0.0
-    wrong = 0.0
-    for start, end, expected in intervals:
-        position = start
-        while position < end:
-            middle = position + step / 2
-            actual = None
-            # The turns are ordered, so it's enough to look backwards from
-            # the first one that starts after the current point.
-            index = bisect.bisect_right(starts, middle) - 1
-            while index >= 0:
-                span_start, span_end, speaker = found[index]
-                if span_start <= middle < span_end:
-                    actual = mapping.get(speaker)
-                    break
-                if middle - span_start > 600:
-                    break
-                index -= 1
-            scored += step
-            if actual != expected:
-                wrong += step
-            position += step
-    return SpeakerScore(wrong, scored, mapping)
+    def changes(speakers: Sequence[int | None]) -> list[int]:
+        return [place for place in range(1, len(speakers)) if speakers[place] != speakers[place - 1]]
+
+    expected_changes, said_changes = changes(expected), changes(said)
+    # The nearest pairs of changes are matched first.
+    candidates = sorted(
+        (abs(there - here), one, other)
+        for one, there in enumerate(expected_changes)
+        for other, here in enumerate(said_changes)
+        if abs(there - here) <= CHANGE_REACH and expected[there] == said[here]
+    )
+    distances: dict[int, int] = {}
+    answering: set[int] = set()
+    for distance, one, other in candidates:
+        if one not in distances and other not in answering:
+            distances[one] = distance
+            answering.add(other)
+    at_the_same_word = sum(1 for distance in distances.values() if distance == 0)
+    return SpeakerScore(
+        words=len(pairs),
+        wrong_words=sum(1 for one, other in zip(expected, said) if one != other),
+        changes=len(expected_changes),
+        at_the_same_word=at_the_same_word,
+        off=len(distances) - at_the_same_word,
+        missing=len(expected_changes) - len(distances),
+        false=len(said_changes) - len(answering),
+        mapping=mapping,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -655,8 +644,8 @@ def evaluate(
 ) -> dict:
     """Computes the metrics over the part of the recording annotated by hand.
 
-    Both numbers are computed over one and the same window, from zero to
-    the closing timecode. A program turn falls into the window if it began
+    The recognition and the speakers are measured over one and the same
+    window, from zero to the closing timecode. A program turn falls into the window if it began
     in it: that way a short tail past the boundary doesn't turn into a
     bunch of deletions."""
 
@@ -666,7 +655,7 @@ def evaluate(
         turn for turn in turns if float(turn.get("start") or 0.0) < window_end
     ]
     recognition = word_error_rate(reference, inside, language)
-    speakers = speaker_error_rate(reference, turns, until=window_end)
+    speakers = speaker_errors(reference, inside, language)
     return {
         "window_seconds": round(window_end, 2),
         "reference_turns": len(reference),

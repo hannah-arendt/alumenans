@@ -2,17 +2,19 @@
 
 A model turns a stretch of sound into a voice embedding: a vector that is
 close to the vectors of other stretches of the same voice. Every word gets
-the embedding of a short window around it, and a speaker is described by
-the average embedding of the words that the speaker says.
+the embedding of a short window around it.
 
-The speakers of the words and the average embeddings of the speakers depend
-on each other, so they are found together. The search starts from one
-embedding for every speaker. Two steps then follow each other until nothing
-changes: `viterbi_path` gives every word a speaker, and the average
-embedding of every speaker is computed again from the words of that speaker.
-Where the search ends depends on where it starts, so it is run from several
-starts, and the result in which the words resemble their speakers most is
-kept."""
+The words are then sorted into speakers by segmental k-means. It is k-means
+clustering of the embeddings with one addition: every change of speaker
+between two neighbouring words has a cost, because people speak in runs of
+words. The objective is the sum of the similarities of the words to the
+centroids of their speakers, minus the costs of the changes. Two steps
+follow each other until nothing changes: `viterbi_path` finds the speakers
+of the words that maximize the objective for the centroids as they are, and
+the centroid of every speaker is computed again from the words of that
+speaker. This reaches a local maximum, which depends on the centroids at
+the start. So the search is run from several starts, and the result with
+the largest objective is kept."""
 
 from __future__ import annotations
 
@@ -47,9 +49,9 @@ AFTER_SENTENCE_COST = 1.0
 SIMILARITY_SCALE = 12.0
 # The number of starts from which the speakers are searched for.
 STARTS = 20
-# The most rounds of one search. No round lowers the sum that `viterbi_path`
-# maximizes, so a search ends by itself unless results with equal sums
-# follow each other forever. The limit is for that case.
+# The most rounds of one search. No round lowers the objective, so a search
+# ends by itself unless results with equal objectives follow each other
+# forever. The limit is for that case.
 ROUNDS = 100
 
 
@@ -137,6 +139,9 @@ def assign_speakers(
     word `i` and word `i + 1` costs. Returns the speaker of every word, as
     a number from 0.
 
+    The words are sorted by segmental k-means, which the docstring of the
+    module describes.
+
     Raises TranscriptionError if fewer words than speakers have an
     embedding, or if the best result leaves a speaker without a word."""
 
@@ -145,7 +150,7 @@ def assign_speakers(
         raise TranscriptionError(t("transcription.too_little_speech"))
     # A word without an embedding gets a vector of zeros. It then resembles
     # every speaker equally, so it takes the speaker that the words around
-    # it make cheapest, and it adds nothing to an average.
+    # it make cheapest, and it adds nothing to a centroid.
     matrix = np.stack([np.zeros_like(known[0]) if embedding is None else embedding for embedding in embeddings])
     candidates = np.stack(known)
     _, speakers = max(
@@ -158,7 +163,7 @@ def assign_speakers(
 
 
 def _start(candidates: np.ndarray, speaker_count: int, number: int) -> np.ndarray:
-    """Returns the embeddings from which search `number` of STARTS
+    """Returns the centroids from which search `number` of STARTS
     starts: one row of `candidates` for every speaker. The first is the
     embedding of a word that lies further into the recording the higher
     `number` is. Each next one is the embedding that resembles those
@@ -171,36 +176,37 @@ def _start(candidates: np.ndarray, speaker_count: int, number: int) -> np.ndarra
     return candidates[chosen]
 
 
-def _settled(matrix: np.ndarray, averages: np.ndarray, costs: Sequence[float]) -> tuple[float, list[int]]:
+def _settled(matrix: np.ndarray, centroids: np.ndarray, costs: Sequence[float]) -> tuple[float, list[int]]:
     """Runs one search. `matrix` holds the embedding of every word, and
-    `averages` the embedding of every speaker at the start. Returns the fit
-    of the result and the speaker of every word. The fit is the average
-    similarity of a word to the average embedding of its speaker."""
+    `centroids` the embedding of every speaker at the start. Returns the
+    objective of the result and the speaker of every word."""
 
     speakers: list[int] = []
     for _ in range(ROUNDS):
-        again = viterbi_path((matrix @ averages.T * SIMILARITY_SCALE).tolist(), costs)
+        again = viterbi_path((matrix @ centroids.T * SIMILARITY_SCALE).tolist(), costs)
         if again == speakers:
             break
         speakers = again
-        averages = _averages(matrix, speakers, averages)
-    return float((matrix @ averages.T)[np.arange(len(speakers)), speakers].mean()), speakers
+        centroids = _centroids(matrix, speakers, centroids)
+    resemblance = (matrix @ centroids.T * SIMILARITY_SCALE)[np.arange(len(speakers)), speakers].sum()
+    changes = sum(cost for cost, one, other in zip(costs, speakers, speakers[1:]) if one != other)
+    return float(resemblance) - changes, speakers
 
 
-def _averages(matrix: np.ndarray, speakers: Sequence[int], before: np.ndarray) -> np.ndarray:
-    """Returns the average embedding of every speaker, as a vector of
-    length 1. `matrix` holds the embedding of every word, and `speakers`
-    the speaker of every word. A speaker without a word keeps the average
-    in `before`."""
+def _centroids(matrix: np.ndarray, speakers: Sequence[int], before: np.ndarray) -> np.ndarray:
+    """Returns the centroid of every speaker: the average embedding of the
+    words of that speaker, as a vector of length 1. `matrix` holds the
+    embedding of every word, and `speakers` the speaker of every word. A
+    speaker without a word keeps the centroid in `before`."""
 
-    averages = before.copy()
+    centroids = before.copy()
     said_by = np.asarray(speakers)
     for speaker in range(len(before)):
         total = matrix[said_by == speaker].sum(axis=0)
         length = float(np.linalg.norm(total))
         if length:
-            averages[speaker] = total / length
-    return averages
+            centroids[speaker] = total / length
+    return centroids
 
 
 def viterbi_path(scores: Sequence[Sequence[float]], costs: Sequence[float]) -> list[int]:
@@ -208,8 +214,8 @@ def viterbi_path(scores: Sequence[Sequence[float]], costs: Sequence[float]) -> l
 
     `scores[i][k]` says how much word `i` resembles speaker `k`, and
     `costs[i]` is what a change of speaker between word `i` and word
-    `i + 1` costs. The sequence returned has the largest sum of scores,
-    after the cost of every change of speaker is taken off. One word that
+    `i + 1` costs. The sequence returned has the largest objective: the sum
+    of its scores, after the cost of every change of speaker is taken off. One word that
     resembles another speaker a little more does not pay for two changes,
     so a monologue stays whole. A short remark in another voice does pay
     for them, and the more easily the cheaper the changes around it are."""

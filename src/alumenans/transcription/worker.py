@@ -1,4 +1,5 @@
-"""The process that transcribes one recording.
+"""The process that transcribes one recording: it takes the recording
+through the stages of the package and joins the recognized words into turns.
 
     python -m alumenans.transcription.worker --language ru transcribe rec.m4a
 
@@ -16,7 +17,7 @@ import json
 import logging
 import os
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Sequence
 
@@ -24,10 +25,11 @@ from alumenans import jobs, languages, media, models
 from alumenans.i18n import t
 from alumenans.media import MediaError
 from alumenans.models import Speech
+from alumenans.text import ends_sentence
 from alumenans.transcription import MAX_SPEAKERS, MIN_SPEAKERS, Report, TranscriptionError
 from alumenans.transcription import audio, diarization, recognition
 from alumenans.transcription.audio import SAMPLE_RATE
-from alumenans.transcription.turns import Turn, turns_of
+from alumenans.transcription.decoding import TimedWord
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +38,28 @@ log = logging.getLogger(__name__)
 # as long as recognition where it was measured.
 AUDIO_END = 0.05
 RECOGNITION_END = 0.40
+# The speech model writes a dash where it hears a new utterance begin.
+_DASH = "—"
+
+
+@dataclass(frozen=True)
+class Turn:
+    """A run of words that one speaker says."""
+
+    speaker: int
+    words: tuple[TimedWord, ...]
+
+    @property
+    def start(self) -> float:
+        return self.words[0].start
+
+    @property
+    def end(self) -> float:
+        return max(word.end for word in self.words)
+
+    @property
+    def text(self) -> str:
+        return " ".join(word.text for word in self.words)
 
 
 @dataclass(frozen=True)
@@ -88,6 +112,35 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
         raise TranscriptionError(t("transcription.no_text"))
     said_by = diarization.diarize(samples, words, speakers, _stage(report, recognized, 1.0))
     return Transcription(len(samples) / SAMPLE_RATE, tuple(turns_of(words, said_by)))
+
+
+def turns_of(words: Sequence[TimedWord], speakers: Sequence[int]) -> list[Turn]:
+    """Joins the words into turns. `speakers` holds the speaker of every
+    word, in the order of the words. A turn is a run of words that have
+    the same speaker.
+
+    A dash that opens an utterance is dropped: the turn already says who
+    speaks. A word opens an utterance if it is the first word, if it follows
+    the end of a sentence, or if its speaker is not the speaker of the word
+    before it."""
+
+    runs: list[tuple[int, list[TimedWord]]] = []
+    before: int | None = None
+    opening = True
+    for word, speaker in zip(words, speakers):
+        opening = opening or speaker != before
+        before = speaker
+        if opening and word.text.startswith(_DASH):
+            word = replace(word, text=word.text.lstrip(_DASH))
+        if not word.text:
+            # The word was nothing but the dash: the next word opens the utterance.
+            continue
+        opening = ends_sentence(word.text)
+        if runs and runs[-1][0] == speaker:
+            runs[-1][1].append(word)
+        else:
+            runs.append((speaker, [word]))
+    return [Turn(speaker, tuple(said)) for speaker, said in runs]
 
 
 def _stage(report: Report, start: float, end: float) -> Report:

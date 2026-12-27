@@ -313,7 +313,7 @@ class ReferenceTests(TemporaryCorpus):
         )
         numbers = corpus.case_metrics(case)
         self.assertEqual(numbers["wer"], round(1 / 11, 4))
-        self.assertLess(numbers["speaker_error_rate"], 0.01)
+        self.assertEqual((numbers["speaker_repairs"], numbers["speaker_wrong_words"]), (0, 0))
         self.assertNotIn("detection_recall", numbers)
 
     def test_a_case_without_a_reference_has_no_metrics(self):

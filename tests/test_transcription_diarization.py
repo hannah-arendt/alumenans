@@ -97,7 +97,7 @@ class AssignSpeakersTests(unittest.TestCase):
 
         self.assertEqual(self.assigned(embeddings, 3), [1] * 4 + [2] * 4 + [3] * 4 + [2] * 4)
 
-    def test_the_start_whose_words_resemble_their_speakers_most_wins(self):
+    def test_the_start_with_the_largest_objective_wins(self):
         embeddings = [ONE_VOICE] * 6 + [ANOTHER_VOICE] * 4
         start = diarization._start
 

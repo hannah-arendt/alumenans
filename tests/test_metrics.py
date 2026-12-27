@@ -27,7 +27,7 @@ from metrics import (  # noqa: E402
     flag_quality,
     normalize_words,
     parse_reference,
-    speaker_error_rate,
+    speaker_errors,
     word_error_rate,
     wrong_words,
 )
@@ -167,34 +167,56 @@ class SpeakerMappingTests(unittest.TestCase):
         self.assertNotIn(3, mapping)
 
 
-class SpeakerTimeTests(unittest.TestCase):
-    def setUp(self):
-        self.reference = parse_reference(TIMECODED, RU)
+class SpeakerWordsTests(unittest.TestCase):
+    """The reference has four turns of 5, 7, 5 and 2 words, so three
+    changes of speaker."""
 
-    def test_perfect_attribution_with_swapped_numbers(self):
-        hypothesis = [
-            {"start": 0.0, "end": 3.0, "speaker": 2, "text": "Угу."},
-            {"start": 3.0, "end": 20.0, "speaker": 1, "text": "А тогда."},
-            {"start": 20.0, "end": 30.0, "speaker": 2, "text": "Потому что."},
-        ]
-        score = speaker_error_rate(self.reference, hypothesis)
-        self.assertLess(score.rate, 0.01)
+    turns = ["Where did you grow up?", "In a small village by the sea.", "And when did you leave?", "Last year."]
+    reference = [ReferenceTurn(10.0 * place, 1 + place % 2, text) for place, text in enumerate(turns)]
+
+    def errors(self, *turns):
+        return speaker_errors(self.reference, [{"speaker": speaker, "text": text} for speaker, text in turns], RU)
+
+    def test_the_same_turns_under_other_numbers_have_no_error(self):
+        score = self.errors(*((2 - place % 2, text) for place, text in enumerate(self.turns)))
+
+        self.assertEqual((score.repairs, score.wrong_words), (0, 0))
+        self.assertEqual((score.words, score.changes, score.at_the_same_word), (19, 3, 3))
         self.assertEqual(score.mapping, {2: 1, 1: 2})
 
-    def test_swapped_turn_is_counted_by_time(self):
-        hypothesis = [
-            {"start": 0.0, "end": 3.0, "speaker": 1, "text": "Угу."},
-            {"start": 3.0, "end": 20.0, "speaker": 1, "text": "А тогда."},
-            {"start": 20.0, "end": 30.0, "speaker": 2, "text": "Потому что."},
-        ]
-        score = speaker_error_rate(self.reference, hypothesis)
-        # The first three seconds are attributed to the wrong voice — a tenth of the window.
-        self.assertAlmostEqual(score.rate, 0.1, places=1)
+    def test_a_change_that_is_one_word_off_is_one_repair_and_one_wrong_word(self):
+        score = self.errors(
+            (1, "Where did you grow up? In"), (2, "a small village by the sea."), (1, self.turns[2]), (2, self.turns[3])
+        )
 
-    def test_silence_in_the_hypothesis_counts_as_an_error(self):
-        hypothesis = [{"start": 0.0, "end": 3.0, "speaker": 1, "text": "Угу."}]
-        score = speaker_error_rate(self.reference, hypothesis)
-        self.assertGreater(score.rate, 0.85)
+        self.assertEqual((score.at_the_same_word, score.off, score.missing, score.false), (2, 1, 0, 0))
+        self.assertEqual((score.repairs, score.wrong_words), (1, 1))
+
+    def test_a_turn_given_to_the_speaker_around_it_is_two_missing_changes(self):
+        score = self.errors((1, " ".join(self.turns[:3])), (2, self.turns[3]))
+
+        self.assertEqual((score.at_the_same_word, score.off, score.missing, score.false), (1, 0, 2, 0))
+        self.assertEqual((score.repairs, score.wrong_words), (2, 7))
+
+    def test_a_word_given_to_the_other_speaker_inside_a_turn_is_two_false_changes(self):
+        score = self.errors(
+            (1, self.turns[0]), (2, "In a small"), (1, "village"), (2, "by the sea."), (1, self.turns[2]), (2, self.turns[3])
+        )
+
+        self.assertEqual((score.at_the_same_word, score.false), (3, 2))
+        self.assertEqual((score.repairs, score.wrong_words), (2, 1))
+
+    def test_a_word_that_only_the_transcript_has_is_not_judged(self):
+        score = self.errors(
+            (1, self.turns[0]), (2, "In a small village"), (1, "Mhm."), (2, "by the sea."), (1, self.turns[2]), (2, self.turns[3])
+        )
+
+        self.assertEqual((score.repairs, score.wrong_words, score.words), (0, 0, 19))
+
+    def test_a_transcript_without_words_has_nothing_to_judge(self):
+        score = self.errors()
+
+        self.assertEqual((score.words, score.changes, score.repairs, score.wrong_words), (0, 0, 0, 0))
 
 
 class DetectionTests(unittest.TestCase):
@@ -268,7 +290,7 @@ class ReportTests(unittest.TestCase):
         )
         self.assertEqual(report["window_seconds"], 30.0)
         self.assertIn("wer", report["recognition"])
-        self.assertIn("speaker_error_rate", report["speakers"])
+        self.assertEqual((report["speakers"]["repairs"], report["speakers"]["wrong_words"]), (0, 0))
 
 
 if __name__ == "__main__":

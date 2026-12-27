@@ -50,7 +50,8 @@ when they are asked for and kept nowhere.
 | Number | Of the stage | Says |
 |---|---|---|
 | `wer` | `transcript` | the share of the reference's words the transcript got wrong |
-| `speaker_error_rate` | `transcript` | the share of speech given to the wrong voice |
+| `speaker_repairs` | `transcript` | the changes of speaker that a person has to repair: those of the reference that the transcript lacks or has at another word, and those that only the transcript has |
+| `speaker_wrong_words` | `transcript` | the words that the transcript gives to another speaker than the reference does |
 | `flag_precision` | `proofreading` | the share of the flags that are on a word the reference corrects |
 | `flag_recall` | `proofreading` | the share of the words the reference corrects that have a flag |
 | `detection_recall` | `detection` | the share of the reference's marks that were found |

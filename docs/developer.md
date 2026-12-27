@@ -383,14 +383,13 @@ Adding a language means adding a pack. `languages.codes()` lists the packs, and 
 
 ## Transcription
 
-Transcription turns the files of a recording into the [turns](#turn) of a transcript. It runs in the [transcriber](#transcriber), which is a [job](#jobs), and its code is in `transcription/`. It has four stages, and each stage is a module:
+Transcription turns the files of a recording into the [turns](#turn) of a transcript. It runs in the [transcriber](#transcriber), which is a [job](#jobs), and its code is in `transcription/`. It has three stages, and each stage is a module:
 
 1. `audio` decodes the files into samples and finds where someone speaks.
 2. `recognition` turns the speech into words.
-3. `diarization` tells the voices apart: it says who speaks when.
-4. `turns` gives each word its speaker and joins the words into turns.
+3. `diarization` assigns a speaker to every word.
 
-Once all the stages are done, the transcriber sends its result to the backend as one message: the duration of the recording, and the turns, each with its speaker and its words. The backend makes the [transcript](#the-transcript) from it (`from_machine_turns`), and words and turns get their identifiers there.
+Once all the stages are done, the transcriber joins the words into turns and sends its result to the backend as one message: the duration of the recording, and the turns, each with its speaker and its words. The backend makes the [transcript](#the-transcript) from it (`from_machine_turns`), and words and turns get their identifiers there.
 
 A developer can run the transcriber without the window. With `--output` it writes the result to a file:
 
@@ -401,7 +400,7 @@ python -m alumenans.transcription.worker --language ru transcribe recording.m4a 
 We will now look at the transcription stages in more detail.
 
 <p align="center">
-  <img src="img/transcription.svg" width="880" alt="A time axis runs from 0 to 60 seconds, with five rows under it. Speech, found by the audio stage: three ranges, with pauses at 18 and at 43.5 seconds. Chunks, cut by recognition: the first chunk ends at the pause at 18 seconds; the second ends after 20 seconds in the middle of speech, and the third begins 1.2 seconds before that, so the two overlap. Words, read by recognition from each chunk: a row of short bars inside the speech ranges. Speakers, from diarization: speaker 1 until 7.5 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. Turns: four runs of words, each in the color of its speaker. The second turn crosses both chunk boundaries, and the third turn crosses the pause at 43.5 seconds.">
+  <img src="img/transcription.svg" width="880" alt="A time axis runs from 0 to 60 seconds, with four rows under it. Speech, found by the audio stage: three ranges, with pauses at 18 and at 43.5 seconds. Chunks, cut by recognition: the first chunk ends at the pause at 18 seconds; the second ends after 20 seconds in the middle of speech, and the third begins 1.2 seconds before that, so the two overlap. Words, read by recognition from each chunk: a row of short bars inside the speech ranges. Turns, from diarization: the same words in four runs, each in the color of its speaker and with the speaker's name under it: speaker 1 until 7 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. The second turn crosses both chunk boundaries, and the third turn crosses the pause at 43.5 seconds.">
 </p>
 
 ### Audio
@@ -410,7 +409,7 @@ We will now look at the transcription stages in more detail.
 
 **A recording can have several files**, when an interview was interrupted. The files are decoded one after another into one array of samples and transcribed as one conversation, so that "Speaker 1" is the same person in all of them. Every time in a transcript is counted in seconds from the start of the first file.
 
-**A [speech range](#speech-range) is a stretch of the recording in which someone speaks.** A voice activity detector finds the ranges, and a silence of at least 0.6 seconds ends one. Both of the next stages use them: recognition cuts the recording at the silences between them, and diarization listens only inside them.
+**A [speech range](#speech-range) is a stretch of the recording in which someone speaks.** A voice activity detector finds the ranges, and a silence of at least 0.6 seconds ends one. Recognition cuts the recording at the silences between them.
 
 ### Recognition
 
@@ -446,11 +445,34 @@ Our own decoder has two costs:
 
 ### Speakers
 
-The user says how many people speak in the recording. `diarization` computes a voice embedding for many short stretches of the speech: a vector that is close to the vectors of other stretches of the same voice. It clusters the embeddings into as many clusters as there are speakers, and that says who speaks when.
+The user provides the number `K` of people speaking in the recording, and `diarization` assigns every word to one of those `K` speakers.
 
-`turns` gives every word the speaker who is heard at its time. A turn is a run of words with one speaker; the user can later manually break up monologues into multiple turns, but transcription never does so automatically. As a consequence, a recording with one speaker is one turn, and no voice model is loaded for it.
+First, it uses a voice model to map every word of the audio to a *voice embedding*: a vector that is close to the embeddings of other words said in the same voice. To that end, it calls the voice model on a one-second stretch of audio around the beginning of the word. It uses the beginning because the time of a word includes the pause after it.
 
-The speech model sometimes writes a dash where it hears a new utterance begin. `turns` drops such a dash, because the turn already says who speaks. This is the only place where transcription changes the text that the model wrote.
+Now that we have an embedding for every word, we need to cluster those embeddings into `K` speakers. The simplest way is a standard clustering algorithm, but that has the wrong bias: it asks "Which speaker does this word belong to?" independently for every word, while in fact people speak in continuous stretches. A better question is "How do we cut this transcript into turns and assign a speaker to every turn?" so that 1) the embeddings of the words in all turns of the same speaker are close together, and 2) there are not too many turns, especially not turns that begin in the middle of a sentence.
+
+Formally, we look for a speaker for every word and a *centroid* for every speaker (a vector in the embedding space) that maximize this objective:
+
+- *(fit)* the sum, over all words, of the cosine similarity between the embedding of the word and the centroid of its speaker,
+- *(continuity)* minus the total cost of all speaker changes.
+
+A change costs less after the end of a sentence (based on punctuation inserted by the speech model), and more inside a sentence.
+
+Without the continuity term, this is the objective of [k-means clustering](https://en.wikipedia.org/wiki/K-means_clustering); with it, the algorithm is called [segmental k-means](https://doi.org/10.1109/29.60082). `assign_speakers` implements this algorithm. Like k-means, it starts from an initial guess of the centroids and alternates two steps until nothing changes:
+
+1. **Assignment.** Given the centroids, find the speakers of the words that maximize the objective. In k-means, every word would go to the nearest centroid. Here the continuity term makes neighboring words depend on each other, so `viterbi_path` finds the best sequence of speakers by dynamic programming.
+2. **Update.** Given the speakers of the words, the centroid of every speaker becomes the average embedding of that speaker's words.
+
+Neither step lowers the objective, so the algorithm converges, but like k-means only to a local maximum that depends on the initial guess. So we run it from 20 initial guesses and keep the result with the highest objective. The guesses are chosen deterministically, so that a recording always gets the same transcript.
+
+**Why not a library?** sherpa-onnx, which runs our voice model, offers two ready-made solutions, and we measured both on our test corpus:
+
+- **Its speaker diarization** (`OfflineSpeakerDiarization`) finds the turns with a separate segmentation model and then clusters them. It needs one more model, takes several times as long, and gave nearly a whole recording to one speaker in two of our seven dialogues.
+- It also provides a simple **embeddings clustering** algorithm, but that one does not take the continuity objective into account.
+
+A turn is a run of words with one speaker, and the transcriber joins the words into turns (`turns_of` in `worker.py`). The user can later manually break up monologues into multiple turns, but transcription never does so automatically. As a consequence, a recording with one speaker is one turn, and no voice model is loaded for it.
+
+The speech model sometimes writes a dash where it hears a new utterance begin. `turns_of` drops such a dash, because the turn already says who speaks. This is the only place where transcription changes the text that the model wrote.
 
 ## Proofreading
 
@@ -724,7 +746,7 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="chunk"></a>**chunk**: a stretch of 16 to 24 seconds of a recording, which the speech model reads at once. `transcription/recognition.py`
 - <a id="decoding"></a>**decoding**: going from the probabilities that the speech model returns to a sequence of words. `transcription/decoding.py`
 - <a id="alternative"></a>**alternative**: another wording that the speech model considered for the audio of a word, with its probability relative to the wording that was written.
-- <a id="diarization"></a>**diarization**: telling the voices of a recording apart, which says who speaks when. `transcription/diarization.py`
+- <a id="diarization"></a>**diarization**: telling the voices of a recording apart, which says who speaks each word. `transcription/diarization.py`
 - <a id="lexicon"></a>**lexicon**: everything that the app takes to be a word of the study's language: the dictionary, the fillers and the vocabularies. `lexicon.py`
 - <a id="vocabulary"></a>**vocabulary**: a list of words and names that the dictionary lacks. An entry may say which category of personal data it names. `Vocabulary` in `lexicon.py`
 - <a id="flag"></a>**flag**: a proofreading hint on a word that may be wrong. `proofreading.py`
