@@ -85,6 +85,11 @@ class TranscribeTests(unittest.TestCase):
         with self.assertRaises(TranscriptionError):
             self.transcribed(words=[])
 
+    def test_a_recording_whose_only_words_are_dashes_is_refused(self):
+        with self.assertRaises(TranscriptionError) as refused:
+            self.transcribed(words=[TimedWord(0.04, 0.08, "—"), TimedWord(12.0, 12.1, "—")])
+        self.assertEqual(str(refused.exception), t("transcription.no_text"))
+
     def test_missing_models_are_refused_before_the_recording_is_read(self):
         with patch("alumenans.transcription.worker.media.validate", side_effect=Path):
             with patch("alumenans.transcription.worker.models.missing", return_value=[SPEECH.model]):

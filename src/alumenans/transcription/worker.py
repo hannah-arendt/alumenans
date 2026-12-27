@@ -111,7 +111,11 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
     if not words:
         raise TranscriptionError(t("transcription.no_text"))
     said_by = diarization.diarize(samples, words, speakers, _stage(report, recognized, 1.0))
-    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns_of(words, said_by)))
+    turns = turns_of(words, said_by)
+    if not turns:
+        # Every word was a dash that opens an utterance.
+        raise TranscriptionError(t("transcription.no_text"))
+    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns))
 
 
 def turns_of(words: Sequence[TimedWord], speakers: Sequence[int]) -> list[Turn]:
