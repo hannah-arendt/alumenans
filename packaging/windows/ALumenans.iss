@@ -47,8 +47,8 @@ UsePreviousAppDir=yes
 ; The installer's language also becomes the program's interface language
 ; (see [Code]); the person can change it later in the program itself.
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"; InfoBeforeFile: "first-run.txt"
-Name: "english"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "first-run.en.txt"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
