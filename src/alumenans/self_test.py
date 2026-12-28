@@ -28,6 +28,7 @@ failures, capped at 1.
 
 from __future__ import annotations
 
+import ast
 import importlib
 import json
 import re
@@ -41,26 +42,14 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-# The third-party modules the program cannot work without. The program does
-# not install them: the builds put them in, at the versions of
-# pyproject.toml, and check this list before they make an installer. This
-# module imports nothing but the standard library when it loads, so that
-# the build scripts can read the list.
-REQUIRED_MODULES = (
-    "natasha",
-    "pymorphy3",
-    "webview",
-    "tokenizers",
-    "onnxruntime",
-    "numpy",
-    "onnx_asr",
-    "sherpa_onnx",
-    "imageio_ffmpeg",
-    "mutagen",
-    "sqlcipher3",
-)
-# On the Mac the window is a WKWebView, and pywebview reaches it through pyobjc.
-MAC_ONLY_MODULES = ("objc", "WebKit")
+# This module imports nothing but the standard library when it loads, so
+# that the build scripts can call `required_modules`.
+
+# The modules through which pywebview reaches the window on each platform:
+# pyobjc on the Mac, where the window is a WKWebView, and pythonnet (the
+# module `clr`) on Windows, where it is a WebView2. pywebview imports them
+# and the package does not, so they are named here.
+WINDOW_MODULES = {"darwin": ("objc", "WebKit"), "win32": ("clr",)}
 
 # The libraries of Microsoft's Visual C++ runtime, by the names under which
 # Windows loads them.
@@ -81,10 +70,43 @@ CPP_RUNTIME = (
 SAMPLE = "the title of the self-test study"
 
 
-def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
-    """What must be in the build for this system."""
+def third_party_imports() -> dict[str, set[str]]:
+    """Returns every third-party module that the package imports, by its
+    top-level name, with the files of the package that import it.
 
-    return REQUIRED_MODULES + (MAC_ONLY_MODULES if platform == "darwin" else ())
+    The modules are read from the source code and are not imported, so
+    this works where they are not installed."""
+
+    from alumenans.paths import PACKAGE_DIR
+
+    found: dict[str, set[str]] = {}
+    for path in PACKAGE_DIR.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            elif isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            for name in names:
+                top = name.split(".")[0]
+                if top == "alumenans" or top in sys.stdlib_module_names:
+                    continue
+                found.setdefault(top, set()).add(path.relative_to(PACKAGE_DIR).as_posix())
+    return found
+
+
+def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
+    """Returns the third-party modules that a build for the platform must
+    contain: every module that the package imports, and those that
+    pywebview needs on that platform.
+
+    The app imports most of them only when it first needs them, so a build
+    in which one of them does not load would still open its window. The
+    builds and the self-test therefore check each one."""
+
+    return tuple(sorted(third_party_imports())) + WINDOW_MODULES.get(platform, ())
 
 
 def _check_imports() -> str:

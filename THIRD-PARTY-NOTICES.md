@@ -97,15 +97,15 @@ version and build configuration.
 - **Natasha's models** (navec embeddings, slovnet NER and morphology) ship
   inside the `natasha` package, under the MIT license.
 
-## Models downloaded on first launch
+## Models that the app downloads
 
-These models are not part of the installer. ALumenans downloads them from
-their publishers the first time it starts, and each stays under its own
-license:
+These models are not part of the builds. The app downloads them from
+their publishers, and each stays under its own license:
 
 | Model | Used for | License |
 |---|---|---|
-| GigaAM v3 (`istupakov/gigaam-v3-onnx`) | speech recognition | MIT |
+| GigaAM v3 (`istupakov/gigaam-v3-onnx`) | speech recognition, Russian | MIT |
+| Parakeet CTC 0.6B (`nvidia/parakeet-ctc-0.6b`, as exported in `istupakov/parakeet-ctc-0.6b-onnx`) | speech recognition, English | CC-BY-4.0 |
 | Silero VAD (`istupakov/silero-vad-onnx`) | voice activity detection | MIT |
 | 3D-Speaker ERes2Net (`3dspeaker_speech_eres2net_sv_en_voxceleb_16k`) | telling speakers apart | Apache-2.0 |
 | GLiNER multi v2.1 (`urchade/gliner_multi-v2.1`, as exported in `onnx-community/gliner_multi-v2.1`) | finding names and places | Apache-2.0 |

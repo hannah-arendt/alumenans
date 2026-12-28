@@ -1,8 +1,8 @@
-# ALumenans developer guide
+# The design of ALumenans
 
 This guide explains how ALumenans is built. It assumes that you know what the app does (see the [README](../README.md)) and that you can read Python and JavaScript.
 
-For a map of the source code modules and their dependencies, generate the [module graph](#module-graph).
+For a map of the source code modules and their dependencies, generate the [module graph](CONTRIBUTING.md#module-graph).
 
 ## Architecture
 
@@ -229,7 +229,7 @@ Operations that do not change the state run without the lock. To maintain a cons
 Two things take long and end on their own: downloading models and transcribing a recording. Each one is a [**job**](#job): work that the backend starts in a child process when it is needed.
 
 - The [**transcriber**](#transcriber) turns one recording into text. It loads the speech models, sends the finished transcript back to the backend, and exits. Running it as a separate process means that the memory the speech models use is returned to the system before the models for finding personal data are loaded.
-- The [**downloader**](#downloader) fetches the models for a study's language the first time a study in that language is opened. Doing this in a separate process also helps the security argument: the downloader is the only process that connects to the internet, and it knows nothing about the study: its only argument is the code of a language, and it never receives the key or the path of a file. The backend holds the key and the decrypted interviews, and it never opens an internet connection. So no process can both read a study and reach the internet.
+- The [**downloader**](#downloader) fetches the [models](models.md) for a study's language the first time a study in that language is opened. Doing this in a separate process also helps the security argument: the downloader is the only process that connects to the internet, and it knows nothing about the study: its only argument is the code of a language, and it never receives the key or the path of a file. The backend holds the key and the decrypted interviews, and it never opens an internet connection. So no process can both read a study and reach the internet.
 
 A job reports its progress and its result on its standard output, in [JSON Lines](https://jsonlines.org/): one JSON object per line.
 
@@ -775,7 +775,23 @@ Two parts of this are not built yet: exporting the key, and restoring an intervi
 
 ## Packaging
 
-<!-- TODO: how the Windows installer and the macOS app are built, what CI runs, and how a release is made. -->
+ALumenans ships as two builds. CI makes both, with the scripts in `packaging/`.
+
+- **Windows: an installer.** It installs for the current user only and needs no administrator rights.
+- **macOS: a zip archive that holds the app**, for Apple Silicon and macOS 14 or newer. Apple has not notarized the app yet, so macOS refuses to open it the first time, and the user has to allow it in System Settings.
+
+There is no pre-built version for Linux, but it runs on Linux from sources.
+
+### What a build contains
+
+- **Its own Python.** A complete CPython from [python-build-standalone](https://github.com/astral-sh/python-build-standalone).
+- **Every package**, at the version that `uv.lock` names and with its hash checked.
+- **The whole `src/alumenans` folder.**
+- **The license texts** of everything above. A package without a license text fails the build.
+
+The [models](models.md) are not part of a build. The app downloads them.
+
+**The macOS app is built on Windows**, because a macOS app is only a folder with a fixed layout. Nothing can be compiled for a Mac during such a build, so a package with native code must have a wheel for macOS on Apple Silicon, and the build fails if it has none. This is also where the minimum of macOS 14 comes from: it is the oldest macOS for which onnxruntime and numpy have wheels.
 
 ### Where the app keeps its files
 
@@ -787,7 +803,7 @@ The app reads its own code and resources from wherever it is installed, and neve
 
 | File | Contents |
 |---|---|
-| `models/` | The downloaded models, several gigabytes. |
+| `models/` | The downloaded [models](models.md), between one and two gigabytes for one language. |
 | `.ui-language` | The interface language that the user chose. |
 | `.last-folder` | The study folder that was open last, offered again at the next start. |
 
@@ -805,17 +821,25 @@ On Windows the uninstaller removes the data folder. On a Mac the user deletes it
 
 ### The self-test
 
-`python -m alumenans --self-test` (or `make self-test`) checks that a build works, without opening a window and without any models. CI runs it on the installed Windows program and on the unpacked macOS app, because some faults appear only there: a package that was left out of the build, a native library built for the wrong platform, a file that lost its permission to execute.
+`python -m alumenans --self-test` (or `make self-test`) checks a build without opening a window and without any models. CI runs it on the installed Windows program and on the unpacked macOS app. The checks are in `src/alumenans/self_test.py`, and each is there because a build can be broken in a way that a checkout is not:
 
-A new package that the app cannot start without must be added to `REQUIRED_MODULES` in the same file. Both build scripts read that list.
+- **A native library does not load.** A package can be installed and still fail to import, when a library that it needs is missing or was built for another platform. The app imports most packages only when it first needs them, so such a build would open its window and fail later. The self-test imports every third-party module that the package imports.
+- **A library loads from the machine and not from the build.** This is checked on Windows only, for the Visual C++ runtime: the machine that makes the build has it installed, and a user's machine may not.
+- **A file is missing, or has lost its permission to execute.** The self-test fetches the frontend from the server, runs every language pack on a sentence, starts a child process, and runs the bundled ffmpeg.
+- **The study files are not encrypted.** SQLCipher is a native extension. The self-test writes a study file, checks that its content cannot be read on disk, and checks that the file opens only with the right password.
 
 <!-- TODO: document that a windows checkout would fail self-test -->
 
-## Tools
+### Continuous integration
 
-### Module graph
+CI (`.github/workflows/ci.yml`) runs on every pull request and on every push to `main`. It runs the test suite on Linux, makes both builds, and runs the self-test on each build on its own platform. The macOS build is tested on macOS 15 — the oldest Apple Silicon runner hosted by GitHub. Every build is published to a public bucket (see `infra/README.md`), which is meant to use for testing without a GitHub account.
 
-`make modules` draws every module of the package and the imports between them, and opens the picture in the browser. Click a module to read what it is for and what it imports; drag modules to rearrange them. The picture is made from the code each time (`tools/module_graph.py`), so it is never out of date.
+### Releases
+
+A release is started by hand: in the Actions tab of the repository, run the workflow "Release" on the branch whose newest commit is to be released. The workflow picks the version, makes and tests both builds as CI does, and creates a draft release on GitHub with the two builds and their checksums.
+
+- **Nobody sets the version.** A release takes the version of the newest release and raises its minor number. Only a release that is not the next minor one, such as 1.0.0, needs the version set first: `make set-version V=1.0.0`.
+- **The branch keeps its old version number.** The release commits its version on top of the released commit and pushes only the tag, so the version in `main` is usually behind. This is expected.
 
 ## Glossary
 
