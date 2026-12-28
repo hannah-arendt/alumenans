@@ -177,11 +177,8 @@ def _enter(state: Unlocked | Chosen | Open, paths, entry: Worked | None) -> Move
 
     study = state.study
     recording = Recording.of([media.validate(path) for path in paths]) if paths else None
-    interview = study.open_interview(entry, recording) if entry is not None else None
-    if interview is not None:
-        return Moved(Open(study, interview, recording), {"cancelled": False})
-    if recording is None:
-        raise Refused(t("api.work_file_not_found"))
+    if entry is not None:
+        return Moved(Open(study, study.open_interview(entry, recording), recording), {"cancelled": False})
     return Moved(Chosen(study, recording), {"cancelled": False})
 
 

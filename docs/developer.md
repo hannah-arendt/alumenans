@@ -216,6 +216,8 @@ Every reply has an `ok` field. A reply that is not ok also has a `kind`, which t
 | `stale` | Nobody's | The frontend sent an edit to revision 5 of the interview, but the backend already has revision 6. | Cancel the edit and sync the state. |
 | `failed` | A bug in the app | An operation raised an exception that nobody expected. | Shows that something went wrong. The backend logs the traceback. |
 
+Code at any level of the backend raises a `UserError` (`errors.py`), or a subclass of it, when something that the user asked for cannot be done. Its message is written for the user, and its `kind` becomes the kind of the reply: `refused`, unless the subclass says otherwise. Every other exception is a bug in the app and becomes `failed`.
+
 ### Concurrency
 
 pywebview runs every call from the frontend on a new thread, so two operations can run at the same time. The session has one lock, and only transitions take it: a transition holds the lock from the moment the session reads the state until the state is replaced. This is acceptable because transitions are short. The two things that take long, downloading models and transcribing, do not run inside a transition (see [jobs](#jobs) below). The slowest transitions are opening and decrypting an interview file, and checking a password. There is one exception: a transition that opens a system dialog, to choose a folder or a file, holds the lock for as long as the dialog is open. The dialog is modal, so the user cannot start anything else in the meantime.
@@ -669,6 +671,108 @@ The export tab saves the anonymized text. Two checks protect the user:
 - **A text with undecided occurrences is not exported.** While any occurrence is free, such a text could still contain a real name, so `OpenInterview.anonymized_text` raises `OpenFindings` and the operation refuses.
 - **The name of the file must not give anybody away.** The saved file carries the interview's name for export and never its working name, which may be the name of the respondent. The app generates an export name such as "Interview 3", and `masking.given_away` warns when a name that the user typed contains a word that the interview masks.
 
+## Storage
+
+The backend keeps a study in encrypted SQLite files in the study folder: one [**study file**](#study-file) and one [**interview file**](#interview-file) for each interview. The package `storage/` reads and writes them. Two rules hold for the package:
+
+- **A storage module knows one file.** Nothing in `storage/` reads a folder or decides where a file goes. That is the job of `study/`, and `study/` is the only package of the app that imports `storage/`.
+- **A store takes and returns types.** An (interview or study) [**store**](#store) is an open file, with one method for each thing that is read or written: `InterviewStore.save(interview, previous)`, `StudyStore.words()`. No SQL and no connection leave the package.
+
+### What the files hold
+
+| File | Contents |
+|---|---|
+| Study file | The study's title, the language of its recordings, its vocabulary, and a record of each interview that was deleted after its anonymized text had been saved. |
+| Interview file | The paths to its recording files. The original transcript the transcriber returned, which is never changed. The interview as it is now: its turns and annotations. The interview's name, the tab that it was left on, and what of it was exported. |
+
+Recording paths are stored in one of two ways. A file in the study folder, or under it, is stored by its relative path from that folder, so that the folder can be moved together with its recordings. Any other file is stored by its absolute path.
+
+How an interview is saved after a step is described under [steps and undo](#steps-and-undo).
+
+Both files use SQLite's write-ahead log. A commit is then one flush to the disk, and reading the list of interviews does not block the interview that is being edited. The price is that the newest changes are in a second file (`-wal`) until the last connection to the file closes. So **a file is whole only while it is closed**: an interview file when the interview is not open, and the study file when the study is locked or the app is not running. A study folder should be copied only then.
+
+### Schema versions and migrations
+
+Each file records the version of its schema. A change to the tables of a file comes with a migration:
+
+- Raise `SCHEMA_VERSION` in the store, and add to its `MIGRATIONS` the step that converts a file of the previous version.
+- A step is written once and never changed. It spells out the tables that it makes and does not take them from `SCHEMA`, which later versions change.
+- Copy the schema as it was to `tests/old_schemas.py`, and add a test that opens a file built from it.
+
+`database.open` runs the steps that a file needs, when the file is opened or listed. A file that cannot be converted, or that was made by a newer version of the app, is refused with a message for the user.
+
+### Encryption
+
+One password protects a study:
+
+1. When a study is created, the backend makes a random 16-byte salt.
+2. At every unlock, the password and the salt are stretched into a 256-bit key with PBKDF2-HMAC-SHA512 (256,000 iterations). This happens once per unlock, however many files the study has.
+3. Every file of the study is opened with that key and that salt. SQLCipher encrypts each page of the file with AES-256 and authenticates it with HMAC-SHA512. The write-ahead log is encrypted in the same way.
+
+SQLCipher keeps the salt as the first 16 bytes of every file, unencrypted. An interview file therefore opens with the password alone, and a file of another study is recognized before any key is tried.
+
+Four facts follow from this design:
+
+- **The key derivation is part of the file format.** A file does not record how its key was derived. After a change to the number of iterations, to the hash, or to the normalization of the password (NFC), no existing study opens.
+- **The key stays in memory until the app exits.** Python cannot wipe it. It is never written to disk and never logged.
+- **A damaged file reads as a wrong password.** SQLCipher cannot tell the two apart. Every other failure, such as a file that another program has locked, is reported as what it is.
+- **The app contains no cryptography of its own.** The primitives come from SQLCipher, from OpenSSL and from Python's `hashlib`.
+
+## Security
+
+This section says what ALumenans protects, against whom, and what it leaves to the user.
+
+### Threat model
+
+What the app protects is the content of an interview: the transcript and everything that the user adds to it. It defends that content against three threats.
+
+**1. Someone has the files of a study and does not know the password.** Examples are a lost or stolen laptop, a backup, a synced or shared drive, and a file that was sent by mistake.
+
+- The study file and the interview files are [encrypted](#encryption).
+- Nothing of an interview is written to disk anywhere else. The [recording is decoded in memory](#audio), and the transcriber returns the transcript through a pipe. There is no log file, because an error message may quote an interview: the log goes to the terminal that the app was started from, and an installed app has none.
+
+**2. Another program tries to reach the running app.** Examples are a malicious website that is open in the user's browser, and a program that another user of the same computer runs. Both channels [between the frontend and the backend](#how-the-frontend-and-the-backend-talk) are protected:
+
+- The bridge exists only inside the window. This follows from how pywebview works, and needs nothing from us.
+- The server listens on a local address, which other programs can reach. It therefore answers only requests that carry [the window's secret](#who-may-talk-to-the-server).
+
+**3. The content leaves the computer over the internet.** This takes no attacker: a mistake in our code would do, or a library that reports to its maker. The defense is that no process can both read a study and reach the internet:
+
+- The backend holds the key and the decrypted interviews, and it never opens an internet connection. The transcriber runs with its libraries set to work offline.
+- The [downloader](#jobs) is the only process that connects to the internet, and it knows nothing about any study.
+
+### What the app does not protect against
+
+- **Someone who knows the password.**
+- **Malicious software that runs as the user, or a person at the unlocked computer.** While a study is unlocked, the key is in memory and the text is on the screen.
+- **A weak password.** Someone who has the files can try passwords for as long as they like. The key derivation makes each attempt slow, and the app asks for at least 8 characters. Nothing else stands in the way.
+- **Tampering.** Someone who can write to the study folder, without the password, can replace an interview file with an older copy of it, or with another file of the same study. The app does not notice, because every file of a study has the same key, and SQLCipher authenticates the pages of a file but not which file they belong to. That person still cannot read the content.
+
+### What is not encrypted
+
+| What | Why it matters |
+|---|---|
+| The recordings | They are the whole interview. The user stores them (see [below](#how-the-app-is-meant-to-be-used)). |
+| The names of the files | An interview file is named after its recording when it is created, and is never renamed. If the name of the recording identifies the respondent, so does the name of the interview file, even after the recording is deleted. |
+| The number of interviews, and the sizes and dates of their files | |
+| The anonymized text that the user saves | By design: it is meant for others. |
+| `.last-folder` in the [data folder](#where-the-app-keeps-its-files) | It holds the path of the study folder that was open last. |
+
+### How the app is meant to be used
+
+- **The recording is the user's responsibility.** The user records the interview and stores the file. The app reads recordings and never encrypts them.
+- **The transcript is the app's responsibility.** From the moment a recording is transcribed, its text is on disk only inside the encrypted files of the study.
+- **The files of a study are working files.** They are not meant to be shared with other people.
+- **Nothing identifying is meant to be kept.** When the work on an interview is done, the user exports the anonymized interview and the anonymization key, stores the two separately, and deletes the interview and its recording. The export tab offers this deletion ("Forget the original"), and the app does not enforce it. It is an ordinary deletion of files: the app does not overwrite their data on the disk.
+
+Two parts of this are not built yet: exporting the key, and restoring an interview from its anonymized text and the key.
+
+<!-- ### Open questions
+
+- Should the app take the recordings under its own encryption, instead of leaving them to the user?
+- Should interview files have names that say nothing about the recording?
+- A password cannot be changed, and making the key derivation stronger is a change of the file format (see [encryption](#encryption)). -->
+
 ## Packaging
 
 <!-- TODO: how the Windows installer and the macOS app are built, what CI runs, and how a release is made. -->
@@ -728,6 +832,9 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="server"></a>**server**: a small HTTP server inside the backend. Only the window can use it. `server.py`
 - <a id="session"></a>**session**: the backend's record of where the user is in the app: no study, a locked study, an open interview, and so on. `session.py`
 - <a id="handle"></a>**handle**: an object that owns an open encrypted file and a lock, and is closed by the session. `OpenStudy` and `OpenInterview` in `study/`
+- <a id="study-file"></a>**study file**: the encrypted file `.study.alumenans` in the study folder, which holds what the interviews of a study share. `storage/study_store.py`
+- <a id="interview-file"></a>**interview file**: the encrypted file of one interview, in the study folder. `storage/interview_store.py`
+- <a id="store"></a>**store**: an open study file or interview file, with one method for each thing that is read or written. `StudyStore` and `InterviewStore` in `storage/`
 - <a id="job"></a>**job**: work that runs in a child process, which the backend starts and can stop. `jobs.py`
 - <a id="transcriber"></a>**transcriber**: the job that turns one recording into text. `transcription/worker.py` (the code calls it "the worker")
 - <a id="downloader"></a>**downloader**: the job that downloads models. `models.py`

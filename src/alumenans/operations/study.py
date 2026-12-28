@@ -27,7 +27,6 @@ from alumenans.session import (
     transition,
 )
 from alumenans.operations.study_view import listed
-from alumenans.storage.study_store import study_path_for
 from alumenans.study.open_study import OpenStudy
 
 LAST_FOLDER = state_file(".last-folder")
@@ -219,7 +218,7 @@ def last_study_folder(state: State):
         path = LAST_FOLDER.read_text(encoding="utf-8").strip()
     except OSError:
         path = ""
-    if not path or not study_path_for(path).is_file():
+    if not path or not OpenStudy.exists(Path(path)):
         return {"folder": ""}
     return {"folder": path, "name": Path(path).name}
 

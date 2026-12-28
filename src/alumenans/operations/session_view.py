@@ -13,8 +13,8 @@ from alumenans.session import (
     Transcribing,
     Unlocked,
 )
+from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
-from alumenans.storage.study_store import study_path_for
 
 NAMES = {
     NoStudy: "none",
@@ -43,7 +43,7 @@ def view(session: Session) -> dict:
         shown["folder"] = str(state.folder)
         # Whether the folder already holds a study, and the languages that
         # a new study can be recorded in.
-        shown["exists"] = study_path_for(state.folder).is_file()
+        shown["exists"] = OpenStudy.exists(state.folder)
         shown["languages"] = languages.codes()
         shown["problem"] = state.problem
     if isinstance(state, Preparing):

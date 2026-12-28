@@ -23,15 +23,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from alumenans.anonymization.detectors import DetectorsError
+from alumenans.errors import UserError
 from alumenans.i18n import t
 from alumenans.jobs import Job
-from alumenans.media import MediaError
 from alumenans.study.open_interview import OpenInterview
 from alumenans.study.open_study import OpenStudy
 from alumenans.study.recording import Recording
-from alumenans.storage import cipher
-from alumenans.storage.study_store import StudyError
 
 log = logging.getLogger(__name__)
 
@@ -145,14 +142,9 @@ def _why_not(state: State, needs: tuple[type, ...]) -> str:
 # -- operations ----------------------------------------------------------------
 
 
-class Refused(Exception):
+class Refused(UserError):
     """The user asked for something that cannot be done. The message is
     shown to the user."""
-
-
-# Exceptions whose message is written for the user. Code that an operation
-# calls raises them.
-SAID_TO_THE_PERSON = (Refused, StudyError, MediaError, DetectorsError, cipher.CipherError)
 
 
 @dataclass(frozen=True)
@@ -381,10 +373,8 @@ class Session:
             while isinstance(result, Moved):
                 self.enter(result.state)
                 result = (result.then() if result.then else None) or result.reply or {}
-        except cipher.WrongPassword as error:
-            return {"ok": False, "kind": "wrong_password", "error": str(error)}
-        except SAID_TO_THE_PERSON as error:
-            return refused(str(error))
+        except UserError as error:
+            return {"ok": False, "kind": error.kind, "error": str(error)}
         except Exception as error:
             return failed(error)
         if self._state is not state and self._view:

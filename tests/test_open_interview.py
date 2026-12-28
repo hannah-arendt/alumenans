@@ -59,12 +59,11 @@ class Told:
 class OpenInterviewTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.store = InterviewStore(
-            Path(self.temporary.name, "recording.interview.alumenans"), StudySecret(b"s" * 16, b"k" * 32)
-        )
+        self.store = None
 
     def tearDown(self):
-        self.store.close()
+        if self.store is not None:
+            self.store.close()
         self.temporary.cleanup()
 
     def open(self, *turns):
@@ -76,7 +75,12 @@ class OpenInterviewTests(unittest.TestCase):
             machine_turn(1, "Тоже неплохо, спасибо.", 20.0),
         )
         machine = from_machine_turns(turns)
-        self.store.create(machine, Details())
+        details = Details(30.0, "ru", "recording")
+        if self.store is None:
+            path = Path(self.temporary.name, "recording.interview.alumenans")
+            self.store = InterviewStore.create(path, StudySecret(b"s" * 16, b"k" * 32), machine, details)
+        else:
+            self.store.restart(machine, details)
         # The search runs with the detectors that need no model.
         language = without_models(languages.get("ru"))
         self.interview = Told(OpenInterview(self.store, Interview(transcript=machine), language))
@@ -540,7 +544,6 @@ class OpenInterviewTests(unittest.TestCase):
                 done += change["revision"] != revision
                 self.assertEqual(change["order"], [turn.id for turn in interview.value.transcript.turns])
                 self.assert_saved()
-            self.store.close()
         self.assertGreater(done, 150)
 
 

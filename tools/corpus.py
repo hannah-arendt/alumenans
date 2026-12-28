@@ -614,12 +614,10 @@ def study_reference(case: Case, study: Path, password: str) -> str:
     """reference.txt from the case's recording as it was corrected in the
     app: the interview file that the app keeps in the study folder."""
 
-    from alumenans.storage import cipher
-    from alumenans.storage.interview_store import (
-        InterviewFileError,
-        InterviewStore,
-        interview_path_for,
-    )
+    from alumenans.errors import UserError
+    from alumenans.storage.cipher import StudySecret
+    from alumenans.storage.interview_store import InterviewStore
+    from alumenans.study.study import interview_path_for
 
     if not case.audio:
         raise CorpusError(f"{case.name}: case.toml names no recording.")
@@ -630,15 +628,13 @@ def study_reference(case: Case, study: Path, password: str) -> str:
             f"Open {case.audio.name} in the app with this study folder first."
         )
     try:
-        store = InterviewStore(path, cipher.StudySecret.for_file(path, password))
+        store = InterviewStore.open(path, StudySecret.for_file(path, password))
         try:
             interview = store.load()
         finally:
             store.close()
-    except (cipher.CipherError, InterviewFileError) as error:
+    except UserError as error:
         raise CorpusError(f"{case.name}: {error}") from error
-    if interview is None:
-        raise CorpusError(f"{case.name}: {path} holds no transcript yet.")
     return marked_reference(interview, case.pack)
 
 

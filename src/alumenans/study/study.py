@@ -11,9 +11,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from alumenans.errors import UserError
 from alumenans.i18n import t
 from alumenans.languages import Language
-from alumenans.storage.study_store import StudyError
+from alumenans.storage.interview_store import INTERVIEW_SUFFIX
+
+
+class StudyError(UserError):
+    """Something cannot be done with a study or with one of its
+    interviews. The message is written for the user."""
 
 
 @dataclass(frozen=True)
@@ -143,6 +149,40 @@ class Study:
             if isinstance(entry, Worked) and entry.recording and entry.recording[0] == file:
                 return entry
         return None
+
+
+_UNSAFE_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def safe_file_name(name: str) -> str:
+    """Returns `name` as it can stand in a file name: without the
+    characters that a file system refuses."""
+
+    return _UNSAFE_NAME.sub("_", name).strip(" .")
+
+
+def interview_path_for(media_path: str | Path, folder: str | Path) -> Path:
+    """Returns the path of the interview file that is named after a
+    recording. The file is in the study's folder `folder` and not beside
+    the recording, which may be deleted once the interview has been
+    processed."""
+
+    stem = safe_file_name(Path(media_path).stem) or "interview"
+    return Path(folder) / f"{stem}{INTERVIEW_SUFFIX}"
+
+
+def new_interview_path(media_path: str | Path, folder: str | Path) -> Path:
+    """Returns a path for the file of a new interview of a recording: the
+    file is named after the recording, with a number if that name is
+    taken."""
+
+    path = interview_path_for(media_path, folder)
+    stem = path.name[: -len(INTERVIEW_SUFFIX)]
+    number = 1
+    while path.exists():
+        number += 1
+        path = path.with_name(f"{stem}-{number}{INTERVIEW_SUFFIX}")
+    return path
 
 
 def located(files) -> tuple[Path, ...]:

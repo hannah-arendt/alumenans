@@ -1,10 +1,7 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Encryption of the study's SQLite files (SQLCipher, AES-256).
 
 The study file and every interview file hold real names and the original,
-un-anonymized speech, and they get passed around: to a colleague, into an
-archive, onto another computer. So every page of them, the WAL included, is
+un-anonymized speech. So every page of them, the WAL included, is
 encrypted, and one study password opens them all.
 
 The password is stretched once per unlock (PBKDF2-HMAC-SHA512) into a raw
@@ -12,8 +9,12 @@ The password is stretched once per unlock (PBKDF2-HMAC-SHA512) into a raw
 study's salt, which SQLCipher stores as the file's first 16 bytes in the
 clear. Raw keys skip SQLCipher's own per-file key derivation, so listing a
 study with dozens of interviews costs one derivation, not one per file. And
-since every file carries the salt, an interview file sent on its own still
-opens with the password alone.
+since every file carries the salt, an interview file that is copied on its
+own still opens with the password alone.
+
+Nothing in a file records how its key was derived. `KDF_ITERATIONS`, the
+hash and the normalization of the password are therefore part of the file
+format: after a change to any of them, no existing study opens.
 
 Python strings and bytes can't be wiped from memory, so the key lives in the
 process until it exits; it is never written to disk or logged.
@@ -29,31 +30,27 @@ from pathlib import Path
 
 from sqlcipher3 import dbapi2 as sqlite3
 
+from alumenans.errors import UserError
 from alumenans.i18n import t
-
-__all__ = [
-    "CipherError",
-    "NotAStudyFile",
-    "NotEncrypted",
-    "OtherStudy",
-    "StudySecret",
-    "WrongPassword",
-    "connect",
-    "read_salt",
-]
 
 KDF_ITERATIONS = 256_000
 KEY_SIZE = 32
 SALT_SIZE = 16
 PLAIN_SQLITE_HEADER = b"SQLite format 3\x00"
 MIN_PASSWORD_LENGTH = 8
+# How long a connection waits for a file that another connection has
+# locked, in seconds.
+BUSY_TIMEOUT = 10
 
 
-class CipherError(RuntimeError):
-    """A study file can't be opened with this secret; the text is for people."""
+class CipherError(UserError):
+    """A file cannot be opened with this secret. The message is written
+    for the user."""
 
 
 class WrongPassword(CipherError):
+    kind = "wrong_password"
+
     def __init__(self) -> None:
         super().__init__(t("study.wrong_password"))
 
@@ -90,17 +87,23 @@ class StudySecret:
     @staticmethod
     def derive(password: str, salt: bytes) -> "StudySecret":
         # NFC: the same password typed on another system may arrive with
-        # «й» composed or decomposed, and must give the same key.
-        secret = unicodedata.normalize("NFC", str(password)).encode("utf-8")
+        # a letter composed or decomposed, and must give the same key.
+        secret = unicodedata.normalize("NFC", password).encode("utf-8")
         key = hashlib.pbkdf2_hmac("sha512", secret, salt, KDF_ITERATIONS, KEY_SIZE)
         return StudySecret(salt=salt, key=key)
 
     @classmethod
     def create(cls, password: str) -> "StudySecret":
+        """Makes the secret of a new study: a new salt, and the key that
+        `password` gives with it."""
+
         return cls.derive(password, os.urandom(SALT_SIZE))
 
     @classmethod
     def for_file(cls, path: str | Path, password: str) -> "StudySecret":
+        """Makes the secret that `password` gives for the study of the
+        file at `path`. Raises what `read_salt` raises."""
+
         return cls.derive(password, read_salt(path))
 
     def pragma_literal(self) -> str:
@@ -110,10 +113,12 @@ class StudySecret:
 
 
 def read_salt(path: str | Path) -> bytes:
-    """The salt an encrypted file starts with."""
+    """Returns the salt that the encrypted file at `path` starts with.
+    Raises NotEncrypted if the file is a plaintext SQLite database, and
+    NotAStudyFile if it cannot be read or is too short."""
 
     try:
-        with open(Path(path).expanduser(), "rb") as file:
+        with Path(path).open("rb") as file:
             header = file.read(SALT_SIZE)
     except OSError as error:
         raise NotAStudyFile() from error
@@ -124,33 +129,42 @@ def read_salt(path: str | Path) -> bytes:
     return header
 
 
-def connect(
-    path: str | Path,
-    secret: StudySecret,
-    *,
-    read_only: bool = False,
-    timeout: float = 10,
-) -> sqlite3.Connection:
-    """Opens an encrypted database of the study, and creates the file if
-    there is none.
+def create(path: str | Path, secret: StudySecret) -> sqlite3.Connection:
+    """Makes a new encrypted database at `path` and returns a connection
+    to it. Raises FileExistsError if there is something at `path` already."""
 
-    A read-only connection changes nothing on disk, so it does not create
-    the file either: it raises FileNotFoundError if there is none.
+    target = Path(path)
+    if target.exists():
+        raise FileExistsError(str(target))
+    try:
+        return _connect(target, secret)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
 
-    A file that already exists is checked first: a plaintext SQLite file, or
-    one made with another study's salt, gets its own message instead of the
-    generic "wrong password"."""
 
-    target = Path(path).expanduser()
-    if read_only and not target.is_file():
+def open(path: str | Path, secret: StudySecret) -> sqlite3.Connection:
+    """Opens the encrypted database at `path` and returns a connection to
+    it.
+
+    Raises FileNotFoundError if there is no file at `path`. Raises
+    NotEncrypted or NotAStudyFile if the file is not an encrypted database
+    (see `read_salt`), OtherStudy if it was made with another salt, and
+    WrongPassword if the key does not decrypt it. A damaged file also
+    raises WrongPassword: SQLCipher cannot tell the two apart."""
+
+    target = Path(path)
+    if not target.is_file():
         raise FileNotFoundError(str(target))
-    exists = target.is_file() and target.stat().st_size > 0
-    if exists and read_salt(target) != secret.salt:
+    if read_salt(target) != secret.salt:
         raise OtherStudy()
-    # The window calls the application on a new thread each time, so a store
-    # is opened on one thread and used on others. The stores' owner lets one
-    # call in at a time.
-    connection = sqlite3.connect(str(target), timeout=timeout, check_same_thread=False)
+    return _connect(target, secret)
+
+
+def _connect(target: Path, secret: StudySecret) -> sqlite3.Connection:
+    # The connection may be used on another thread than the one that opened
+    # it. Whoever holds it must serialize its use.
+    connection = sqlite3.connect(str(target), timeout=BUSY_TIMEOUT, check_same_thread=False)
     try:
         # A wrong key is an ordinary event here; SQLCipher would otherwise
         # write its own error lines to stderr.
@@ -161,13 +175,13 @@ def connect(
         try:
             connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
         except sqlite3.DatabaseError as error:
+            # Only this code means that the first page did not decrypt. Any
+            # other error, such as a locked file, is not about the password.
+            if error.sqlite_errorcode != sqlite3.SQLITE_NOTADB:
+                raise
             raise WrongPassword() from error
         # Temporary tables and VACUUM's work copy stay in memory.
         connection.execute("PRAGMA temp_store = MEMORY")
-        if read_only:
-            # Not "?mode=ro": a read-only connection to a WAL database leaves
-            # empty "-wal" and "-shm" files behind that it may not delete.
-            connection.execute("PRAGMA query_only = ON")
     except BaseException:
         connection.close()
         raise
@@ -175,7 +189,8 @@ def connect(
 
 
 def cipher_details(connection: sqlite3.Connection) -> dict[str, str]:
-    """What the build encrypts with; the self-test reports it."""
+    """Returns the versions of SQLCipher and of the library that it
+    encrypts with, as the connection reports them."""
 
     def one(pragma: str) -> str:
         row = connection.execute(f"PRAGMA {pragma}").fetchone()
