@@ -33,7 +33,7 @@ left in a transcript can put the respondent in danger.
   language is opened for the first time. Every
   file the app keeps of a study is encrypted on disk, under the study's
   password.
-- **Small.** Five small open models do the work, and all of them run on an
+- **Small.** A few small open models do the work, and all of them run on an
   ordinary laptop CPU. There is no subscription, no GPU and no company in
   the loop.
 - **The researcher decides.** We don't expect small models to produce a
@@ -51,16 +51,16 @@ left in a transcript can put the respondent in danger.
 
 ## How it works
 
-<p align="center">
-  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through a model that finds where the speech is (Silero VAD). One model turns the speech into words (GigaAM v3) while another tells the voices apart (3D-Speaker ERes2Net), which gives a transcript with speaker turns. The researcher proofreads it. Two models suggest personal data (Natasha and GLiNER), the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted anonymization key.">
-</p>
-
 A chain of small, specialized models finds the speech, transcribes it,
 tells the speakers apart and detects personal data. Between the models sit
 two steps that belong to the researcher: proofreading the transcript and
 deciding what to anonymize. The diagram names the models that work on
 Russian recordings; [docs/models.md](docs/models.md) lists the models of
 every language.
+
+<p align="center">
+  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through a model that turns the speech into words (GigaAM v3) and then through a model that tells the voices apart (3D-Speaker ERes2Net), which gives a transcript with speaker turns. The researcher proofreads it. Two models find personal data (Natasha and GLiNER), the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted anonymization key.">
+</p>
 
 ## Using ALumenans
 
