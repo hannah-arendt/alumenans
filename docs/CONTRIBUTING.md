@@ -20,10 +20,10 @@ make help           # list every target
 To try the app you need a recording. The test corpus has some public recordings (currently three, all in Russian; more are coming soon).
 
 ```bash
-make corpus-pull    # needs gcloud, but no sign-in
+make corpus-pull    # needs gcloud, signed in with any Google account
 ```
 
-The recordings are then in `tests/corpus/public/`, one in each folder.
+The recordings are downloaded into `tests/corpus/public/`, one in each folder. (It is also possible to download manually without `gcloud`, but we don't list the direct links here since they can become stale; you can figure them out from the `Makefile`).
 
 In the app, create a study in a folder outside the checkout, with Russian as its language, and add the recording with "Add a recording from another folder…".
 
@@ -52,7 +52,8 @@ Some checks are too slow for the suite, or need a window or real recordings. Run
 | After a change to | Run | What it does |
 |---|---|---|
 | How the frontend and the backend talk: an operation, its reply, or the code that calls it | `make walk` | Drives the real frontend in a hidden window: it unlocks a temporary study, opens an interview, edits it and searches it. Add a step when your change adds a path. |
-| Transcription, the proofreading flags, the detectors of personal data, or grouping | `make corpus A="run"` | Runs each stage on real recordings and compares its output with the accepted one. [tests/corpus/README.md](../tests/corpus/README.md) explains the corpus and how to get the recordings. |
+| Transcription | `make corpus A="transcribe"` | Transcribes the recordings of the corpus again and shows what changed in the turns. It is slow, and it needs the speech models and the recordings. |
+| The proofreading flags, the detectors of personal data, or grouping | `make corpus A="run"` | Runs these three stages on the corpus and compares each output with the accepted one. It needs no recordings. [tests/corpus/README.md](../tests/corpus/README.md) explains the corpus. |
 | The dependencies or the build scripts | `make self-test` | Runs [the self-test](design.md#the-self-test) in the checkout. CI runs it on both builds. |
 | A workflow in `.github/workflows/` | `make zizmor` | Checks the workflows for security faults, as CI does. |
 
