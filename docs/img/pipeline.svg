@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 912" width="800" height="912" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="title">How an interview moves through ALumenans</title>
-  <desc id="desc">An interview recording goes through Silero VAD (0.6M parameters), which finds speech. GigaAM v3 (221M) turns speech into words while 3D-Speaker ERes2Net (6.6M) tells voices apart; together they give a transcript with speaker turns. The researcher proofreads it. Natasha (under 1M) and GLiNER multi v2.1 (289M) suggest personal data, and the researcher decides each replacement. The result is an anonymized transcript and an encrypted pseudonymization key.</desc>
+  <desc id="desc">An interview recording goes through a model that finds where the speech is (Silero VAD, 0.6M parameters). One model turns the speech into words (GigaAM v3, 221M) while another tells the voices apart (3D-Speaker ERes2Net, 6.6M); together they give a transcript with speaker turns. The researcher proofreads it. Two models suggest personal data (Natasha, under 1M, and GLiNER multi v2.1, 289M), and the researcher decides each replacement. The result is an anonymized transcript and an encrypted pseudonymization key.</desc>
 
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -19,8 +19,6 @@
       .label { font-size: 14px; font-weight: 600; fill: #1f2937; }
       .light { font-size: 14px; font-weight: 600; fill: #ffffff; }
       .note  { font-size: 12px; fill: #6b7280; }
-      .badge { fill: #ffffff; stroke: #3b6fd4; stroke-width: 1; }
-      .count { font-size: 12px; font-weight: 700; fill: #2a55ad; }
       .flow  { fill: none; stroke: #6b7280; stroke-width: 1.5; marker-end: url(#arrow); }
     </style>
   </defs>
@@ -41,29 +39,23 @@
   <text class="label" x="400" y="47" text-anchor="middle">Interview recording</text>
   <path class="flow" d="M400 60 V94"/>
 
-  <!-- Silero VAD -->
+  <!-- Finding the speech -->
   <rect class="model" x="250" y="96" width="300" height="60" rx="8"/>
-  <text class="name" x="266" y="122">Silero VAD</text>
-  <text class="what" x="266" y="143">finds where the speech is</text>
-  <rect class="badge" x="446" y="106" width="92" height="22" rx="11"/>
-  <text class="count" x="492" y="121" text-anchor="middle">0.6M params</text>
+  <text class="name" x="266" y="122">Finds where the speech is</text>
+  <text class="what" x="266" y="143">Silero VAD · 0.6M parameters</text>
 
   <path class="flow" d="M400 156 V174 H234 V190"/>
   <path class="flow" d="M400 156 V174 H566 V190"/>
 
-  <!-- GigaAM -->
+  <!-- Recognition -->
   <rect class="model" x="84" y="192" width="300" height="60" rx="8"/>
-  <text class="name" x="100" y="218">GigaAM v3</text>
-  <text class="what" x="100" y="239">turns speech into words, with confidence</text>
-  <rect class="badge" x="280" y="202" width="92" height="22" rx="11"/>
-  <text class="count" x="326" y="217" text-anchor="middle">221M params</text>
+  <text class="name" x="100" y="218">Turns speech into words</text>
+  <text class="what" x="100" y="239">GigaAM v3 · 221M parameters</text>
 
-  <!-- 3D-Speaker -->
+  <!-- Speakers -->
   <rect class="model" x="416" y="192" width="300" height="60" rx="8"/>
-  <text class="name" x="432" y="218">3D-Speaker ERes2Net</text>
-  <text class="what" x="432" y="239">tells the voices apart</text>
-  <rect class="badge" x="612" y="202" width="92" height="22" rx="11"/>
-  <text class="count" x="658" y="217" text-anchor="middle">6.6M params</text>
+  <text class="name" x="432" y="218">Tells the voices apart</text>
+  <text class="what" x="432" y="239">3D-Speaker ERes2Net · 6.6M parameters</text>
 
   <path class="flow" d="M234 252 V270 H400 V286"/>
   <path class="flow" d="M566 252 V270 H400 V286"/>
@@ -71,10 +63,6 @@
   <!-- Transcript -->
   <rect class="data" x="250" y="288" width="300" height="36" rx="18"/>
   <text class="label" x="400" y="311" text-anchor="middle">Transcript with speaker turns</text>
-
-  <rect class="side" x="600" y="288" width="160" height="36" rx="18"/>
-  <text class="label" x="680" y="311" text-anchor="middle">Interview guide</text>
-  <path class="flow" d="M600 306 H552"/>
 
   <path class="flow" d="M400 324 V374"/>
 
@@ -86,19 +74,15 @@
   <path class="flow" d="M400 436 V486 H234 V502"/>
   <path class="flow" d="M400 436 V486 H566 V502"/>
 
-  <!-- Natasha -->
+  <!-- The first detector -->
   <rect class="model" x="84" y="504" width="300" height="60" rx="8"/>
-  <text class="name" x="100" y="530">Natasha</text>
-  <text class="what" x="100" y="551">finds names, places and organizations</text>
-  <rect class="badge" x="280" y="514" width="92" height="22" rx="11"/>
-  <text class="count" x="326" y="529" text-anchor="middle">&lt;1M params</text>
+  <text class="name" x="100" y="530">Finds names, places, organizations</text>
+  <text class="what" x="100" y="551">Natasha · under 1M parameters</text>
 
-  <!-- GLiNER -->
+  <!-- The second detector -->
   <rect class="model" x="416" y="504" width="300" height="60" rx="8"/>
-  <text class="name" x="432" y="530">GLiNER multi v2.1</text>
-  <text class="what" x="432" y="551">catches what Natasha misses</text>
-  <rect class="badge" x="612" y="514" width="92" height="22" rx="11"/>
-  <text class="count" x="658" y="529" text-anchor="middle">289M params</text>
+  <text class="name" x="432" y="530">Catches what the first one misses</text>
+  <text class="what" x="432" y="551">GLiNER multi v2.1 · 289M parameters</text>
 
   <path class="flow" d="M234 564 V582 H400 V598"/>
   <path class="flow" d="M566 564 V582 H400 V598"/>
