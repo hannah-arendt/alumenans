@@ -283,6 +283,15 @@ class PlatformTests(unittest.TestCase):
             "\"pyobjc-framework-WebKit==11.1; sys_platform == 'darwin'\"", project
         )
 
+    def test_the_window_asks_for_pythonnet_on_windows_only(self):
+        from alumenans.self_test import required_modules
+
+        self.assertIn("clr", required_modules("win32"))
+        self.assertNotIn("clr", required_modules("darwin"))
+        # pywebview brings pythonnet, so uv.lock names it and pyproject.toml does not.
+        lock = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+        self.assertIn("{ name = \"pythonnet\", marker = \"sys_platform == 'win32'\" }", lock)
+
 
 if __name__ == "__main__":
     unittest.main()

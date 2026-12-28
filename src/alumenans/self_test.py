@@ -45,10 +45,11 @@ from typing import Callable
 # This module imports nothing but the standard library when it loads, so
 # that the build scripts can call `required_modules`.
 
-# On the Mac the window is a WKWebView, and pywebview reaches it through
-# pyobjc. pywebview imports these modules and the package does not, so they
-# are named here.
-MAC_ONLY_MODULES = ("objc", "WebKit")
+# The modules through which pywebview reaches the window on each platform:
+# pyobjc on the Mac, where the window is a WKWebView, and pythonnet (the
+# module `clr`) on Windows, where it is a WebView2. pywebview imports them
+# and the package does not, so they are named here.
+WINDOW_MODULES = {"darwin": ("objc", "WebKit"), "win32": ("clr",)}
 
 # The libraries of Microsoft's Visual C++ runtime, by the names under which
 # Windows loads them.
@@ -105,7 +106,7 @@ def required_modules(platform: str = sys.platform) -> tuple[str, ...]:
     in which one of them does not load would still open its window. The
     builds and the self-test therefore check each one."""
 
-    return tuple(sorted(third_party_imports())) + (MAC_ONLY_MODULES if platform == "darwin" else ())
+    return tuple(sorted(third_party_imports())) + WINDOW_MODULES.get(platform, ())
 
 
 def _check_imports() -> str:
