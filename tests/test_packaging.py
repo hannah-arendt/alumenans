@@ -13,14 +13,12 @@ program crashed at startup. Now the installer and the Mac build take the
 * that there is one version for all.
 """
 
-import ast
 import re
-import sys
 import tomllib
 import unittest
 
 from alumenans import __version__
-from alumenans.self_test import required_modules
+from alumenans.self_test import required_modules, third_party_imports
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 
 REPO = PACKAGE_DIR.parents[1]
@@ -37,29 +35,6 @@ DISTRIBUTION = {
     "objc": "pyobjc-core",
     "WebKit": "pyobjc-framework-WebKit",
 }
-
-
-def third_party_imports() -> dict[str, set[str]]:
-    """Top-level third-party modules → the package files that import them."""
-
-    found: dict[str, set[str]] = {}
-    for path in PACKAGE_DIR.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                names = [node.module]
-            elif isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            else:
-                continue
-            for name in names:
-                top = name.split(".")[0]
-                if top == "alumenans" or top in sys.stdlib_module_names:
-                    continue
-                found.setdefault(top, set()).add(
-                    path.relative_to(PACKAGE_DIR).as_posix()
-                )
-    return found
 
 
 def declared_dependencies() -> set[str]:
