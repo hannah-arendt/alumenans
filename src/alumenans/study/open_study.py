@@ -226,7 +226,9 @@ class OpenStudy:
         interview, in the same file. It keeps that interview's name,
         unless `name` is given, and its name for export. If an anonymized
         text of the old interview was saved, the file still records that,
-        but as a text that is out of date.
+        but as a text that is out of date. If the file of that interview
+        is no longer there, the new interview gets a new file and keeps
+        only the name.
 
         Otherwise the interview gets a new file in the study's folder. If
         `name` is empty, the interview is named after the recording."""
@@ -234,14 +236,18 @@ class OpenStudy:
         with self._lock:
             machine = from_machine_turns(result.get("turns") or [])
             duration = float(result.get("duration") or 0.0)
-            if instead_of is None:
-                details = Details(duration, self.language.code, name or recording.first.stem)
+            # The file of the old interview was there when the transcription
+            # began, and may be gone by now. The result is still kept.
+            replaces = instead_of is not None and instead_of.file.is_file()
+            if replaces:
+                store = self._opened(instead_of)
+            else:
+                kept = instead_of.name if instead_of is not None else recording.first.stem
+                details = Details(duration, self.language.code, name or kept)
                 path = new_interview_path(recording.first, self.folder)
                 store = InterviewStore.create(path, self._secret, machine, details)
-            else:
-                store = self._opened(instead_of)
             try:
-                if instead_of is not None:
+                if replaces:
                     was = store.details()
                     # -1 is not a revision of the new interview, so a text
                     # that was saved earlier counts as out of date.

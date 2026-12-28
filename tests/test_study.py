@@ -15,6 +15,7 @@ from alumenans.storage.database import StorageError
 from alumenans.storage.interview_store import Details, InterviewStore, summarize
 from alumenans.storage.study_store import STUDY_FILE_NAME
 from alumenans.study.open_study import OpenStudy
+from alumenans.study.recording import Recording
 from alumenans.study.study import (
     Export,
     Forgotten,
@@ -186,6 +187,23 @@ class OpenStudyTests(unittest.TestCase):
             study = self.study.look()
         self.assertEqual((study.entries, study.unreadable), ((), ()))
         self.assertEqual(list(self.folder.glob("gone*")), [])
+
+    # -- transcribing again --------------------------------------------------
+
+    def test_a_new_transcription_is_kept_when_the_file_of_the_old_interview_is_gone(self):
+        media = self.folder / "anna-1.m4a"
+        media.touch()
+        recording = Recording.of([media])
+        result = {"turns": [{"speaker": 1, "words": [{"text": "Hello.", "start": 0.0, "end": 0.5}]}], "duration": 1.0}
+        self.study.create_interview(recording, result, "Anna", None).close()
+        [entry] = self.study.look().entries
+        # Deleted behind the study's back, while the recording was transcribed again.
+        entry.file.unlink()
+        again = self.study.create_interview(recording, result, "", entry)
+        self.addCleanup(again.close)
+        [made] = self.study.look().entries
+        self.assertEqual((made.name, made.recording), ("Anna", (media.resolve(),)))
+        self.assertEqual(again.value.transcript.turns[0].text, "Hello.")
 
     # -- the vocabulary ------------------------------------------------------
 
