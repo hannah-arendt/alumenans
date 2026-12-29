@@ -54,7 +54,7 @@ class Window:
             js_api=api,
             width=1360,
             height=900,
-            min_size=(900, 600),
+            min_size=(1100, 600),
             # pywebview forbids selecting text by default, and marking
             # personal data by hand starts with a selection.
             text_select=True,

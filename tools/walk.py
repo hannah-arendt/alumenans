@@ -74,6 +74,7 @@ const {app} = await import("/page/client.js");
 const player = await import("/page/player.js");
 const turns = await import("/page/turn.js");
 const searching = await import("/page/search.js");
+const language = await import("/page/language.js");
 const password = async text => {
   await until("the password dialog", () => $("studyPassword").open);
   $("studyPassFirst").value = $("studyPassAgain").value = text;
@@ -158,6 +159,11 @@ await until("proofreading", () => state() === "open" && transcript.PROOF.turns.l
 await until("the check", () => !transcript.PROOF.loading);
 note("an interview with work opens at once, in proofreading", [transcript.PROOF.turns.map(turn => turn.text), transcript.PROOF.error]);
 note("its turns are drawn", $("proofTurns").querySelectorAll("article").length);
+await language.switchUiLanguage("ru", {remember: false});
+note("a change of the interface language reaches the labels of the speakers' names",
+     [...$("speakerNames").querySelectorAll(".speaker-label")]
+       .map(label => label.textContent === tr("speaker.n", {n: label.nextElementSibling.dataset.speaker})));
+await language.switchUiLanguage("en", {remember: false});
 note("the bar names it and shows its tabs; the strip says what the keys do",
      [$("barName").textContent, $("barInterview").hidden, $("tabProofreading").classList.contains("active"), hints()]);
 turns.focusTurn(transcript.PROOF.turns[0].id, 0);
@@ -520,6 +526,7 @@ EXPECTED = {
     "the menu of an interview without its recording offers to find it": ["rename", "find", "delete"],
     "an interview with work opens at once, in proofreading": [["What is your name ?", "My name is Anna."], ""],
     "its turns are drawn": 2,
+    "a change of the interface language reaches the labels of the speakers' names": [True, True],
     "the bar names it and shows its tabs; the strip says what the keys do": [
         "Interview_01", False, True, ["Right-click an underlined word for suggestions"],
     ],
@@ -540,7 +547,7 @@ EXPECTED = {
     "the anonymization tab shows the key": ["", [["person", "Персона 1", None]]],
     "a group nobody decided on is a dashed chip": "chip free",
     "with nothing selected the hints say how to go on": [
-        "Tab next undecided", "Select words to mask them", "Right-click a chip or a row of the key for more",
+        "Tab next unreviewed", "Select words to mask them", "Right-click a chip or a row of the key for more",
     ],
     "a click selects it, opens it in the key and saves nothing": ["w9-10", True, None],
     "and the hints are of what the keys do to it": [

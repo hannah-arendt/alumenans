@@ -158,8 +158,8 @@ class OutputTests(TemporaryCorpus):
         flags = corpus.run_stage(case, "proofreading")
         self.assertEqual(corpus.numbers(case, "proofreading", flags), {})
         case.reference_path.write_text(
-            "[00:00] Спикер 1: Расскажите о себе.\n"
-            "[00:04] Спикер 2: Я живу в Казани.\n"
+            "[00:00] Собеседник 1: Расскажите о себе.\n"
+            "[00:04] Собеседник 2: Я живу в Казани.\n"
             "[00:09]\n",
             encoding="utf-8",
         )
@@ -198,17 +198,17 @@ class OutputTests(TemporaryCorpus):
 
 
 REFERENCE = """\
-[00:00] Спикер 1: Расскажите, пожалуйста, о себе.
-[00:04] Спикер 2: Меня зовут {{Мария|person}}. Я живу в {{Казани|place}},
+[00:00] Собеседник 1: Расскажите, пожалуйста, о себе.
+[00:04] Собеседник 2: Меня зовут {{Мария|person}}. Я живу в {{Казани|place}},
 как и {{Толстой|person}} когда-то.
 [00:14]
 """
 
 
 GROUPED = """\
-[00:00] Спикер 1: Расскажите, пожалуйста, о себе.
-[00:04] Спикер 2: {{Мария|person#1}}. Мама тоже у {{Марии|person#1}}, в {{Казани|place}}.
-[00:09] Спикер 1: А другая {{Мария|person#4}}?
+[00:00] Собеседник 1: Расскажите, пожалуйста, о себе.
+[00:04] Собеседник 2: {{Мария|person#1}}. Мама тоже у {{Марии|person#1}}, в {{Казани|place}}.
+[00:09] Собеседник 1: А другая {{Мария|person#4}}?
 [00:14]
 """
 
@@ -244,7 +244,7 @@ class ReferenceTests(TemporaryCorpus):
         give_transcript(case, TURNS)
         draft = corpus.draft_reference(case, mark=False)
         self.assertEqual(
-            draft.splitlines()[1], "[00:04.0] Спикер 2: Меня зовут Мария."
+            draft.splitlines()[1], "[00:04.0] Собеседник 2: Меня зовут Мария."
         )
         reference, marks = corpus.parse_marked_reference(draft, case.pack)
         self.assertEqual([turn.text for turn in reference.turns], [t["text"] for t in TURNS])
@@ -293,9 +293,9 @@ class ReferenceTests(TemporaryCorpus):
         self.assertEqual(
             reference.splitlines(),
             [
-                "[00:00.0] Спикер 1: Расскажите, пожалуйста, о себе.",
-                "[00:04.0] Спикер 2: Меня зовут {{Мария|person#1}}.",
-                "[00:09.0] Спикер 2: Я живу в {{Казани|place:city#2}}.",
+                "[00:00.0] Собеседник 1: Расскажите, пожалуйста, о себе.",
+                "[00:04.0] Собеседник 2: Меня зовут {{Мария|person#1}}.",
+                "[00:09.0] Собеседник 2: Я живу в {{Казани|place:city#2}}.",
                 "[00:12.6]",
             ],
         )
@@ -310,8 +310,8 @@ class ReferenceTests(TemporaryCorpus):
         heard[2]["text"] = "Я живу в Рязани."
         give_transcript(case, heard)
         case.reference_path.write_text(
-            "[00:00] Спикер 1: Расскажите, пожалуйста, о себе.\n"
-            "[00:04] Спикер 2: Меня зовут Мария. Я живу в Казани.\n"
+            "[00:00] Собеседник 1: Расскажите, пожалуйста, о себе.\n"
+            "[00:04] Собеседник 2: Меня зовут Мария. Я живу в Казани.\n"
             "[00:14]\n",
             encoding="utf-8",
         )
@@ -376,8 +376,8 @@ class ReferenceTests(TemporaryCorpus):
         case = make_case(self.root, audio="a.m4a")
         give_transcript(case, TURNS)
         case.reference_path.write_text(
-            "[00:00] Спикер 1: Расскажите, пожалуйста, о себе.\n"
-            "[00:04] Спикер 2: Меня зовут Мария. Я живу в Казани.\n"
+            "[00:00] Собеседник 1: Расскажите, пожалуйста, о себе.\n"
+            "[00:04] Собеседник 2: Меня зовут Мария. Я живу в Казани.\n"
             "[00:14]\n",
             encoding="utf-8",
         )

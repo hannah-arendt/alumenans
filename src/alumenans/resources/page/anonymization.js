@@ -133,10 +133,6 @@ function anonTurnHtml(turn, marks){
 
 function renderAnonText(){
   const box = $("anonTurns");
-  if (!PROOF.turns.length){
-    box.innerHTML = `<div class="empty">${tr("anon.open_hint")}</div>`;
-    return;
-  }
   const groups = ANON.view ? ANON.view.groups : [];
   const positions = wordPositions();
   const marks = occurrencesByWord(groups, span => wordsOf(positions, span).map(word => word.id));

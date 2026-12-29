@@ -212,7 +212,7 @@ class AppApiTests(unittest.TestCase):
         response = self.api.transcribe(2)
 
         self.assertFalse(response["ok"])
-        self.assertIn("паролем", response["error"])
+        self.assertEqual(response["error"], i18n.t("api.study_locked"))
         self.assertIsNone(self.transcriber.started)
 
     def test_a_transcription_is_of_all_the_parts_with_the_speakers_asked_for(self):
@@ -364,7 +364,7 @@ class AppApiTests(unittest.TestCase):
             problems = self.study.look().unreadable
         self.assertEqual((opened["ok"], opened["kind"]), (False, "refused"))
         self.assertEqual(len(problems), 1)
-        self.assertIn("другом языке", problems[0])
+        self.assertIn(i18n.t("interview.other_language"), problems[0])
         self.assertIsInstance(self.session.state, Unlocked)
 
     def test_transcribing_again_replaces_the_work(self):
@@ -637,7 +637,7 @@ class AppApiTests(unittest.TestCase):
         window = self.saving_to(target)
         refused = self.api.interview_save_text()
         self.assertEqual((refused["ok"], window.asked), (False, None))
-        self.assertIn("нерешённых", refused["error"])
+        self.assertIn("непроверенных", refused["error"])
 
         masked = self.api.interview_mask(0, group["key"])
         self.api.interview_set_topic(masked["revision"], 2, "Имя")
@@ -647,7 +647,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(window.asked["directory"], str(self.home))
         self.assertEqual(
             target.read_text(encoding="utf-8"),
-            "Интервью 1\n\nСпикер 1: Как вас зовут?\n\n[00:00:10] Имя\n\nСпикер 2: Меня зовут Персона 1.\n",
+            "Интервью 1\n\nСобеседник 1: Как вас зовут?\n\n[00:00:10] Имя\n\nСобеседник 2: Меня зовут Персона 1.\n",
         )
         self.assertEqual((saved["export"]["saved"]["file"], saved["export"]["saved"]["current"]), ("saved.txt", True))
         self.assertTrue(self.api.study_view()["study"]["interviews"][0]["exported"])

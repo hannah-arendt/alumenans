@@ -4,6 +4,22 @@ ALumenans is a free, entirely offline tool that takes a sensitive interview
 from recording to a transcript that is safe to share, all on the
 researcher's own laptop.
 
+<!-- Uncomment when version 1.0.0 is published: the two addresses work only from that release on.
+<p align="center">
+  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-Setup.exe"><img src="docs/img/download-windows.svg" height="64" alt="Download for Windows"></a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-mac.zip"><img src="docs/img/download-mac.svg" height="64" alt="Download for Mac"></a>
+</p>
+-->
+
+<p align="center">
+  <a href="docs/user_guide.md#install">How to install</a> · <a href="docs/user_guide.md">User guide</a> · <a href="docs/ru/user_guide.md">Руководство на русском</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/anon-en.png" width="760" alt="The anonymization tab of ALumenans. In the transcript, names and places are replaced with pseudonyms. Beside it is the key: the list of everything that was found, with the decision that the researcher made about each.">
+</p>
+
 It was built by and for social researchers and human-rights defenders who
 interview people at risk: people who speak about persecution, torture and
 activism under authoritarian rule. For them a leaked recording or a name
@@ -16,7 +32,7 @@ left in a transcript can put the respondent in danger.
   language is opened for the first time. Every
   file the app keeps of a study is encrypted on disk, under the study's
   password.
-- **Small.** Five small open models do the work, and all of them run on an
+- **Small.** A few small open models do the work, and all of them run on an
   ordinary laptop CPU. There is no subscription, no GPU and no company in
   the loop.
 - **The researcher decides.** We don't expect small models to produce a
@@ -34,51 +50,23 @@ left in a transcript can put the respondent in danger.
 
 ## How it works
 
-<p align="center">
-  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through Silero VAD, then GigaAM v3 and 3D-Speaker ERes2Net, to a transcript with speaker turns. The researcher proofreads it. Natasha and GLiNER suggest personal data, the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted anonymization key.">
-</p>
-
 A chain of small, specialized models finds the speech, transcribes it,
 tells the speakers apart and detects personal data. Between the models sit
 two steps that belong to the researcher: proofreading the transcript and
-deciding what to anonymize.
+deciding what to anonymize. The diagram names the models that work on
+Russian recordings; [docs/models.md](docs/models.md) lists the models of
+every language.
 
-## What working with it looks like
+<p align="center">
+  <img src="docs/img/pipeline.svg" width="760" alt="An interview recording goes through a model that turns the speech into words (GigaAM v3) and then through a model that tells the voices apart (3D-Speaker ERes2Net), which gives a transcript with speaker turns. The researcher proofreads it. Two models find personal data (Natasha and GLiNER), the researcher decides each replacement, and the result is an anonymized transcript plus an encrypted anonymization key.">
+</p>
 
-**Proofreading.** The app marks the places where the speech model was
-unsure. The researcher steps through them one by one, replays the audio
-for each and fixes the text. A misheard ordinary word only hurts the
-quality of the transcript, but a misheard name can slip past anonymization,
-so this step comes first.
+## Using ALumenans
 
-![The proofreading tab: a transcript with an uncertain word highlighted, and a panel for correcting it](docs/screenshots/proofreading.jpg)
-
-**Anonymization.** The app highlights the names, organizations, places,
-contacts and dates it found. The researcher decides what happens to each:
-replace it with a pseudonym, keep it, or hide it. Pseudonyms are inflected
-to fit the sentence.
-
-![The anonymization tab: a transcript with pseudonyms in place of names, the list of findings and the anonymization key](docs/screenshots/anonymization.jpg)
-
-**Export.** Once everything the app found is decided, the anonymized
-interview is saved as plain text, under a name typed for export: the name
-an interview is worked on under is often the respondent's. The original
-can then be deleted from the study. Saving the anonymization key (the
-mapping from each pseudonym back to what it replaced) is not built yet.
-
-## Status
-
-ALumenans works today for Russian-language recordings, with the interface
-in Russian or English. It runs on Windows and on macOS 14+ (Apple Silicon).
-
-Next on the roadmap:
-
-- an independent security audit, with the report published;
-- a personal-data detector fine-tuned on spoken interviews, to cut false
-  positives;
-- anonymization rules that research communities define and share
-  themselves;
-- more recording languages, starting with Kazakh.
+The [user guide](docs/user_guide.md) explains how to install the app and
+walks through the work on one interview: transcribing the recording,
+proofreading the transcript, anonymizing it and exporting the result. It
+also says what the app protects and what it leaves to the researcher.
 
 ## Credits
 

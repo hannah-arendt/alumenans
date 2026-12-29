@@ -11,7 +11,8 @@ name: Release
 # 3. commits the version on top of the released commit and pushes only the
 #    tag vX.Y.Z — main keeps its version number, the tag's source matches the
 #    binaries;
-# 4. publishes the installers and their checksums as a GitHub release.
+# 4. publishes the installers and their checksums as a GitHub release, each
+#    installer under two names: with the version and without it.
 
 # A run's name is fixed when it starts, before the version is known, and a
 # manual run's event has no commit message. So the name carries what is known
@@ -120,9 +121,13 @@ jobs:
         run: |
           set -euo pipefail
           ls -l
-          test -f "ALumenans-Setup-$VERSION.exe"
-          test -f "ALumenans-$VERSION-mac.zip"
-          sha256sum "ALumenans-Setup-$VERSION.exe" "ALumenans-$VERSION-mac.zip" > SHA256SUMS.txt
+          # The copies without a version give the newest release an address
+          # that never changes (releases/latest/download/ALumenans-Setup.exe),
+          # which the README and the user guide link to.
+          cp "ALumenans-Setup-$VERSION.exe" ALumenans-Setup.exe
+          cp "ALumenans-$VERSION-mac.zip" ALumenans-mac.zip
+          sha256sum ALumenans-Setup.exe ALumenans-mac.zip \
+            "ALumenans-Setup-$VERSION.exe" "ALumenans-$VERSION-mac.zip" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Tag the version
@@ -147,6 +152,8 @@ jobs:
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
           gh release create "v$VERSION" --verify-tag \
             --title "ALumenans $VERSION" --generate-notes "${flags[@]}" \
+            dist/ALumenans-Setup.exe \
+            dist/ALumenans-mac.zip \
             "dist/ALumenans-Setup-$VERSION.exe" \
             "dist/ALumenans-$VERSION-mac.zip" \
             dist/SHA256SUMS.txt

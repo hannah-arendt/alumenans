@@ -431,11 +431,11 @@ class OpenInterviewTests(unittest.TestCase):
 
     def test_a_speakers_name_is_an_occurrence_of_the_key(self):
         interview = self.anonymizing()
-        self.assertEqual(interview.view()["labels"], [(1, "Спикер 1"), (2, "Спикер 2")])
+        self.assertEqual(interview.view()["labels"], [(1, "Собеседник 1"), (2, "Собеседник 2")])
         interview.anonymization()
         named = interview.name_speaker(0, 1, "Зарема")
         # Nothing is decided by the naming: the turns show the name.
-        self.assertEqual(named["labels"], [(1, "Зарема"), (2, "Спикер 2")])
+        self.assertEqual(named["labels"], [(1, "Зарема"), (2, "Собеседник 2")])
         self.assertEqual(named["names"], [(1, "Зарема")])
         self.assertEqual(self.decisions(named)[0], ("s1", None, "Персона 1", ["s1", "w3-3", "w6-6"]))
         masked = interview.mask(1, "s1", None)
@@ -445,7 +445,7 @@ class OpenInterviewTests(unittest.TestCase):
             {"key": "s1", "span": None, "speaker": 1, "text": "Зарема", "fixed": True, "shown": "Персона 1"},
         )
         self.assertEqual(interview.leave_visible(2, "e1")["labels"][0], (1, "Зарема"))
-        self.assertEqual(interview.name_speaker(3, 1, "")["labels"][0], (1, "Спикер 1"))
+        self.assertEqual(interview.name_speaker(3, 1, "")["labels"][0], (1, "Собеседник 1"))
         self.assert_saved()
 
     def test_an_update_names_the_tab_of_the_step_that_undo_would_take_back(self):
@@ -475,7 +475,7 @@ class OpenInterviewTests(unittest.TestCase):
         interview.leave_visible(3, "s2")
         self.assertEqual(
             interview.anonymized_text("Interview 3"),
-            ("Interview 3\n\nСпикер 1: Вчера звонила Персона 1 из Казани.\n\nАнна: Персона 1 приедет завтра.\n", 4),
+            ("Interview 3\n\nСобеседник 1: Вчера звонила Персона 1 из Казани.\n\nАнна: Персона 1 приедет завтра.\n", 4),
         )
 
     def test_what_was_saved_for_others_and_under_what_name(self):

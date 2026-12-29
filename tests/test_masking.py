@@ -95,7 +95,7 @@ class RenderingTests(unittest.TestCase):
 
         named = name_speaker(self.decided(), 2, "Ирина Михайлова")
         self.assertEqual(label(named), "Ирина Михайлова")
-        self.assertEqual(label(named, 1), "Спикер 1")
+        self.assertEqual(label(named, 1), "Собеседник 1")
         self.assertEqual(label(add_mentions(named, [], 1, speakers=[2])), "Персона 1")
         own = add_entity(named, [], "person", speakers=[2])
         # The number that another entity has is skipped.
@@ -108,11 +108,11 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(
             masking.text(interview, masks(interview), RU, "Interview 3"),
             "Interview 3\n\n"
-            "Спикер 1: Вчера я звонила Персоне 1, а «Организация 2» молчит.\n\n"
+            "Собеседник 1: Вчера я звонила Персоне 1, а «Организация 2» молчит.\n\n"
             "[00:00:10]\n\n"
             "Персона 1: Персона 1 работает с Организацией 2, [возраст].\n\n"
             "[00:00:20] Город\n\n"
-            "Спикер 1: Про Персону 1 говорили в Казани.\n",
+            "Собеседник 1: Про Персону 1 говорили в Казани.\n",
         )
 
     def test_a_name_for_others_gives_away_what_the_interview_hides(self):

@@ -123,15 +123,15 @@ found already marked. Nothing reads a draft. When it is checked, rename it to
 `reference.txt`.
 
 ```
-[00:04.0] Спикер 2: Меня зовут {{Мария Иванова|person#1}}, я живу в {{Казани|place:city#2}}.
-[00:12.0] Спикер 1: {{Маша|person#1}}, вы знакомы с {{Нютой Федермессер|person#3}}?
+[00:04.0] Собеседник 2: Меня зовут {{Мария Иванова|person#1}}, я живу в {{Казани|place:city#2}}.
+[00:12.0] Собеседник 1: {{Маша|person#1}}, вы знакомы с {{Нютой Федермессер|person#3}}?
 [00:16.5]
 ```
 
 Correct it while listening to the recording:
 
 - **Words.** Write what was said, including what the program missed.
-- **Speakers.** Fix the number after «Спикер» where the voice is someone else's.
+- **Speakers.** Fix the number after «Собеседник» where the voice is someone else's.
   If two people speak within one line, split it into two lines; an approximate
   timecode for the new line is enough.
 - **Personal data.** Every name, place, organisation, contact, age or date of
