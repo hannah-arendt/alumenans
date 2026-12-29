@@ -2,7 +2,7 @@
 
 This guide explains how to install the app, walks through the work on one interview, and says what the app protects and what it leaves to you.
 
-<!-- Uncomment when the Russian guide exists: [Руководство на русском](ru/user_guide.md) -->
+[Руководство на русском](ru/user_guide.md)
 
 ## Install
 
@@ -73,7 +73,7 @@ The speech model makes mistakes. In most cases, you'll need to listen to the who
 - **Click a word** to hear the recording from there. Select several words to hear them on repeat.
 - **Right-click an underlined word** to see what else the model heard. You can take the suggestion, keep the word as it is, or ask the study to remember the word, so that it is not underlined in any interview again.
 - **Type in the text** to correct it, as in any editor. Every change is saved at once, and can be undone.
-- **Give the speakers their names**, written as they occur in the conversation. This will hep you mask those names consistently during anonymization.
+- **Give the speakers their names**, written as they occur in the conversation. This will help you mask those names consistently during anonymization.
 
 Look at names with special care. A misheard ordinary word only makes the transcript worse, but a misheard name can slip past anonymization.
 

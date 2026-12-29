@@ -13,8 +13,7 @@ researcher's own laptop.
 -->
 
 <p align="center">
-  <a href="docs/user_guide.md#install">How to install</a> · <a href="docs/user_guide.md">User guide</a>
-  <!-- Uncomment when the Russian guide exists: · <a href="docs/ru/user_guide.md">Руководство на русском</a> -->
+  <a href="docs/user_guide.md#install">How to install</a> · <a href="docs/user_guide.md">User guide</a> · <a href="docs/ru/user_guide.md">Руководство на русском</a>
 </p>
 
 <p align="center">
