@@ -17,6 +17,7 @@ import json
 import logging
 import re
 import secrets
+import sys
 import urllib.parse
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -248,3 +249,16 @@ class Server(ThreadingHTTPServer):
         # Port 0: the system picks a free one, and `server_port` says which.
         super().__init__(("127.0.0.1", 0), Handler)
         self.session = session
+
+    def handle_error(self, request, client_address):
+        """Reports the exception that ended a connection, unless the
+        exception says that the other side closed the connection.
+
+        The web engine closes connections all the time. To seek, the player
+        closes the connection that it is reading audio from and opens
+        another one, and the engine also closes connections that it opened
+        in reserve. The thread of such a connection then fails when it reads
+        the next request. Nothing is wrong, and nothing was lost."""
+
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)

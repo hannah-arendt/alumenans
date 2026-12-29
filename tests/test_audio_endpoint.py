@@ -7,12 +7,18 @@ for a two-hour recording that's the difference between a working player and
 a broken one.
 """
 
+import contextlib
+import http.client
+import io
+import socket
+import struct
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import patch
 
 
 from alumenans import server
@@ -165,6 +171,46 @@ class AudioEndpointTests(unittest.TestCase):
         status, body = self.raw("/?lang=ru", {})
         self.assertEqual(status, 200)
         self.assertIn(b"<html", body.lower())
+
+    def reported(self, use):
+        """Returns what the server prints about a connection that fails.
+        `use` is given the connection, and makes it fail."""
+
+        failed = threading.Event()
+        standard = server.Server.handle_error
+
+        def handle_error(*arguments):
+            standard(*arguments)
+            failed.set()
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        self.addCleanup(connection.close)
+        with (
+            patch("alumenans.server.Server.handle_error", handle_error),
+            contextlib.redirect_stderr(io.StringIO()) as printed,
+        ):
+            use(connection)
+            self.assertTrue(failed.wait(10))
+        return printed.getvalue()
+
+    def test_a_connection_that_the_window_resets_is_not_reported(self):
+        def reset(connection):
+            connection.request("GET", "/")
+            connection.getresponse().read()
+            # With a linger time of zero, closing the socket resets the connection.
+            connection.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            connection.close()
+
+        self.assertEqual(self.reported(reset), "")
+
+    def test_another_failure_of_a_request_is_reported(self):
+        def fail(connection):
+            with patch("alumenans.server.Handler.do_GET", side_effect=ValueError("a bug")):
+                connection.request("GET", "/")
+                with self.assertRaises(ConnectionError):
+                    connection.getresponse()
+
+        self.assertIn("ValueError: a bug", self.reported(fail))
 
     def test_choosing_a_recording_gives_a_fresh_token(self):
         first = Recording.of([self.media])
