@@ -33,10 +33,10 @@ from metrics import (  # noqa: E402
 )
 
 
-TIMECODED = """[00:00] Спикер 1: Угу.
-[00:03] Спикер 2: А тогда я ещё раз повторю, что наша цель
+TIMECODED = """[00:00] Собеседник 1: Угу.
+[00:03] Собеседник 2: А тогда я ещё раз повторю, что наша цель
 понять опыт людей.
-[00:20] Спикер 1: Потому что я совершенно без понятия.
+[00:20] Собеседник 1: Потому что я совершенно без понятия.
 [00:30]"""
 
 
@@ -52,24 +52,24 @@ class ReferenceParsingTests(unittest.TestCase):
         self.assertIn("понять опыт людей", reference[1].text)
 
     def test_hours_are_understood(self):
-        reference = parse_reference("[01:02:03] Спикер 1: Да.\n[01:02:10]", RU)
+        reference = parse_reference("[01:02:03] Собеседник 1: Да.\n[01:02:10]", RU)
         self.assertAlmostEqual(reference[0].start, 3723.0)
 
     def test_closing_timecode_is_required(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:00] Спикер 1: Да.", RU)
+            parse_reference("[00:00] Собеседник 1: Да.", RU)
 
     def test_closing_timecode_must_follow_the_last_turn(self):
         with self.assertRaises(ValueError):
-            parse_reference("[00:30] Спикер 1: Да.\n[00:10]", RU)
+            parse_reference("[00:30] Собеседник 1: Да.\n[00:10]", RU)
 
     def test_turn_without_a_timecode_is_reported(self):
         with self.assertRaises(ValueError) as raised:
-            parse_reference("[00:00] Спикер 1: Да.\nСпикер 2: Нет.\n[00:30]", RU)
+            parse_reference("[00:00] Собеседник 1: Да.\nСобеседник 2: Нет.\n[00:30]", RU)
         self.assertIn("without a timecode", str(raised.exception))
 
     def test_a_line_that_begins_with_another_word_and_a_number_is_not_a_turn(self):
-        reference = parse_reference("[00:00] Спикер 1: Мы были\nв 5. Потом ушли.\nГлава 2: начало.\n[00:30]", RU)
+        reference = parse_reference("[00:00] Собеседник 1: Мы были\nв 5. Потом ушли.\nГлава 2: начало.\n[00:30]", RU)
         self.assertEqual([turn.text for turn in reference], ["Мы были в 5. Потом ушли. Глава 2: начало."])
 
 

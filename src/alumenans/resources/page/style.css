@@ -138,7 +138,7 @@ button.quiet:hover:not(:disabled){color:var(--ink)}
 .study-main{width:min(100%, 980px); margin:0 auto; padding:32px 44px 60px}
 /* Without a study: the ways into one, in the middle of the tab. */
 .study-welcome{max-width:520px; margin:14vh auto 0; text-align:center}
-.study-welcome-note{margin:0 0 22px; color:var(--ink-soft); font-size:14px; line-height:1.6}
+.study-welcome-note{margin:0 0 22px; color:var(--ink-soft); font-size:14px; line-height:1.6; text-wrap:balance}
 .study-welcome-ways{display:flex; gap:10px; justify-content:center; flex-wrap:wrap}
 .study-head{margin-bottom:20px}
 .study-head-line{display:flex; align-items:baseline; gap:10px}
@@ -489,8 +489,6 @@ kbd{
   font-family:var(--mono); font-size:10.5px; background:#e3e5dd;
   border:1px solid var(--rule); border-radius:2px; padding:1px 4px;
 }
-
-.empty{padding:24px 22px; font-size:13.5px; color:var(--ink-soft); line-height:1.6}
 
 /* ---------- the anonymization key ---------- */
 .key{flex:1; min-height:0; overflow-y:auto; padding-bottom:60px; font-size:13.5px}

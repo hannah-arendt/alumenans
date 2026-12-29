@@ -7,7 +7,7 @@ import {renderExport} from "./export.js";
 import {PROOF} from "./transcript.js";
 import {renderProofTurns} from "./turn.js";
 import {renderPlayerState} from "./player.js";
-import {bindTopicTitles, renderProofStatus, renderProofTopics} from "./proofreading.js";
+import {bindTopicTitles, renderProofStatus, renderProofTopics, renderSpeakerNames} from "./proofreading.js";
 import {renderAnon} from "./anonymization.js";
 import {renderSearch} from "./search.js";
 
@@ -27,7 +27,7 @@ function rerenderForLanguage(){
     renderSession, renderAnon, renderStudyWords, renderPlayerState, renderExport, renderSearch
   ];
   if (PROOF.turns.length){
-    views.push(renderProofStatus, renderProofTopics,
+    views.push(renderProofStatus, renderProofTopics, renderSpeakerNames,
                () => { renderProofTurns(); bindTopicTitles(); });
   }
   for (const render of views){

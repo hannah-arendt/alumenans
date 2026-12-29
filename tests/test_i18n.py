@@ -153,26 +153,28 @@ class ScreenCatalogTests(unittest.TestCase):
         i18n.set_language("en", persist=False)
         russian = languages.get("ru")
         self.assertEqual(russian.default_pseudonyms["person"], "Персона")
-        self.assertEqual(masking.speaker_label(Interview(), 2, {}, russian), "Спикер 2")
+        self.assertEqual(masking.speaker_label(Interview(), 2, {}, russian), "Собеседник 2")
 
 
 class TranslationTests(LanguageState):
     def test_the_text_follows_the_language(self):
         i18n.set_language("ru", persist=False)
-        self.assertEqual(i18n.t("key.wrong_password"), "Пароль не подходит.")
+        self.assertEqual(i18n.t("study.wrong_password"), python_ru.MESSAGES["study.wrong_password"])
         i18n.set_language("en", persist=False)
-        self.assertEqual(i18n.t("key.wrong_password"), "Wrong password.")
+        self.assertEqual(i18n.t("study.wrong_password"), python_en.MESSAGES["study.wrong_password"])
 
     def test_parameters_are_filled_in(self):
         i18n.set_language("en", persist=False)
-        self.assertEqual(i18n.t("export.unresolved", count=3), "Unresolved anonymization findings left: 3.")
+        self.assertEqual(
+            i18n.t("export.unresolved", count=3), python_en.MESSAGES["export.unresolved"].replace("{count}", "3")
+        )
 
     def test_a_missing_translation_falls_back_to_english_then_the_key(self):
         i18n.set_language("ru", persist=False)
         with patch.dict(python_ru.MESSAGES, clear=True):
             i18n._catalogs.pop("ru", None)
             try:
-                self.assertEqual(i18n.t("key.wrong_password"), "Wrong password.")
+                self.assertEqual(i18n.t("study.wrong_password"), python_en.MESSAGES["study.wrong_password"])
             finally:
                 i18n._catalogs.pop("ru", None)
         self.assertEqual(i18n.t("no.such.key"), "no.such.key")

@@ -54,6 +54,6 @@ LANGUAGE = Language(
         "place:city": "Город",
         "place:district": "Район",
         "place:address": "Адрес",
-        "speaker": "Спикер",
+        "speaker": "Собеседник",
     },
 )
