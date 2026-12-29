@@ -73,7 +73,7 @@ The speech model makes mistakes. In most cases, you'll need to listen to the who
 - **Click a word** to hear the recording from there. Select several words to hear them on repeat.
 - **Right-click an underlined word** to see what else the model heard. You can take the suggestion, keep the word as it is, or ask the study to remember the word, so that it is not underlined in any interview again.
 - **Type in the text** to correct it, as in any editor. Every change is saved at once, and can be undone.
-- **Give the speakers their names**, written as they occur in the conversation. The app can then find these names in the text and mask them.
+- **Give the speakers their names**, written as they occur in the conversation. This will hep you mask those names consistently during anonymization.
 
 Look at names with special care. A misheard ordinary word only makes the transcript worse, but a misheard name can slip past anonymization.
 
@@ -97,7 +97,7 @@ Nothing is masked until you decide. If the app missed something, select the word
 
 ### 5. Export
 
-When everything that the app found is decided, the Export tab saves the anonymized interview as a plain text file. This file is not encrypted, because it is meant for other people.
+When you have reviewed everything that the app found, the Export tab saves the anonymized interview as a plain text file. This file is not encrypted, because it is meant for other people.
 
 The file is saved under a **name for export**, and not under the name that you worked with, which is often the respondent's. The app proposes a neutral name and warns you if the name that you type contains something that the interview masks.
 
