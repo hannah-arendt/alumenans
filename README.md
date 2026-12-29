@@ -13,12 +13,12 @@ researcher's own laptop.
 -->
 
 <p align="center">
-  <a href="docs/guide/en.md#install">How to install</a> · <a href="docs/guide/en.md">User guide</a>
-  <!-- Uncomment when the Russian guide exists: · <a href="docs/guide/ru.md">Руководство на русском</a> -->
+  <a href="docs/user_guide.md#install">How to install</a> · <a href="docs/user_guide.md">User guide</a>
+  <!-- Uncomment when the Russian guide exists: · <a href="docs/ru/user_guide.md">Руководство на русском</a> -->
 </p>
 
 <p align="center">
-  <img src="docs/img/hero.png" width="760" alt="The anonymization tab of ALumenans. In the transcript, names and places are replaced with pseudonyms. Beside it is the key: the list of everything that was found, with the decision that the researcher made about each.">
+  <img src="docs/screenshots/anon-en.png" width="760" alt="The anonymization tab of ALumenans. In the transcript, names and places are replaced with pseudonyms. Beside it is the key: the list of everything that was found, with the decision that the researcher made about each.">
 </p>
 
 It was built by and for social researchers and human-rights defenders who
@@ -64,7 +64,7 @@ every language.
 
 ## Using ALumenans
 
-The [user guide](docs/guide/en.md) explains how to install the app and
+The [user guide](docs/user_guide.md) explains how to install the app and
 walks through the work on one interview: transcribing the recording,
 proofreading the transcript, anonymizing it and exporting the result. It
 also says what the app protects and what it leaves to the researcher.

@@ -2,15 +2,15 @@
 
 This guide explains how to install the app, walks through the work on one interview, and says what the app protects and what it leaves to you.
 
-<!-- Uncomment when the Russian guide exists: [Руководство на русском](ru.md) -->
+<!-- Uncomment when the Russian guide exists: [Руководство на русском](ru/user_guide.md) -->
 
 ## Install
 
 <!-- Uncomment when version 1.0.0 is published: the two addresses work only from that release on.
 <p align="center">
-  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-Setup.exe"><img src="../img/download-windows.svg" height="64" alt="Download for Windows"></a>
+  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-Setup.exe"><img src="img/download-windows.svg" height="64" alt="Download for Windows"></a>
   &nbsp;&nbsp;
-  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-mac.zip"><img src="../img/download-mac.svg" height="64" alt="Download for Mac"></a>
+  <a href="https://github.com/hannah-arendt/alumenans/releases/latest/download/ALumenans-mac.zip"><img src="img/download-mac.svg" height="64" alt="Download for Mac"></a>
 </p>
 -->
 
@@ -56,8 +56,7 @@ Click **Open a study folder…** and choose a folder. It may already contain you
 
 **Nobody can recover a forgotten password, and a password cannot be changed.** Choose a long one, and keep it where only you can find it.
 
-<!-- SCREENSHOT study.png: the Study tab with three or four interviews at different stages (one not transcribed, one in work, one exported). -->
-![The Study tab: the list of the study's interviews, each with its recording and the step where it was left](img/en/study.png)
+![The Study tab: the list of the study's interviews, each with its recording and the step where it was left](screenshots/study-en.png)
 
 ### 2. Transcribe a recording
 
@@ -78,8 +77,7 @@ The speech model makes mistakes. In most cases, you'll need to listen to the who
 
 Look at names with special care. A misheard ordinary word only makes the transcript worse, but a misheard name can slip past anonymization.
 
-<!-- SCREENSHOT proofreading.png: the Proofreading tab with a few underlined words and the menu of one of them open (a suggestion, "Keep as it is", "Remember the word"). -->
-![The Proofreading tab: a transcript with underlined words, and the menu of one of them with a suggested correction](img/en/proofreading.png)
+![The Proofreading tab: a transcript with underlined words, and the menu of one of them with a suggested correction](screenshots/proofreading-en.png)
 
 ### 4. Anonymize
 
@@ -95,8 +93,7 @@ Nothing is masked until you decide. If the app missed something, select the word
 
 **The app does not find everything, and it cannot judge what gives a person away.** A profession, a rare event or a detail of a life story can identify the respondent without any name. Read the whole text once more before you share it.
 
-<!-- SCREENSHOT anonymization.png: the Anonymization tab with most of the key decided, some lines masked and some left visible, and one line selected. -->
-![The Anonymization tab: the transcript with pseudonyms in place of names, and the key with the decision about each line](img/en/anonymization.png)
+![The Anonymization tab: the transcript with pseudonyms in place of names, and the key with the decision about each line](screenshots/anon-en.png)
 
 ### 5. Export
 
@@ -108,8 +105,7 @@ The file is saved under a **name for export**, and not under the name that you w
 
 When the work is done, **Forget the original…** deletes the interview from the study folder and, if you ask, its recording. This cannot be undone.
 
-<!-- SCREENSHOT export.png: the Export tab of an interview in which everything is decided, after the text was saved. -->
-![The Export tab: the name for export, the button that saves the anonymized text, and "Forget the original"](img/en/export.png)
+![The Export tab: the name for export, the button that saves the anonymized text, and "Forget the original"](screenshots/export-en.png)
 
 ## What ALumenans protects, and what it leaves to you
 
