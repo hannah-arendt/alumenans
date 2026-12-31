@@ -52,6 +52,14 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+; Offered only where an earlier version left these models (see [Code]).
+Name: "oldmodels"; Description: "{cm:DeleteOldModels}"; GroupDescription: "{cm:EarlierVersion}"; Check: HasOldModels
+
+[CustomMessages]
+english.EarlierVersion=Earlier version:
+english.DeleteOldModels=Delete the models of the earlier version that this version does not use (about 2 GB)
+russian.EarlierVersion=Предыдущая версия:
+russian.DeleteOldModels=Удалить модели предыдущей версии, которые этой версии не нужны (около 2 ГБ)
 
 [Files]
 ; *.dist-info\licenses\* keeps each wheel's own source tree, which can go
@@ -78,6 +86,11 @@ Type: files; Name: "{app}\requirements-transcriber.txt"
 Type: files; Name: "{app}\python-setup.html"
 Type: files; Name: "{app}\ALumenans_logo.png"
 Type: filesandordirs; Name: "{app}\__pycache__"
+; That version also wrote four small files of its own to {app}.
+Type: files; Name: "{app}\.установлено"
+Type: files; Name: "{app}\.запуск.log"
+Type: files; Name: "{app}\.последняя-папка"
+Type: files; Name: "{app}\.исследователь"
 ; The runtime and the package are code, not state, and are replaced whole:
 ; copied over the old ones they would keep every file the new version no
 ; longer has (a package that was dropped, a module that was removed).
@@ -101,6 +114,46 @@ Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{localappdata}\{#AppName}"
 
 [Code]
+// The first versions of the program, the ones whose modules lived directly
+// in {app}, kept their models in two places that this version does not look
+// in.
+//
+// The models for transcription were in {app}. This version uses the same
+// files, so they are moved to the data folder, under the names that the
+// models have now. The two folders are on one drive unless the person chose
+// another folder for the program. Then the move fails, the model is deleted
+// with the rest of {app}\models, and the program downloads it again.
+procedure AdoptModel(OldName, Name: String);
+var
+  Source: String;
+  Target: String;
+begin
+  Source := ExpandConstant('{app}\models\transcriber\') + OldName;
+  Target := ExpandConstant('{localappdata}\{#AppName}\models\') + Name;
+  if DirExists(Source) and not DirExists(Target) then
+  begin
+    ForceDirectories(ExtractFileDir(Target));
+    RenameFile(Source, Target);
+  end;
+end;
+
+// GLiNER ran on PyTorch, from files in the Hugging Face cache. This version
+// cannot use them. Other programs share that cache, so the person is asked
+// (the task "oldmodels").
+const
+  OldGliner = 'models--urchade--gliner_multi-v2.1';
+  OldTokenizer = 'models--microsoft--mdeberta-v3-base';
+
+function InHuggingFaceCache(Repository: String): String;
+begin
+  Result := ExpandConstant('{%USERPROFILE}\.cache\huggingface\hub\') + Repository;
+end;
+
+function HasOldModels: Boolean;
+begin
+  Result := DirExists(InHuggingFaceCache(OldGliner)) or DirExists(InHuggingFaceCache(OldTokenizer));
+end;
+
 // The interface language starts as the installer's language. An upgrade keeps
 // whatever the person has chosen in the program since. The program keeps the
 // choice in its data folder.
@@ -110,6 +163,18 @@ var
   LanguageFile: String;
   Code: String;
 begin
+  if CurStep = ssInstall then
+  begin
+    AdoptModel('asr', 'gigaam-v3-e2e-ctc');
+    AdoptModel('vad', 'silero-vad');
+    AdoptModel('embedding', 'speaker-voices');
+    DelTree(ExpandConstant('{app}\models'), True, True, True);
+    if WizardIsTaskSelected('oldmodels') then
+    begin
+      DelTree(InHuggingFaceCache(OldGliner), True, True, True);
+      DelTree(InHuggingFaceCache(OldTokenizer), True, True, True);
+    end;
+  end;
   if CurStep = ssPostInstall then
   begin
     DataFolder := ExpandConstant('{localappdata}\{#AppName}');

@@ -17,7 +17,7 @@ import re
 import tomllib
 import unittest
 
-from alumenans import __version__
+from alumenans import __version__, languages, models
 from alumenans.self_test import required_modules, third_party_imports
 from alumenans.paths import PACKAGE_DIR, RESOURCES
 
@@ -120,7 +120,15 @@ class InstallerContentsTests(unittest.TestCase):
         delete = self.script.split("[InstallDelete]")[1].split("\n[")[0]
         for folder in ("runtime", "alumenans", "licenses"):
             self.assertIn(f'Type: filesandordirs; Name: "{{app}}\\{folder}"', delete)
-        self.assertNotIn("models", "".join(line for line in delete.splitlines() if line.startswith("Type:")))
+
+    def test_the_models_of_an_earlier_version_get_the_names_of_today(self):
+        # The installer moves the models that an earlier version kept in
+        # {app} to the data folder. If a model is renamed later, the
+        # installer would move it to a folder that the app does not look in.
+        adopted = re.findall(r"^    AdoptModel\('\w+', '([^']+)'\);$", self.script, re.M)
+        self.assertEqual(len(adopted), 3)
+        known = {model.name for code in languages.codes() for model in models.of(languages.get(code))}
+        self.assertLessEqual(set(adopted), known)
 
     def test_the_version_is_the_same_everywhere(self):
         version = re.search(r'#define AppVersion "([^"]+)"', self.script).group(1)
