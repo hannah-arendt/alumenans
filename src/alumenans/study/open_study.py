@@ -220,7 +220,8 @@ class OpenStudy:
     ) -> OpenInterview:
         """Creates the interview of a finished transcription of
         `recording`, and opens it. `result` is the result of the
-        transcription.
+        transcription: the duration of the recording, the turns, and the
+        table of the speech model that the words were read from.
 
         If `instead_of` is given, the new interview replaces that
         interview, in the same file. It keeps that interview's name,
@@ -234,8 +235,13 @@ class OpenStudy:
         `name` is empty, the interview is named after the recording."""
 
         with self._lock:
+            # The module of the table imports numpy, which the app does
+            # not load until it needs it.
+            from alumenans.document import speech_table
+
             machine = from_machine_turns(result.get("turns") or [])
             duration = float(result.get("duration") or 0.0)
+            table = speech_table.from_json(result["table"]) if result.get("table") else None
             # The file of the old interview was there when the transcription
             # began, and may be gone by now. The result is still kept.
             replaces = instead_of is not None and instead_of.file.is_file()
@@ -245,7 +251,7 @@ class OpenStudy:
                 kept = instead_of.name if instead_of is not None else recording.first.stem
                 details = Details(duration, self.language.code, name or kept)
                 path = new_interview_path(recording.first, self.folder)
-                store = InterviewStore.create(path, self._secret, machine, details)
+                store = InterviewStore.create(path, self._secret, machine, details, table)
             try:
                 if replaces:
                     was = store.details()
@@ -261,6 +267,7 @@ class OpenStudy:
                             stage=Tab.PROOFREADING,
                             exported_revision=stale,
                         ),
+                        table,
                     )
                 store.remember_recording(recording.paths)
             except BaseException:

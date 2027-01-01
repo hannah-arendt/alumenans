@@ -11,9 +11,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+
 from alumenans.api import AppApi
 from alumenans import i18n, languages
 from alumenans.anonymization.findings import detect
+from alumenans.document.speech_table import SpeechTable
 from alumenans.jobs import Ended
 from alumenans.session import Chosen, Locked, Open, Preparing, Transcribing, Unlocked
 from alumenans.study.open_study import OpenStudy
@@ -738,6 +741,31 @@ class AppApiTests(unittest.TestCase):
             self.texts(self.api.interview_view()),
             ["Как вас зовут?", "Меня зовут", "Анна Петровна."],
         )
+
+    def test_a_flag_suggests_another_wording_from_the_table_of_the_speech_model(self):
+        result = transcription((1, "Где вы были?"), (2, "Я ходила в мгазин, потом домой."))
+        result["turns"][1]["words"][3]["confidence"] = 0.6
+        # The table of the recording, as the transcriber sends it. At the
+        # misheard word, which begins after 13 seconds, the model gave the
+        # right word half the probability of the one that it wrote.
+        rows = np.full((500, 3), -20.0, dtype=np.float32)
+        rows[:, 0] = 0.0
+        rows[13 * 25] = np.log([0.1, 0.6, 0.3])
+        result["table"] = SpeechTable.of(
+            [rows], model="a-speech-model", pieces=("<blk>", " мгазин", " магазин"), blank=0, frame_seconds=0.04
+        ).as_json()
+        self.transcriber.result = json.loads(json.dumps(result))
+        self.api.transcribe(2)
+        settled(self.session)
+
+        (flag,) = self.api.interview_check()["flags"]
+        self.assertEqual((flag["text"], flag["suggestion"]), ("мгазин", "магазин"))
+
+        # The table is in the interview file: the suggestion is there
+        # again when the interview is opened again.
+        self.api.open_interview(self.key())
+        (flag,) = self.api.interview_check()["flags"]
+        self.assertEqual(flag["suggestion"], "магазин")
 
     def test_the_checks_run_on_the_transcript_the_application_holds(self):
         self.assertFalse(self.api.interview_check()["ok"])  # nothing is open

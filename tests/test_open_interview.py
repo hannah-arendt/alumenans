@@ -8,9 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+
 from alumenans import languages
 from alumenans.document.editing import EditError
 from alumenans.document.interview import Hint, Interview, validate
+from alumenans.document.speech_table import SpeechTable
 from alumenans.document.transcript import from_machine_turns
 from alumenans.anonymization.findings import detect
 from alumenans.operations.interview_view import export, report
@@ -92,6 +95,39 @@ class OpenInterviewTests(unittest.TestCase):
     def assert_saved(self):
         validate(self.interview.value)
         self.assertEqual(self.store.load(), self.interview.value)
+
+    # -- other wordings ------------------------------------------------------
+
+    def test_the_other_wordings_of_a_word_come_from_the_table_of_the_speech_model(self):
+        turn = machine_turn(1, "a word", 0.0)
+        for word in turn["words"]:
+            word["confidence"] = 0.9
+        self.open(turn)
+        # The table of two seconds. At the second word, which begins after
+        # one second, the model was unsure between two pieces.
+        rows = np.full((50, 3), -20.0, dtype=np.float32)
+        rows[:, 0] = 0.0
+        rows[25] = np.log([0.1, 0.6, 0.3])
+        table = SpeechTable.of([rows], model="m", pieces=("<blk>", " word", " ward"), blank=0, frame_seconds=0.04)
+        self.store.restart(self.interview.value.transcript, Details(2.0, "ru", "recording"), table)
+        first, second = self.interview.value.transcript.turns[0].words
+
+        with patch.object(self.store, "speech_table", wraps=self.store.speech_table) as read:
+            self.assertEqual(self.interview.other_wordings(second), (("ward", 0.5),))
+            self.assertEqual(self.interview.other_wordings(first), ())
+            self.assertEqual(self.interview.other_wordings(second), (("ward", 0.5),))
+        # The table is read from the file once.
+        self.assertEqual(read.call_count, 1)
+
+        # A word that the user retyped has none.
+        self.interview.retext(0, 1, "a sword")
+        retyped = self.interview.value.transcript.turns[0].words[1]
+        self.assertEqual((retyped.text, self.interview.other_wordings(retyped)), ("sword", ()))
+
+    def test_an_interview_without_a_table_has_no_other_wordings(self):
+        self.open()
+        word = self.interview.value.transcript.turns[0].words[0]
+        self.assertEqual(self.interview.other_wordings(word), ())
 
     # -- reports -------------------------------------------------------------
 

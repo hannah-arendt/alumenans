@@ -23,21 +23,23 @@ from alumenans.proofreading import (
 RU = languages.get("ru")
 
 
+# The other wordings of the words of the transcript that `heard` made last,
+# by the text of the word.
+OTHER_WORDINGS: dict[str, tuple] = {}
+
+
 def heard(*words):
     """A transcript of one turn. A word is its text, or (text, confidence),
-    or (text, confidence, alternatives); the confidence is 0.99 unless
+    or (text, confidence, other wordings); the confidence is 0.99 unless
     given."""
 
+    OTHER_WORDINGS.clear()
     entries = []
     for place, word in enumerate(words):
         word = (word,) if isinstance(word, str) else word
-        text, confidence, alternatives = (*word, *(0.99, ())[len(word) - 1 :])
-        entries.append(
-            {
-                "text": text, "start": float(place), "end": place + 0.8,
-                "confidence": confidence, "alternatives": alternatives,
-            }
-        )
+        text, confidence, others = (*word, *(0.99, ())[len(word) - 1 :])
+        entries.append({"text": text, "start": float(place), "end": place + 0.8, "confidence": confidence})
+        OTHER_WORDINGS[text] = others
     return from_machine_turns([{"speaker": 1, "words": entries}])
 
 
@@ -48,7 +50,9 @@ def flagged(transcript, lexicon=None, dismissals=()):
         (view["text"], view["score"], view["reasons"], view["suggestion"])
         for view in (
             shown(flag, transcript)
-            for flag in check(transcript, lexicon or Lexicon(RU), dismissals)
+            for flag in check(
+                transcript, lexicon or Lexicon(RU), dismissals, lambda word: OTHER_WORDINGS.get(word.text, ())
+            )
         )
     ]
 

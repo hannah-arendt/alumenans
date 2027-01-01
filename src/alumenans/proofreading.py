@@ -7,13 +7,14 @@ instead where the speech model itself had another wording.
 
     transcript ──▶ sources ──▶ evidence ──┐
        lexicon ──┘                        ├──▶ policy ──▶ flags
-                 the person's dismissals ─┘
+                 the person's dismissals ─┤
+       the model's other wordings ────────┘
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping, Sequence
 
 from alumenans.document.interview import Dismissal, Hint
 from alumenans.document.transcript import (
@@ -35,6 +36,19 @@ UNKNOWN_FLOOR = 0.25
 # Another wording is suggested when it is at least this probable, relative
 # to the wording written.
 SUGGESTION_SHARE = 0.1
+
+
+# The type of the function that gives the other wordings that the speech
+# model considered for a word, most probable first, each with its
+# probability relative to the wording that is written.
+OtherWordings = Callable[[Word], Sequence[tuple[str, float]]]
+
+
+def no_wordings(word: Word) -> Sequence[tuple[str, float]]:
+    """Gives no other wordings: for a transcript whose speech table is
+    not kept."""
+
+    return ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,14 +97,19 @@ SOURCES = (speech_model, not_in_lexicon)
 
 
 def check(
-    transcript: Transcript, lexicon: Lexicon, dismissals: Iterable[Dismissal] = ()
+    transcript: Transcript,
+    lexicon: Lexicon,
+    dismissals: Iterable[Dismissal] = (),
+    other_wordings: OtherWordings = no_wordings,
 ) -> list[Evidence]:
-    """The flags on a transcript, in its order."""
+    """The flags on a transcript, in its order. `other_wordings` gives
+    the speech model's other wordings of a word, which the suggestions
+    are taken from."""
 
     evidence = [
         item for turn in transcript.turns for source in SOURCES for item in source(turn, lexicon)
     ]
-    return flags(evidence, {word.id: word for word in transcript.words()}, lexicon, dismissals)
+    return flags(evidence, {word.id: word for word in transcript.words()}, lexicon, dismissals, other_wordings)
 
 
 def flags(
@@ -98,6 +117,7 @@ def flags(
     words: Mapping[WordId, Word],
     lexicon: Lexicon,
     dismissals: Iterable[Dismissal] = (),
+    other_wordings: OtherWordings = no_wordings,
 ) -> list[Evidence]:
     """Decides which spans get a flag, with what score and what suggestion.
     Returns the flags in the order of the transcript.
@@ -114,7 +134,8 @@ def flags(
     * A word that is in the lexicon gets no flag, however much the model
       doubted it. At every confidence, fewer than half of such words are
       wrong.
-    * A flag suggests another wording when `_suggestion` finds one.
+    * A flag suggests another wording when `_suggestion` finds one among
+      those that `other_wordings` gives for the word.
 
     A span that the user dismissed gets no flag. The `because` of a flag
     is the evidence that its score comes from. `words` maps the
@@ -133,26 +154,23 @@ def flags(
         unknown = said[span].get(LEXICON)
         if unknown is None:
             continue
+        suggestion = _suggestion(words[span[0]], lexicon, other_wordings)
         if doubt is None or doubt.score <= UNKNOWN_FLOOR:
-            flag = Evidence(
-                span, POLICY, UNKNOWN_FLOOR, _suggestion(words[span[0]], lexicon), (unknown,)
-            )
+            flag = Evidence(span, POLICY, UNKNOWN_FLOOR, suggestion, (unknown,))
         else:
-            flag = Evidence(
-                span, POLICY, doubt.score, _suggestion(words[span[0]], lexicon), (unknown, doubt)
-            )
+            flag = Evidence(span, POLICY, doubt.score, suggestion, (unknown, doubt))
         found.append(flag)
     return found
 
 
-def _suggestion(word: Word, lexicon: Lexicon) -> str | None:
+def _suggestion(word: Word, lexicon: Lexicon, other_wordings: OtherWordings) -> str | None:
     """For a word that is not in the lexicon: the speech model's most
     probable other wording that is made of lexicon words, if it is probable
     enough. A wording that only writes a hyphenated word as separate words
     is not one."""
 
     apart = [part.casefold() for part in bare(word.text).split("-")]
-    for wording, share in word.alternatives:
+    for wording, share in other_wordings(word):
         if share < SUGGESTION_SHARE:
             break
         parts = wording.split()

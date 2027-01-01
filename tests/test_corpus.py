@@ -14,7 +14,10 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 from pathlib import Path
 
+import numpy as np
+
 from alumenans import languages
+from alumenans.document.speech_table import SpeechTable
 from alumenans.paths import PACKAGE_DIR
 
 REPO = PACKAGE_DIR.parents[1]
@@ -151,6 +154,37 @@ class OutputTests(TemporaryCorpus):
         give_transcript(case, HEARD)
         (flag,) = json.loads(corpus.run_stage(case, "proofreading"))["flags"]
         self.assertEqual(flag["text"], "Кзани")
+
+    def test_the_table_of_the_speech_model_goes_with_its_transcript(self):
+        # The table of the recording of HEARD. At the last word, which
+        # begins after 7 seconds, the model gave another wording half the
+        # probability of the one that it wrote.
+        rows = np.full((200, 3), -20.0, dtype=np.float32)
+        rows[:, 0] = 0.0
+        rows[7 * 25] = np.log([0.1, 0.6, 0.3])
+        table = SpeechTable.of(
+            [rows], model="a-speech-model", pieces=("<blk>", " Кзани", " Казани"), blank=0, frame_seconds=0.04
+        )
+        about = {key: value for key, value in table.as_json().items() if key != "content"}
+        transcript = json.dumps({"turns": HEARD, "table": about})
+        case = make_case(self.root, audio="a.m4a")
+
+        # As `transcribe` leaves them in out/.
+        case.waiting("transcript").parent.mkdir(parents=True)
+        case.table(case.waiting).write_bytes(table.content())
+        self.assertEqual(corpus.settle(case, "transcript", transcript), "Nothing is accepted yet.")
+        self.assertEqual(corpus.accept(case), ["transcript"])
+        self.assertFalse(case.table(case.waiting).exists())
+        self.assertEqual(corpus.accepted_table(case).frames(0, 200), table.frames(0, 200))
+
+        # The suggestion of a flag is read from the table.
+        (flag,) = json.loads(corpus.run_stage(case, "proofreading"))["flags"]
+        self.assertEqual((flag["text"], flag["suggestion"]), ("Кзани", "Казани"))
+
+        # The same transcript again: nothing waits, and no table either.
+        case.table(case.waiting).write_bytes(table.content())
+        self.assertIsNone(corpus.settle(case, "transcript", transcript))
+        self.assertFalse(case.table(case.waiting).exists())
 
     def test_flags_are_measured_against_the_reference(self):
         case = make_case(self.root, audio="a.m4a")

@@ -15,6 +15,7 @@ public/my-interview/
   recording.m4a               the recording (never in git: see "Where a case is kept")
   reference.txt               the transcript as a person hears it, personal data marked
   expected/transcript.json    the accepted machine transcript
+  expected/table.bin          the table of the speech model that the transcript was read from
   expected/proofreading.json  the accepted proofreading flags on that transcript
   expected/detection.json     the accepted findings of personal data in the reference's words
   expected/grouping.json      the accepted groups of the reference's marks
@@ -27,7 +28,7 @@ has four stages, each with one input:
 | Stage | Reads | Runs on |
 |---|---|---|
 | `transcript` | the recording | `transcribe` only: it is slow and needs the speech models |
-| `proofreading` | `expected/transcript.json` | `run`, the tests |
+| `proofreading` | `expected/transcript.json` and `expected/table.bin` | `run`, the tests |
 | `detection` | `reference.txt`, without its marks | `run`, the tests |
 | `grouping` | `reference.txt`, with its marks but not their numbers | `run`, the tests |
 
@@ -36,6 +37,12 @@ transcript, because in the app anonymization comes after proofreading.
 Grouping reads the reference's marks and not what the search found, so that
 it is judged on its own: it is given every mark as a finding, as when a
 person opens the anonymization key and has decided nothing yet.
+
+The transcriber returns the table of the speech model together with the
+transcript. The suggestions of the proofreading flags are read from that
+table, so it is kept beside the transcript and accepted with it. It is a
+binary file, and it is not compared: two tables that give the same
+transcript count as the same output.
 
 `expected/` holds the output of each stage that a person accepted. An output
 that differs from it waits in `out/` until it is accepted or the code is

@@ -37,7 +37,6 @@ def machine_turn(speaker, text, start=0.0, step=1.0, length=0.8):
                 "start": start + step * index,
                 "end": start + step * index + length,
                 "confidence": 0.9,
-                "alternatives": [["иначе", 0.3]],
             }
             for index, word in enumerate(text.split())
         ],
@@ -67,7 +66,6 @@ class WordRulesTests(unittest.TestCase):
         word = after.turns[0].words[0]
         self.assertEqual((word.id, word.text, word.start, word.end), (1, "Привет,", 0.0, 0.8))
         self.assertEqual(word.confidence, 0.9)
-        self.assertEqual(word.alternatives, (("иначе", 0.3),))
         self.assertEqual(word.author, Author.SPEECH_MODEL)
         self.assertEqual(replaced, {})
 
@@ -78,7 +76,6 @@ class WordRulesTests(unittest.TestCase):
         word = after.turns[0].words[1]
         self.assertEqual((word.id, word.text, word.start, word.end), (2, "Марем", 1.0, 1.8))
         self.assertIsNone(word.confidence)
-        self.assertEqual(word.alternatives, ())
         self.assertEqual(word.author, Author.HUMAN)
         self.assertEqual(word.origin, (2,))
         self.assertEqual(replaced, {})
@@ -467,10 +464,8 @@ class AnySequenceOfEditsTests(unittest.TestCase):
         for word_id in old.keys() & new.keys():
             if letters(new[word_id].text) != letters(old[word_id].text):
                 self.assertIsNone(new[word_id].confidence)
-                self.assertEqual(new[word_id].alternatives, ())
             else:
                 self.assertEqual(new[word_id].confidence, old[word_id].confidence)
-                self.assertEqual(new[word_id].alternatives, old[word_id].alternatives)
                 self.assertEqual(new[word_id].origin, old[word_id].origin)
 
         # New words that replaced old ones are heard inside the old ones' time.

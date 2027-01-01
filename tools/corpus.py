@@ -28,6 +28,7 @@ a person made) say which way it went.
 from __future__ import annotations
 
 import argparse
+import base64
 import difflib
 import getpass
 import json
@@ -50,6 +51,8 @@ MANIFEST = "case.toml"
 # The stages, in the order of the pipeline. Each has one input: the
 # recording, the accepted transcript, the reference (for the last two).
 STAGES = ("transcript", "proofreading", "detection", "grouping")
+# The file that holds the content of the table of the speech model.
+TABLE = "table.bin"
 # Personal data in the reference: {{Мария|person}}. The mark says what the
 # fragment is, not whether to mask it: that is the researcher's decision,
 # made case by case, and the reference does not record it. A number says
@@ -135,6 +138,13 @@ class Case:
 
         return self.folder / "out" / f"{stage}.json"
 
+    def table(self, where) -> Path:
+        """Where the table of the speech model is kept: beside the
+        transcript that was read from it. `where` is `accepted` or
+        `waiting`."""
+
+        return where("transcript").with_name(TABLE)
+
 
 def corpus_roots() -> list[Path]:
     """Where cases live: the private and the public folder of the repository."""
@@ -197,6 +207,23 @@ def accepted_transcript(case: Case) -> dict:
     return payload
 
 
+def accepted_table(case: Case):
+    """The table of the speech model that the accepted transcript was read
+    from, or None if none is kept. The transcript has what the table says
+    about itself, and the file beside it has the table's content."""
+
+    from alumenans.document.speech_table import SpeechTable
+
+    about = accepted_transcript(case).get("table")
+    content = case.table(case.accepted)
+    if not about or not content.is_file():
+        return None
+    return SpeechTable.from_content(
+        about["model"], tuple(about["pieces"]), about["blank"], about["frame_seconds"], about["floor"],
+        about["frames"], content.read_bytes(),
+    )
+
+
 def read_reference(case: Case):
     """The reference a person made: for the recognition numbers, and the
     marked fragments of each turn."""
@@ -214,7 +241,9 @@ def read_reference(case: Case):
 def transcribe(case: Case) -> str:
     """The transcript stage: the transcription worker on the recording.
     Slow, so it runs only when asked for. Returns the worker's result as
-    it wrote it."""
+    it wrote it, without the content of the table of the speech model,
+    which is put in a file of its own in out/: as text it would be one
+    very long line of every transcript."""
 
     from alumenans import jobs
 
@@ -238,6 +267,9 @@ def transcribe(case: Case) -> str:
             f"{case.name}: transcription failed (exit code {finished.returncode}). "
             f"If the models are missing, run python -m alumenans.models {case.language}."
         )
+    result = json.loads(output.read_text(encoding="utf-8"))
+    case.table(case.waiting).write_bytes(base64.b64decode(result["table"].pop("content")))
+    output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return output.read_text(encoding="utf-8")
 
 
@@ -327,10 +359,17 @@ def checked(case: Case, transcript: dict):
 
     from alumenans.document.transcript import from_machine_turns
     from alumenans.lexicon import study_lexicon
-    from alumenans.proofreading import check, shown
+    from alumenans.proofreading import check, no_wordings, shown
+    from alumenans.transcription import decoding
 
     made = from_machine_turns(transcript["turns"])
-    return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack))]
+    table = accepted_table(case)
+    other_wordings = (
+        no_wordings
+        if table is None
+        else lambda word: decoding.other_wordings(table, word.start, word.end, word.text)
+    )
+    return made, [shown(flag, made) for flag in check(made, study_lexicon(case.pack), (), other_wordings)]
 
 
 def stage_proofreading(case: Case) -> dict:
@@ -475,6 +514,8 @@ def settle(case: Case, stage: str, actual: str) -> str | None:
     accepted = case.accepted(stage)
     if accepted.is_file() and accepted.read_text(encoding="utf-8") == actual:
         waiting.unlink(missing_ok=True)
+        if stage == "transcript":
+            case.table(case.waiting).unlink(missing_ok=True)
         return None
     waiting.parent.mkdir(parents=True, exist_ok=True)
     waiting.write_text(actual, encoding="utf-8")
@@ -485,7 +526,8 @@ def settle(case: Case, stage: str, actual: str) -> str | None:
 
 def accept(case: Case) -> list[str]:
     """Every output that waits in out/ becomes the accepted one. Returns
-    the stages it was done for."""
+    the stages it was done for. The table of the speech model goes with
+    its transcript."""
 
     moved = []
     for stage in STAGES:
@@ -494,6 +536,8 @@ def accept(case: Case) -> list[str]:
             case.accepted(stage).parent.mkdir(parents=True, exist_ok=True)
             waiting.replace(case.accepted(stage))
             moved.append(stage)
+            if stage == "transcript" and case.table(case.waiting).is_file():
+                case.table(case.waiting).replace(case.table(case.accepted))
     return moved
 
 

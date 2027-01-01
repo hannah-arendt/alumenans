@@ -1,36 +1,48 @@
 """From the speech model's table to words.
 
-For a chunk of audio the speech model gives a table: for every frame (40 ms
-for GigaAM; the model says how long)
-the log-probability of each piece of its vocabulary, a piece being a letter,
-a few letters or a mark, and one of them the blank that stands for "nothing
-new here". The text is read off the table by taking the most probable piece
-of each frame and writing a piece once for each run of frames that holds it.
+The table of a recording (`alumenans.document.speech_table`) gives, for
+every frame, the log-probability of each piece that may be written there.
+A piece is written once for each run of frames that holds it, so one text
+can be written in many ways: by holding its pieces for other frames, and by
+putting blanks between them. The probability of a text is the sum over all
+those ways.
 
-The table says more than the text, and it is gone once transcription ends.
-So two things are taken from it here and kept with each word: how sure the
-model was of the word, and what else it might have written in its place.
+A wording is what a text says, whatever its case and punctuation. This
+module reads two things from a table, with one search:
+
+- `words` reads the words of the recording. The table falls into stretches
+  between frames that are surely blank, and the text of a stretch is its
+  most probable wording.
+- `other_wordings` gives what else the model might have written over the
+  frames of one word. Proofreading suggests these.
+
+Both are read from the table as the interview stores it, so the text of a
+transcript is what a later reading of its table gives.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Mapping, Sequence
+from typing import Callable, Hashable, Mapping, Sequence
 
-import numpy as np
-
+from alumenans.document.speech_table import SpeechTable
 from alumenans.text import bare
 
-# A word's other wordings are kept down to this probability, relative to
-# the wording written. Proofreading offers one only well above this, so
-# its own threshold can change without transcribing again.
+# A word's other wordings are listed down to this probability, relative to
+# the wording that is written.
 ALTERNATIVE_FLOOR = 0.01
-# The search for other wordings: how many unfinished wordings it carries
-# from frame to frame, and which pieces of a frame it tries.
+# The search: how many unfinished entries it carries from frame to frame,
+# and how many pieces of a frame it tries, the most probable ones.
 BEAM_WIDTH = 24
 PIECES_PER_FRAME = 6
-PIECE_FLOOR = -9.0
+# Two texts are one wording if they differ only in case and in these marks.
+# A hyphen and an apostrophe are parts of a word and are not among them.
+FOLDED_MARKS = frozenset('.,?!:;…«»"—')
+# How many frames the last word of a recording lasts from its last piece.
+_LAST_WORD_FRAMES = 3
+
+Frame = Mapping[int, float]
 
 
 @dataclass(frozen=True)
@@ -43,68 +55,237 @@ class TimedWord:
     text: str
     # How sure the speech model was of the word, from 0 to 1.
     confidence: float | None = None
-    # The model's other wordings for the word's stretch of audio, most
-    # probable first, each with its probability relative to this wording.
-    alternatives: tuple[tuple[str, float], ...] = ()
 
 
-def recognized_words(
-    table: np.ndarray,
-    vocabulary: Mapping[int, str],
-    blank: int,
-    *,
-    frame_seconds: float,
-    chunk_start: float,
-    chunk_end: float,
-) -> list[TimedWord]:
-    """The words of a chunk, each with its time in the recording, the
-    model's confidence in it and its other wordings.
+def words(table: SpeechTable) -> list[TimedWord]:
+    """Reads the words of a recording from its table. Returns them in the
+    order in which they are said, each with its time and the model's
+    confidence in it.
 
-    `vocabulary` gives each piece's text; a piece that begins a word begins
-    with a space."""
+    A word begins at the frame of its first piece and lasts until the next
+    word begins, so its time includes the pause after it."""
 
-    best = table.argmax(axis=1)
-    held = best != blank
-    held[1:] &= best[1:] != best[:-1]
-    # Where each written piece begins, and the frames that hold it.
-    frames = np.flatnonzero(held)
-    pieces = [vocabulary[int(best[frame])] for frame in frames]
-    alike = _alike(vocabulary)
+    folds = _folds(table)
+    alike = _alike(table.pieces)
+    # Every written piece, the frame in which it begins, and how sure the
+    # model was of it.
+    pieces: list[int] = []
+    begins: list[int] = []
+    surest: list[float] = []
+    for low, high in table.stretches():
+        frames = table.frames(low, high)
+        sequence = _text(frames, table.blank, folds)
+        for piece, (first, after) in zip(sequence, _placed(frames, sequence, table.blank)):
+            pieces.append(piece)
+            begins.append(low + first)
+            # The piece is taken at the frame where the model was surest
+            # of it, so that a sound held long does not count against the
+            # word. A capital and a small letter are one piece.
+            surest.append(
+                max(
+                    math.fsum(math.exp(frame[same]) for same in alike[piece] if same in frame)
+                    for frame in frames[first:after]
+                )
+            )
 
-    def time(frame: int) -> float:
-        return min(chunk_end, chunk_start + frame * frame_seconds)
-
-    words: list[TimedWord] = []
-    for group, stop in _word_groups(pieces):
-        text = "".join(pieces[place] for place in group).strip()
+    texts = [table.pieces[piece] for piece in pieces]
+    read: list[TimedWord] = []
+    for group, stop in _word_groups(texts):
+        text = "".join(texts[place] for place in group).strip()
         if not text:
             continue
-        first = int(frames[group[0]])
-        # The word lasts until the next one begins; the last word of the
-        # chunk, a little past its last piece.
-        if stop < len(frames):
-            after = int(frames[stop])
-            end = time(after)
-        else:
-            after = len(table)
-            end = min(chunk_end, time(int(frames[group[-1]])) + 0.12)
-        start = time(first)
-        words.append(
+        first = begins[group[0]]
+        after = begins[stop] if stop < len(begins) else min(len(table), begins[group[-1]] + _LAST_WORD_FRAMES)
+        # Marks are left out of the confidence: doubt about how to write a
+        # word is not doubt about the word.
+        lettered = [surest[place] for place in group if any(character.isalnum() for character in texts[place])]
+        read.append(
             TimedWord(
-                start,
-                max(start + frame_seconds, end),
+                first * table.frame_seconds,
+                max(first + 1, after) * table.frame_seconds,
                 text,
-                _confidence(table, best, frames, pieces, group, alike),
-                _alternatives(table[first:after], vocabulary, blank, text),
+                round(min(1.0, min(lettered)), 4) if lettered else None,
             )
         )
-    return words
+    return read
+
+
+def other_wordings(table: SpeechTable, start: float, end: float, written: str) -> tuple[tuple[str, float], ...]:
+    """Returns the other wordings that the model considered for the frames
+    from `start` to `end`, which are times in seconds. `written` is the
+    text that the transcript has there. The wordings are returned most
+    probable first, each with its probability relative to the wording of
+    `written`. A wording is given in its most probable spelling, without
+    the marks at the edges of its words, and it may be several words."""
+
+    low = min(len(table), max(0, round(start / table.frame_seconds)))
+    high = min(len(table), max(low, round(end / table.frame_seconds)))
+    frames = table.frames(low, high)
+    folds = _folds(table)
+    # The search tells "word" from " word". Here they are one wording.
+    found: dict[str, tuple[float, str]] = {}
+    for wording, value in _wordings(frames, table.blank, folds):
+        key = " ".join(wording.split())
+        before = found.get(key)
+        found[key] = (value, wording) if before is None else (_log_sum(before[0], value), before[1])
+    own = found.pop(" ".join(_folded(written).split()), None)
+    found.pop("", None)
+    if not found:
+        return ()
+    base = own[0] if own is not None else max(value for value, _ in found.values())
+    listed = []
+    for value, wording in sorted(found.values(), key=lambda entry: -entry[0]):
+        share = math.exp(value - base)
+        if share < ALTERNATIVE_FLOOR:
+            break
+        sequence = _spelling(frames, table.blank, folds, wording)
+        if sequence is not None:
+            text = "".join(table.pieces[piece] for piece in sequence)
+            listed.append((" ".join(filter(None, map(bare, text.split()))), round(share, 4)))
+    return tuple(listed)
+
+
+def _text(frames: Sequence[Frame], blank: int, folds: Sequence[str]) -> tuple[int, ...]:
+    """Returns the pieces that are written for a stretch: its most probable
+    wording, written as the most probable sequence of pieces that says it."""
+
+    wording = _wordings(frames, blank, folds)[0][0]
+    sequence = _spelling(frames, blank, folds, wording)
+    if sequence is None:
+        # The search for the spelling carried no sequence of that wording
+        # to the end. The most probable sequence of all is written then.
+        sequence = _search(frames, blank, (), lambda prefix, piece: prefix + (piece,))[0][0]
+    return sequence
+
+
+def _wordings(frames: Sequence[Frame], blank: int, folds: Sequence[str]) -> list[tuple[str, float]]:
+    """Returns the most probable wordings of some frames, each with its
+    log-probability, most probable first."""
+
+    return _search(frames, blank, "", lambda wording, piece: _longer(wording, folds[piece]))
+
+
+def _spelling(frames: Sequence[Frame], blank: int, folds: Sequence[str], wording: str) -> tuple[int, ...] | None:
+    """Returns the most probable sequence of pieces that says a wording
+    over some frames. Returns None if the search does not end with one."""
+
+    def longer(entry: tuple[tuple[int, ...], str], piece: int):
+        said = _longer(entry[1], folds[piece])
+        return (entry[0] + (piece,), said) if wording.startswith(said) else None
+
+    for (sequence, said), _ in _search(frames, blank, ((), ""), longer):
+        if said == wording:
+            return sequence
+    return None
+
+
+def _search(
+    frames: Sequence[Frame],
+    blank: int,
+    start: Hashable,
+    longer: Callable,
+) -> list[tuple]:
+    """Searches some frames for their most probable entries (CTC prefix
+    beam search). Returns the entries with their log-probabilities, most
+    probable first.
+
+    An entry is whatever `longer` makes of the pieces that are written:
+    `longer(entry, piece)` returns the entry that one more piece gives, or
+    None if that is not to be followed. `start` is the entry of no pieces.
+    Every way of holding and spacing pieces that gives an entry counts
+    toward it, so the probability of an entry is a sum over those ways.
+
+    For an entry, the search keeps the probability of the ways that end in
+    a blank and, for every piece, of the ways that end in that piece: the
+    same piece again is a new piece only after a blank."""
+
+    never = -math.inf
+    beams: dict = {start: (0.0, {})}
+    totals: dict = {start: 0.0}
+    for frame in frames:
+        tried = sorted(frame, key=frame.__getitem__, reverse=True)[:PIECES_PER_FRAME]
+        fresh: dict = {}
+        for entry, (ends_blank, ends_piece) in beams.items():
+            either = ends_blank
+            for value in ends_piece.values():
+                either = _log_sum(either, value)
+            for piece in tried:
+                value = frame[piece]
+                if piece == blank:
+                    slot = fresh.setdefault(entry, [never, {}])
+                    slot[0] = _log_sum(slot[0], either + value)
+                    continue
+                held, others = ends_piece.get(piece), either
+                if held is not None:
+                    # The piece is still being held.
+                    slot = fresh.setdefault(entry, [never, {}])
+                    slot[1][piece] = _log_sum(slot[1].get(piece, never), held + value)
+                    others = ends_blank
+                    for other, other_value in ends_piece.items():
+                        if other != piece:
+                            others = _log_sum(others, other_value)
+                if others > never:
+                    extended = longer(entry, piece)
+                    if extended is not None:
+                        slot = fresh.setdefault(extended, [never, {}])
+                        slot[1][piece] = _log_sum(slot[1].get(piece, never), others + value)
+        totals = {}
+        for entry, (ends_blank, ends_piece) in fresh.items():
+            total = ends_blank
+            for value in ends_piece.values():
+                total = _log_sum(total, value)
+            totals[entry] = total
+        beams = {entry: tuple(fresh[entry]) for entry in sorted(fresh, key=lambda entry: -totals[entry])[:BEAM_WIDTH]}
+    return [(entry, totals[entry]) for entry in beams]
+
+
+def _placed(frames: Sequence[Frame], sequence: Sequence[int], blank: int) -> list[tuple[int, int]]:
+    """Places a sequence of pieces on some frames: returns, for every
+    piece, the frame in which it begins and the frame after the last one
+    that holds it, on the most probable way of holding and spacing the
+    sequence."""
+
+    if not sequence:
+        return []
+    # A way is a walk through these states: a blank, then every piece with
+    # a blank after it.
+    states = [blank]
+    for piece in sequence:
+        states += [piece, blank]
+    count, never = len(states), -math.inf
+    score = [never] * count
+    score[0], score[1] = frames[0].get(states[0], never), frames[0].get(states[1], never)
+    came: list[list[int]] = []
+    for frame in frames[1:]:
+        fresh, back = [never] * count, [0] * count
+        for state in range(count):
+            best, source = score[state], state
+            if state >= 1 and score[state - 1] > best:
+                best, source = score[state - 1], state - 1
+            # A blank between two pieces may be left out, unless the two
+            # are the same piece.
+            if state >= 2 and state % 2 == 1 and states[state] != states[state - 2] and score[state - 2] > best:
+                best, source = score[state - 2], state - 2
+            if best > never:
+                fresh[state], back[state] = best + frame.get(states[state], never), source
+        came.append(back)
+        score = fresh
+    state = count - 1 if score[count - 1] >= score[count - 2] else count - 2
+    first = [0] * len(sequence)
+    after = [0] * len(sequence)
+    for row in range(len(frames) - 1, -1, -1):
+        if state % 2 == 1:
+            first[state // 2] = row
+            after[state // 2] = max(after[state // 2], row + 1)
+        if row:
+            state = came[row - 1][state]
+    return list(zip(first, after))
 
 
 def _word_groups(pieces: Sequence[str]) -> list[tuple[list[int], int]]:
-    """The places of the pieces of each word, and the place where the word
-    stops: the piece that begins the next word, or a piece that is only a
-    space."""
+    """Returns the places of the pieces of each word, and the place where
+    the word stops: the piece that begins the next word, or a piece that
+    is only a space."""
 
     groups: list[tuple[list[int], int]] = []
     current: list[int] = []
@@ -122,127 +303,43 @@ def _word_groups(pieces: Sequence[str]) -> list[tuple[list[int], int]]:
     return groups
 
 
-def _alike(vocabulary: Mapping[int, str]) -> dict[int, np.ndarray]:
-    """For each piece, the pieces that differ from it only in case."""
+def _folded(text: str) -> str:
+    """Returns a text without its case and without the marks that a
+    wording does not tell apart."""
+
+    return "".join(character for character in text.casefold() if character not in FOLDED_MARKS)
+
+
+def _folds(table: SpeechTable) -> list[str]:
+    """Returns, for every piece of a table, what the piece adds to a
+    wording. The blank adds nothing."""
+
+    return ["" if piece == table.blank else _folded(text) for piece, text in enumerate(table.pieces)]
+
+
+def _longer(wording: str, added: str) -> str:
+    """Returns a wording with what one more piece adds to it. Two spaces
+    in a row are one."""
+
+    if wording.endswith(" ") and added.startswith(" "):
+        added = added[1:]
+    return wording + added
+
+
+def _alike(pieces: Sequence[str]) -> list[list[int]]:
+    """Returns, for each piece, the pieces that differ from it only in
+    case, the piece itself among them."""
 
     groups: dict[str, list[int]] = {}
-    for piece, text in vocabulary.items():
+    for piece, text in enumerate(pieces):
         groups.setdefault(text.casefold(), []).append(piece)
-    return {piece: np.asarray(group) for group in groups.values() for piece in group}
-
-
-def _confidence(
-    table: np.ndarray,
-    best: np.ndarray,
-    frames: np.ndarray,
-    pieces: Sequence[str],
-    group: Sequence[int],
-    alike: Mapping[int, np.ndarray],
-) -> float | None:
-    """How sure the model was of a word, from 0 to 1: the probability of
-    its least certain piece. A piece is taken at the frame where the model
-    was surest of it, so that a sound held long does not count against the
-    word. Capital and small letter are one piece, and marks are left out:
-    doubt about how to write a word is not doubt about the word. None for
-    a word without letters."""
-
-    lowest = None
-    for place in group:
-        if not any(character.isalnum() for character in pieces[place]):
-            continue
-        piece = int(best[frames[place]])
-        stop = int(frames[place])
-        while stop < len(best) and best[stop] == piece:
-            stop += 1
-        rows = table[int(frames[place]) : stop][:, alike[piece]]
-        surest = float(np.logaddexp.reduce(rows, axis=1).max())
-        lowest = surest if lowest is None else min(lowest, surest)
-    return None if lowest is None else round(math.exp(min(0.0, lowest)), 4)
+    return [groups[text.casefold()] for text in pieces]
 
 
 def _log_sum(first: float, second: float) -> float:
-    """The logarithm of the sum of two probabilities given by their
-    logarithms."""
+    """Returns the logarithm of the sum of two probabilities that are
+    given by their logarithms."""
 
     if first < second:
         first, second = second, first
     return first if second == -math.inf else first + math.log1p(math.exp(second - first))
-
-
-def wording(text: str) -> tuple[str, ...]:
-    """What a stretch of text says, whatever its case and punctuation: its
-    words in lower case, without the marks at their edges."""
-
-    return tuple(
-        word for word in (bare(part).casefold() for part in text.split()) if word
-    )
-
-
-def _alternatives(
-    rows: np.ndarray,
-    vocabulary: Mapping[int, str],
-    blank: int,
-    written: str,
-) -> tuple[tuple[str, float], ...]:
-    """The other wordings the model considered for the frames of a word,
-    most probable first, each with its probability relative to the wording
-    written. Wordings that differ only in case or punctuation are one,
-    given in its most probable spelling, without the marks at the edges of
-    its words. A wording may be several words."""
-
-    readings: dict[tuple[str, ...], float] = {}
-    spelled: dict[tuple[str, ...], str] = {}
-    # The search gives the most probable spellings first.
-    for prefix, value in _prefix_search(rows, blank):
-        text = "".join(vocabulary[piece] for piece in prefix)
-        key = wording(text)
-        readings[key] = _log_sum(readings.get(key, -math.inf), value)
-        spelled.setdefault(key, " ".join(filter(None, map(bare, text.split()))))
-    own = readings.pop(wording(written), None)
-    readings.pop((), None)
-    if own is None:
-        own = max(readings.values(), default=0.0)
-    ranked = sorted(
-        ((math.exp(value - own), spelled[key]) for key, value in readings.items()),
-        reverse=True,
-    )
-    return tuple(
-        (text, round(share, 4)) for share, text in ranked if share >= ALTERNATIVE_FLOOR
-    )
-
-
-def _prefix_search(rows: np.ndarray, blank: int) -> list[tuple[tuple[int, ...], float]]:
-    """The most probable sequences of pieces for a stretch of the table,
-    each with its log-probability: summed over every way of holding and
-    spacing the pieces that gives that sequence (CTC prefix beam search)."""
-
-    # For each sequence so far: the probability of the ways that end in a
-    # blank, and of those that end in its last piece.
-    beams: dict[tuple[int, ...], tuple[float, float]] = {(): (0.0, -math.inf)}
-    for row in rows:
-        tried = [
-            int(piece)
-            for piece in np.argpartition(row, -PIECES_PER_FRAME)[-PIECES_PER_FRAME:]
-            if row[piece] > PIECE_FLOOR
-        ] or [int(row.argmax())]
-        fresh: dict[tuple[int, ...], list[float]] = {}
-        for prefix, (ends_blank, ends_piece) in beams.items():
-            either = _log_sum(ends_blank, ends_piece)
-            for piece in tried:
-                value = float(row[piece])
-                if piece == blank:
-                    slot = fresh.setdefault(prefix, [-math.inf, -math.inf])
-                    slot[0] = _log_sum(slot[0], either + value)
-                    continue
-                longer = fresh.setdefault(prefix + (piece,), [-math.inf, -math.inf])
-                if prefix and prefix[-1] == piece:
-                    # The same piece again is a new piece only after a
-                    # blank; otherwise the piece is still being held.
-                    longer[1] = _log_sum(longer[1], ends_blank + value)
-                    same = fresh.setdefault(prefix, [-math.inf, -math.inf])
-                    same[1] = _log_sum(same[1], ends_piece + value)
-                else:
-                    longer[1] = _log_sum(longer[1], either + value)
-        ranked = sorted(fresh.items(), key=lambda item: -_log_sum(*item[1]))
-        beams = {prefix: (values[0], values[1]) for prefix, values in ranked[:BEAM_WIDTH]}
-    return [(prefix, _log_sum(*values)) for prefix, values in beams.items()]

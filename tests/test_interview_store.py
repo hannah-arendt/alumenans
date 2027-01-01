@@ -5,11 +5,13 @@ import random
 import shutil
 import tempfile
 import unittest
+import zlib
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 from sqlcipher3 import dbapi2
 
 from alumenans import i18n
@@ -34,6 +36,7 @@ from alumenans.document.interview import (
     set_topic,
     validate,
 )
+from alumenans.document.speech_table import SpeechTable
 from alumenans.document.transcript import from_machine_turns
 from alumenans.storage import cipher, database
 from alumenans.storage.cipher import StudySecret
@@ -46,7 +49,7 @@ from alumenans.storage.interview_store import (
     Summary,
     summarize,
 )
-from tests.old_schemas import INTERVIEW_10, INTERVIEW_11
+from tests.old_schemas import INTERVIEW_10, INTERVIEW_11, INTERVIEW_12
 
 TABLES = (
     "SELECT name, group_concat(column) FROM (SELECT m.name AS name, p.name AS column"
@@ -59,6 +62,16 @@ def setUpModule():
     i18n.set_language("en", persist=False)
 
 
+def speech_table(probability: float) -> SpeechTable:
+    """Returns a table of two frames, in which the second frame gives its
+    first piece this probability."""
+
+    rows = np.log(np.asarray([[0.98, 0.01, 0.01], [1 - probability - 0.01, probability, 0.01]], dtype=np.float32))
+    return SpeechTable.of(
+        [rows], model="a-speech-model", pieces=("<blk>", " a", "ё"), blank=0, frame_seconds=0.04
+    )
+
+
 def machine_transcript():
     def turn(speaker, text, start):
         return {
@@ -66,7 +79,7 @@ def machine_transcript():
             "words": [
                 {
                     "text": word, "start": start + index, "end": start + index + 0.8,
-                    "confidence": 0.9, "alternatives": [["иначе", 0.3]],
+                    "confidence": 0.9,
                 }
                 for index, word in enumerate(text.split())
             ],
@@ -211,6 +224,28 @@ class InterviewStoreTests(unittest.TestCase):
         self.assertEqual(store.load(), start)
         self.assertEqual(store.details().name, "Anna, transcribed again")
 
+    def test_the_table_of_the_speech_model_is_kept_beside_the_transcript(self):
+        self.create(machine_transcript())
+        self.assertIsNone(self.store.speech_table())
+
+        self.store.restart(machine_transcript(), DETAILS, speech_table(0.7))
+        kept = self.reopened().speech_table()
+        self.assertEqual(
+            (kept.model, kept.pieces, kept.blank, kept.frame_seconds, kept.floor, len(kept)),
+            ("a-speech-model", ("<blk>", " a", "ё"), 0, 0.04, -9.0, 2),
+        )
+        self.assertEqual(kept.frames(0, 2), speech_table(0.7).frames(0, 2))
+
+        # A new transcription replaces the table together with the transcript.
+        self.store.restart(machine_transcript(), DETAILS, speech_table(0.6))
+        self.assertEqual(self.reopened().speech_table().frames(0, 2), speech_table(0.6).frames(0, 2))
+        self.store.restart(machine_transcript(), DETAILS)
+        self.assertIsNone(self.reopened().speech_table())
+
+    def test_a_new_file_can_have_its_table_from_the_start(self):
+        self.store = InterviewStore.create(self.path, self.secret, machine_transcript(), DETAILS, speech_table(0.7))
+        self.assertEqual(self.reopened().speech_table().frames(0, 2), speech_table(0.7).frames(0, 2))
+
     def test_a_file_of_a_schema_nobody_can_convert_is_refused(self):
         for version in ("1", str(SCHEMA_VERSION + 1), "new"):
             with self.subTest(version=version):
@@ -350,6 +385,28 @@ class InterviewStoreTests(unittest.TestCase):
             InterviewStore.open(self.path, StudySecret(b"s" * 16, b"x" * 32))
 
 
+# The machine transcript as the schemas up to 12 stored it: a word had its
+# other wordings as its eighth field.
+OLD_MACHINE = zlib.compress(
+    json.dumps(
+        {
+            "next_word_id": 3,
+            "next_turn_id": 2,
+            "turns": [
+                {
+                    "id": 1,
+                    "speaker": 1,
+                    "words": [
+                        [1, "Hello,", 0.0, 0.8, 0.9, "speech_model", [1], []],
+                        [2, "Maria.", 1.0, 1.8, 0.9, "speech_model", [2], [["Mary", 0.3]]],
+                    ],
+                }
+            ],
+        }
+    ).encode("utf-8")
+)
+
+
 class ConversionTests(unittest.TestCase):
     """A file of an earlier schema is brought to this one when it is opened."""
 
@@ -369,7 +426,6 @@ class ConversionTests(unittest.TestCase):
             """
             INSERT INTO meta VALUES ('schema', '10');
             INSERT INTO interview VALUES (1, 'Study_AB_3_Anna.m4a', 31.5, 'A guide.', 'Notes.', 'ru');
-            INSERT INTO machine_transcript VALUES (1, x'00');
             INSERT INTO key_archive VALUES (1, x'00', 3);
             INSERT INTO document VALUES (1, 4, 6, 3, 2, 3);
             INSERT INTO turns VALUES (1, 0, 1), (2, 1, 2);
@@ -385,6 +441,7 @@ class ConversionTests(unittest.TestCase):
             """
         )
         old.execute("INSERT INTO meta VALUES ('recording_files', ?)", (json.dumps([recording]),))
+        old.execute("INSERT INTO machine_transcript VALUES (1, ?)", (OLD_MACHINE,))
         old.commit()
         old.close()
 
@@ -446,7 +503,6 @@ class ConversionTests(unittest.TestCase):
             INSERT INTO meta VALUES ('schema', '11');
             INSERT INTO interview VALUES
                 (1, 'one.m4a', 31.5, 'ru', 'Anna', 'anonymization', 'Interview 3', 4, 100.0, 'Interview 3-anonymized.txt');
-            INSERT INTO machine_transcript VALUES (1, x'00');
             INSERT INTO document VALUES (1, 4, 3, 2, 2);
             INSERT INTO turns VALUES (1, 0, 1);
             INSERT INTO words VALUES
@@ -458,6 +514,7 @@ class ConversionTests(unittest.TestCase):
         )
         if places is not None:
             old.execute("INSERT INTO meta VALUES ('recording_files', ?)", (json.dumps(places),))
+        old.execute("INSERT INTO machine_transcript VALUES (1, ?)", (OLD_MACHINE,))
         old.commit()
         old.close()
 
@@ -483,6 +540,34 @@ class ConversionTests(unittest.TestCase):
     def test_a_file_of_schema_11_that_knows_of_no_recording_converts(self):
         self.schema_11(None)
         self.assertEqual(summarize(self.path, self.secret).recording_files, ())
+
+    def test_a_file_of_schema_12_opens_without_its_other_wordings_and_without_a_table(self):
+        old = cipher.create(self.path, self.secret)
+        old.executescript(INTERVIEW_12)
+        old.executescript(
+            """
+            INSERT INTO meta VALUES ('schema', '12');
+            INSERT INTO interview VALUES (1, 31.5, 'ru', 'Anna', 'proofreading', '', NULL, NULL, NULL);
+            INSERT INTO document VALUES (1, 4, 3, 2, 2);
+            INSERT INTO turns VALUES (1, 0, 1);
+            INSERT INTO words VALUES
+                (1, 1, 0, 'Hello,', 0.0, 0.8, 0.9, 'speech_model', '[1]', '[]'),
+                (2, 1, 1, 'Maria.', 1.0, 1.8, 0.9, 'speech_model', '[2]', '[["Mary", 0.3]]');
+            """
+        )
+        old.execute("INSERT INTO machine_transcript VALUES (1, ?)", (OLD_MACHINE,))
+        old.commit()
+        old.close()
+
+        store = InterviewStore.open(self.path, self.secret)
+        self.addCleanup(store.close)
+        interview = store.load()
+        validate(interview)
+        self.assertEqual([turn.text for turn in interview.transcript.turns], ["Hello, Maria."])
+        self.assertEqual(interview.transcript.turns[0].words[1].confidence, 0.9)
+        self.assertEqual(store.machine().turns, interview.transcript.turns)
+        self.assertIsNone(store.speech_table())
+        self.assert_tables_of_a_new_file(store)
 
     def assert_tables_of_a_new_file(self, store):
         fresh = InterviewStore.create(
