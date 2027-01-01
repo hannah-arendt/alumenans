@@ -14,7 +14,9 @@ module reads two things from a table, with one search:
   between frames that are surely blank, and the text of a stretch is its
   most probable wording.
 - `other_wordings` gives what else the model might have written over the
-  frames of one word. Proofreading suggests these.
+  frames of one word. Proofreading suggests these. Such a wording is
+  spelled only when its spelling is asked for, because the spelling takes
+  a search of its own and proofreading suggests few of the wordings.
 
 Both are read from the table as the interview stores it, so the text of a
 transcript is what a later reading of its table gives.
@@ -23,7 +25,8 @@ transcript is what a later reading of its table gives.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Callable, Hashable, Mapping, Sequence
 
 from alumenans.document.speech_table import SpeechTable
@@ -36,6 +39,10 @@ ALTERNATIVE_FLOOR = 0.01
 # and how many pieces of a frame it tries, the most probable ones.
 BEAM_WIDTH = 24
 PIECES_PER_FRAME = 6
+# The search for the other wordings of a word carries more entries. Where
+# the model doubted several letters of a word, its wordings are many and
+# close to each other, and a search of BEAM_WIDTH ends without most of them.
+OTHER_WORDINGS_WIDTH = 100
 # Two texts are one wording if they differ only in case and in these marks.
 # A hyphen and an apostrophe are parts of a word and are not among them.
 FOLDED_MARKS = frozenset('.,?!:;…«»"—')
@@ -55,6 +62,35 @@ class TimedWord:
     text: str
     # How sure the speech model was of the word, from 0 to 1.
     confidence: float | None = None
+
+
+@dataclass(frozen=True)
+class OtherWording:
+    """Another wording that the speech model considered for the frames of
+    a word. It may be several words."""
+
+    # What the wording says: without case, and without the marks at the
+    # edges of its words.
+    text: str
+    # Its probability relative to the wording that is written.
+    share: float
+    # Where the wording was found: the table, the frames, and the wording
+    # as the search has it there.
+    _table: SpeechTable = field(repr=False)
+    _low: int = field(repr=False)
+    _high: int = field(repr=False)
+    _wording: str = field(repr=False)
+
+    @cached_property
+    def spelled(self) -> str | None:
+        """How the model would most probably write the wording: with its
+        capitals and with the marks inside its words, and without the
+        marks at the edges of its words. None if the search for the
+        spelling ends without one."""
+
+        table = self._table
+        sequence = _spelling(table.frames(self._low, self._high), table.blank, _folds(table), self._wording)
+        return None if sequence is None else _without_edges("".join(table.pieces[piece] for piece in sequence))
 
 
 def words(table: SpeechTable) -> list[TimedWord]:
@@ -110,38 +146,39 @@ def words(table: SpeechTable) -> list[TimedWord]:
     return read
 
 
-def other_wordings(table: SpeechTable, start: float, end: float, written: str) -> tuple[tuple[str, float], ...]:
+def other_wordings(table: SpeechTable, start: float, end: float, written: str) -> tuple[OtherWording, ...]:
     """Returns the other wordings that the model considered for the frames
     from `start` to `end`, which are times in seconds. `written` is the
     text that the transcript has there. The wordings are returned most
     probable first, each with its probability relative to the wording of
-    `written`. A wording is given in its most probable spelling, without
-    the marks at the edges of its words, and it may be several words."""
+    `written`.
+
+    Wordings that differ only in the marks at the edges of their words,
+    such as a hyphen after a word that is cut off, are one wording here,
+    and their probabilities are added."""
 
     low = min(len(table), max(0, round(start / table.frame_seconds)))
     high = min(len(table), max(low, round(end / table.frame_seconds)))
     frames = table.frames(low, high)
     folds = _folds(table)
-    # The search tells "word" from " word". Here they are one wording.
+    # The search tells "word" from " word" and from "word-". A group of
+    # such wordings is spelled as the most probable of them.
     found: dict[str, tuple[float, str]] = {}
-    for wording, value in _wordings(frames, table.blank, folds):
-        key = " ".join(wording.split())
+    for wording, value in _wordings(frames, table.blank, folds, OTHER_WORDINGS_WIDTH):
+        key = _without_edges(wording)
         before = found.get(key)
         found[key] = (value, wording) if before is None else (_log_sum(before[0], value), before[1])
-    own = found.pop(" ".join(_folded(written).split()), None)
+    own = found.pop(_without_edges(_folded(written)), None)
     found.pop("", None)
     if not found:
         return ()
     base = own[0] if own is not None else max(value for value, _ in found.values())
     listed = []
-    for value, wording in sorted(found.values(), key=lambda entry: -entry[0]):
+    for text, (value, wording) in sorted(found.items(), key=lambda entry: -entry[1][0]):
         share = math.exp(value - base)
         if share < ALTERNATIVE_FLOOR:
             break
-        sequence = _spelling(frames, table.blank, folds, wording)
-        if sequence is not None:
-            text = "".join(table.pieces[piece] for piece in sequence)
-            listed.append((" ".join(filter(None, map(bare, text.split()))), round(share, 4)))
+        listed.append(OtherWording(text, round(share, 4), table, low, high, wording))
     return tuple(listed)
 
 
@@ -158,11 +195,14 @@ def _text(frames: Sequence[Frame], blank: int, folds: Sequence[str]) -> tuple[in
     return sequence
 
 
-def _wordings(frames: Sequence[Frame], blank: int, folds: Sequence[str]) -> list[tuple[str, float]]:
+def _wordings(
+    frames: Sequence[Frame], blank: int, folds: Sequence[str], width: int = BEAM_WIDTH
+) -> list[tuple[str, float]]:
     """Returns the most probable wordings of some frames, each with its
-    log-probability, most probable first."""
+    log-probability, most probable first. The search carries `width`
+    entries."""
 
-    return _search(frames, blank, "", lambda wording, piece: _longer(wording, folds[piece]))
+    return _search(frames, blank, "", lambda wording, piece: _longer(wording, folds[piece]), width)
 
 
 def _spelling(frames: Sequence[Frame], blank: int, folds: Sequence[str], wording: str) -> tuple[int, ...] | None:
@@ -184,10 +224,11 @@ def _search(
     blank: int,
     start: Hashable,
     longer: Callable,
+    width: int = BEAM_WIDTH,
 ) -> list[tuple]:
     """Searches some frames for their most probable entries (CTC prefix
-    beam search). Returns the entries with their log-probabilities, most
-    probable first.
+    beam search), carrying `width` entries from frame to frame. Returns
+    the entries with their log-probabilities, most probable first.
 
     An entry is whatever `longer` makes of the pieces that are written:
     `longer(entry, piece)` returns the entry that one more piece gives, or
@@ -235,7 +276,7 @@ def _search(
             for value in ends_piece.values():
                 total = _log_sum(total, value)
             totals[entry] = total
-        beams = {entry: tuple(fresh[entry]) for entry in sorted(fresh, key=lambda entry: -totals[entry])[:BEAM_WIDTH]}
+        beams = {entry: tuple(fresh[entry]) for entry in sorted(fresh, key=lambda entry: -totals[entry])[:width]}
     return [(entry, totals[entry]) for entry in beams]
 
 
@@ -308,6 +349,13 @@ def _folded(text: str) -> str:
     wording does not tell apart."""
 
     return "".join(character for character in text.casefold() if character not in FOLDED_MARKS)
+
+
+def _without_edges(text: str) -> str:
+    """Returns a text without the marks at the edges of its words, and
+    with one space between two words."""
+
+    return " ".join(filter(None, map(bare, text.split())))
 
 
 def _folds(table: SpeechTable) -> list[str]:

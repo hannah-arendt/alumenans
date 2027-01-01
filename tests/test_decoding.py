@@ -2,14 +2,16 @@
 
 import math
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
 from alumenans.document.speech_table import SpeechTable
+from alumenans.transcription import decoding
 from alumenans.transcription.decoding import other_wordings, words
 
 BLANK = 0
-PIECES = ("<blk>", " hel", "lo", ",", " Hel", " world", " word", "s", " ", " —")
+PIECES = ("<blk>", " hel", "lo", ",", " Hel", " world", " word", "s", " ", " —", "-")
 SURE = 0.999
 
 
@@ -105,7 +107,11 @@ class ConfidenceTests(unittest.TestCase):
 
 class OtherWordingsTests(unittest.TestCase):
     def others(self, written: str, *frames: dict[int, float]):
-        return other_wordings(table(*frames), 0.0, len(frames) * 0.04, written)
+        """The other wordings of some frames, each as its spelling and
+        its probability relative to the written wording."""
+
+        found = other_wordings(table(*frames), 0.0, len(frames) * 0.04, written)
+        return tuple((other.spelled, other.share) for other in found)
 
     def test_a_sure_word_has_none(self):
         self.assertEqual(self.others("world", {5: SURE}, {BLANK: SURE}), ())
@@ -117,8 +123,23 @@ class OtherWordingsTests(unittest.TestCase):
         # " Hel" or " hel", with or without a comma: all the wording "hello".
         self.assertEqual(self.others("Hello,", {4: 0.5, 1: 0.45}, {2: 0.9}, {3: 0.5, BLANK: 0.4}), ())
 
+    def test_wordings_that_differ_only_in_a_hyphen_at_the_edge_of_a_word_are_one(self):
+        # "world-" counts toward "world" and "word-" toward "word".
+        self.assertEqual(self.others("world", {5: 0.6, 6: 0.3}, {10: 0.5, BLANK: 0.5}), (("word", 0.5),))
+
     def test_the_written_text_may_have_other_case_and_marks_than_the_model_wrote(self):
         self.assertEqual(self.others("«WORLD»!", {5: 0.6, 6: 0.3}, {BLANK: SURE}), (("word", 0.5),))
+
+    def test_a_wording_says_its_text_without_case_before_it_is_spelled(self):
+        found = other_wordings(table({4: 0.6, 1: 0.3}, {2: SURE}, {5: SURE}), 0.0, 0.12, "hello word")
+        self.assertEqual([(other.text, other.spelled) for other in found], [("hello world", "Hello world")])
+
+    def test_the_search_for_other_wordings_is_wider_than_the_search_for_the_text(self):
+        self.assertGreater(decoding.OTHER_WORDINGS_WIDTH, decoding.BEAM_WIDTH)
+        with patch.object(decoding, "_search", wraps=decoding._search) as search:
+            other_wordings(table({5: 0.6, 6: 0.3}, {BLANK: SURE}), 0.0, 0.08, "world")
+        # One search, and none for a spelling that nobody asked for.
+        self.assertEqual([call.args[4] for call in search.call_args_list], [decoding.OTHER_WORDINGS_WIDTH])
 
     def test_a_wording_is_spelled_as_the_model_would_most_probably_write_it(self):
         found = self.others("world", {5: 0.6, 4: 0.25, 1: 0.05}, {BLANK: 0.5, 2: 0.4}, {BLANK: 0.6, 3: 0.3})
@@ -143,8 +164,12 @@ class OtherWordingsTests(unittest.TestCase):
         made = table({5: 0.6, 6: 0.3}, {BLANK: SURE}, {BLANK: SURE}, {1: 0.7, 4: 0.2, 6: 0.1}, {2: SURE})
         first, second = words(made)
         self.assertEqual((first.text, second.text), ("world", "hello"))
-        self.assertEqual(other_wordings(made, first.start, first.end, first.text), (("word", 0.5),))
-        self.assertEqual(other_wordings(made, second.start, second.end, second.text), (("wordlo", 0.1111),))
+
+        def others(word):
+            return [(other.spelled, other.share) for other in other_wordings(made, word.start, word.end, word.text)]
+
+        self.assertEqual(others(first), [("word", 0.5)])
+        self.assertEqual(others(second), [("wordlo", 0.1111)])
 
 
 if __name__ == "__main__":

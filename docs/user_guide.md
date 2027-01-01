@@ -71,7 +71,7 @@ Open a recording, say how many speakers can be heard in it, and click **Transcri
 The speech model makes mistakes. In most cases, you'll need to listen to the whole recording again as you read the transcript and correct the model's mistakes. To make spotting mistakes easier, the app underlines the words that the model was unsure about and the words that are not in its dictionary, and offers suggestions for what to replace them with.
 
 - **Click a word** to hear the recording from there. Select several words to hear them on repeat.
-- **Right-click an underlined word** to see what else the model heard. You can take the suggestion, keep the word as it is, or ask the study to remember the word, so that it is not underlined in any interview again.
+- **Right-click an underlined word** to see what else the model heard. You can take one of the suggestions, keep the word as it is, or ask the study to remember the word, so that it is not underlined in any interview again.
 - **Type in the text** to correct it, as in any editor. Every change is saved at once, and can be undone.
 - **Give the speakers their names**, written as they occur in the conversation. This will help you mask those names consistently during anonymization.
 

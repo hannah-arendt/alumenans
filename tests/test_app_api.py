@@ -759,13 +759,13 @@ class AppApiTests(unittest.TestCase):
         settled(self.session)
 
         (flag,) = self.api.interview_check()["flags"]
-        self.assertEqual((flag["text"], flag["suggestion"]), ("мгазин", "магазин"))
+        self.assertEqual((flag["text"], flag["suggestions"]), ("мгазин", ["магазин"]))
 
         # The table is in the interview file: the suggestion is there
         # again when the interview is opened again.
         self.api.open_interview(self.key())
         (flag,) = self.api.interview_check()["flags"]
-        self.assertEqual(flag["suggestion"], "магазин")
+        self.assertEqual(flag["suggestions"], ["магазин"])
 
     def test_the_checks_run_on_the_transcript_the_application_holds(self):
         self.assertFalse(self.api.interview_check()["ok"])  # nothing is open
@@ -780,7 +780,7 @@ class AppApiTests(unittest.TestCase):
         self.assertEqual(found["revision"], 0)
         self.assertEqual(found["flags"], [{
             "id": "flag-7-7", "span": [7, 7], "text": "мгазин", "score": 0.8,
-            "reasons": ["lexicon", "speech_model"], "suggestion": None,
+            "reasons": ["lexicon", "speech_model"], "suggestions": [],
         }])
 
         # A flag the person dismissed stays away, also after a reopening.

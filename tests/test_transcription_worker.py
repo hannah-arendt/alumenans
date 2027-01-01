@@ -95,7 +95,7 @@ class TranscribeTests(unittest.TestCase):
     def test_a_run_of_marks_after_a_word_becomes_one_mark(self):
         result = self.transcribed(words=[TimedWord(1.0, 2.0, "well.."), TimedWord(12.0, 13.0, "no,,")])
 
-        self.assertEqual([turn.text for turn in result.turns], ["well…", "no,"])
+        self.assertEqual([turn.text for turn in result.turns], ["well...", "no,"])
 
     def test_a_recording_without_words_is_refused(self):
         with self.assertRaises(TranscriptionError):
@@ -177,9 +177,10 @@ class TurnsTests(unittest.TestCase):
 
 class MarksTests(unittest.TestCase):
     def test_two_or_more_full_stops_are_an_ellipsis(self):
-        self.assertEqual(one_mark("well.."), "well…")
-        self.assertEqual(one_mark("uh....."), "uh…")
-        self.assertEqual(one_mark("..and"), "…and")
+        self.assertEqual(one_mark("well.."), "well...")
+        self.assertEqual(one_mark("well..."), "well...")
+        self.assertEqual(one_mark("uh....."), "uh...")
+        self.assertEqual(one_mark("..and"), "...and")
 
     def test_a_mark_that_is_written_twice_is_written_once(self):
         self.assertEqual(one_mark("no,,"), "no,")
@@ -189,7 +190,7 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(one_mark("that.?"), "that?")
         self.assertEqual(one_mark("great!."), "great!")
         self.assertEqual(one_mark("on.,"), "on.")
-        self.assertEqual(one_mark("on..,"), "on…")
+        self.assertEqual(one_mark("on..,"), "on...")
 
     def test_other_marks_and_single_marks_stay(self):
         for text in ("end.", "«roses».", "what?»", "3.5", "uh-,", "so,—", "one.two", "—"):

@@ -113,9 +113,11 @@ class OpenInterviewTests(unittest.TestCase):
         first, second = self.interview.value.transcript.turns[0].words
 
         with patch.object(self.store, "speech_table", wraps=self.store.speech_table) as read:
-            self.assertEqual(self.interview.other_wordings(second), (("ward", 0.5),))
+            (other,) = self.interview.other_wordings(second)
+            self.assertEqual((other.text, other.share, other.spelled), ("ward", 0.5, "ward"))
             self.assertEqual(self.interview.other_wordings(first), ())
-            self.assertEqual(self.interview.other_wordings(second), (("ward", 0.5),))
+            # They are computed once.
+            self.assertIs(self.interview.other_wordings(second)[0], other)
         # The table is read from the file once.
         self.assertEqual(read.call_count, 1)
 

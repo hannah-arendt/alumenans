@@ -1,6 +1,7 @@
 """The proofreading check: two sources of evidence and the policy."""
 
 import unittest
+from types import SimpleNamespace
 
 from alumenans import languages
 from alumenans.document.editing import retext
@@ -24,8 +25,19 @@ RU = languages.get("ru")
 
 
 # The other wordings of the words of the transcript that `heard` made last,
-# by the text of the word.
+# by the text of the word. A wording is given as its spelling and its
+# probability relative to the written one.
 OTHER_WORDINGS: dict[str, tuple] = {}
+
+
+def other_wordings(word):
+    """The other wordings of a word as the speech table would give them:
+    each says its text without case and marks, and is spelled when asked."""
+
+    return [
+        SimpleNamespace(text=spelling.casefold().replace(".", ""), share=share, spelled=spelling)
+        for spelling, share in OTHER_WORDINGS.get(word.text, ())
+    ]
 
 
 def heard(*words):
@@ -44,15 +56,13 @@ def heard(*words):
 
 
 def flagged(transcript, lexicon=None, dismissals=()):
-    """The flags, each as (text, score, sources it rests on, suggestion)."""
+    """The flags, each as (text, score, sources it rests on, suggestions)."""
 
     return [
-        (view["text"], view["score"], view["reasons"], view["suggestion"])
+        (view["text"], view["score"], view["reasons"], view["suggestions"])
         for view in (
             shown(flag, transcript)
-            for flag in check(
-                transcript, lexicon or Lexicon(RU), dismissals, lambda word: OTHER_WORDINGS.get(word.text, ())
-            )
+            for flag in check(transcript, lexicon or Lexicon(RU), dismissals, other_wordings)
         )
     ]
 
@@ -87,22 +97,22 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(flagged(heard(("можно", 0.73), ("сделать", 0.05))), [])
 
     def test_an_unknown_word_is_flagged_however_sure_the_model_was(self):
-        self.assertEqual(flagged(heard(("мжно", 0.99))), [("мжно", 0.25, [LEXICON], None)])
+        self.assertEqual(flagged(heard(("мжно", 0.99))), [("мжно", 0.25, [LEXICON], [])])
 
     def test_an_unknown_word_the_model_doubted_has_the_doubt_as_its_score(self):
         self.assertEqual(
-            flagged(heard(("мжно", 0.4))), [("мжно", 0.6, [LEXICON, SPEECH_MODEL], None)]
+            flagged(heard(("мжно", 0.4))), [("мжно", 0.6, [LEXICON, SPEECH_MODEL], [])]
         )
 
     def test_a_word_a_person_typed_can_be_unknown_but_not_misheard(self):
         transcript, _ = retext(heard(("можно", 0.3), "так"), 1, "мжно так")
-        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
+        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], [])])
         transcript, _ = retext(heard(("мжно", 0.3), "так"), 1, "можно так")
         self.assertEqual(flagged(transcript), [])
 
     def test_capitals_and_marks_count_for_nothing(self):
         self.assertEqual(flagged(heard("Можно,", "«Так»", "—", "2020")), [])
-        self.assertEqual(flagged(heard("Мжно,")), [("Мжно", 0.25, [LEXICON], None)])
+        self.assertEqual(flagged(heard("Мжно,")), [("Мжно", 0.25, [LEXICON], [])])
 
     def test_a_flag_is_the_evidence_of_the_policy_and_rests_on_what_the_sources_said(self):
         (flag,) = check(heard(("мжно", 0.4)), Lexicon(RU))
@@ -147,36 +157,46 @@ class PolicyTests(unittest.TestCase):
 
 
 class SuggestionTests(unittest.TestCase):
-    def test_it_is_the_model_s_most_probable_wording_made_of_known_words(self):
+    def test_they_are_the_model_s_other_wordings_made_of_known_words_most_probable_first(self):
         word = ("контровать", 0.5, [["контроровать", 0.6], ["контролировать", 0.4], ["катать", 0.2]])
         self.assertEqual(
             flagged(heard(word)),
-            [("контровать", 0.5, [LEXICON, SPEECH_MODEL], "контролировать")],
+            [("контровать", 0.5, [LEXICON, SPEECH_MODEL], ["контролировать", "катать"])],
+        )
+
+    def test_there_are_at_most_five(self):
+        others = [["можно", 0.9], ["мощно", 0.8], ["нужно", 0.7], ["важно", 0.6], ["сложно", 0.5], ["нежно", 0.4]]
+        self.assertEqual(
+            flagged(heard(("мжно", 0.5, others)))[0][3], ["можно", "мощно", "нужно", "важно", "сложно"]
         )
 
     def test_it_may_be_several_words_and_keeps_the_model_s_capitals(self):
         word = ("называетсяДождь", 0.9, [["называется Дождь", 0.5]])
-        self.assertEqual(flagged(heard(word))[0][3], "называется Дождь")
+        self.assertEqual(flagged(heard(word))[0][3], ["называется Дождь"])
+
+    def test_a_wording_that_the_model_spells_with_a_mark_inside_a_word_is_not_offered(self):
+        word = ("мжно", 0.5, [["мож.но", 0.9], ["мощно", 0.8]])
+        self.assertEqual(flagged(heard(word))[0][3], ["мощно"])
 
     def test_a_wording_far_less_probable_than_the_written_one_is_not_offered(self):
-        word = ("контровать", 0.5, [["контроровать", 0.6], ["контролировать", 0.09]])
-        self.assertIsNone(flagged(heard(word))[0][3])
+        word = ("контровать", 0.5, [["контроровать", 0.6], ["контролировать", 0.009]])
+        self.assertEqual(flagged(heard(word))[0][3], [])
 
     def test_a_wording_that_only_takes_the_hyphens_out_is_not_offered(self):
         word = ("Очень-очень,", 0.9, [["очень очень", 0.8], ["очень точен", 0.3]])
-        self.assertEqual(flagged(heard(word)), [("Очень-очень", 0.25, [LEXICON], "очень точен")])
+        self.assertEqual(flagged(heard(word)), [("Очень-очень", 0.25, [LEXICON], ["очень точен"])])
 
     def test_a_word_of_the_study_s_vocabulary_can_be_the_suggestion(self):
-        self.assertEqual(flagged(heard(("Морэм", 0.9, [["Марем", 0.3]]))), [("Морэм", 0.25, [LEXICON], None)])
+        self.assertEqual(flagged(heard(("Морэм", 0.9, [["Марем", 0.3]]))), [("Морэм", 0.25, [LEXICON], [])])
         self.assertEqual(
             flagged(heard(("Морэм", 0.9, [["Марем", 0.3]])), Lexicon(RU, [Vocabulary.of(["Марем"])])),
-            [("Морэм", 0.25, [LEXICON], "Марем")],
+            [("Морэм", 0.25, [LEXICON], ["Марем"])],
         )
 
     def test_a_word_a_person_typed_gets_none(self):
         word = ("можно", 0.5, [["мощно", 0.9]])
         transcript, _ = retext(heard(word, "так"), 1, "мжно так")
-        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], None)])
+        self.assertEqual(flagged(transcript), [("мжно", 0.25, [LEXICON], [])])
 
     def test_in_a_language_without_a_dictionary_no_word_is_flagged_as_unknown(self):
         lexicon = Lexicon(languages.Language("xx", same_letters={}))

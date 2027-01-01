@@ -28,6 +28,7 @@ from alumenans.storage.interview_store import Details, InterviewStore
 
 if TYPE_CHECKING:
     from alumenans.document.speech_table import SpeechTable
+    from alumenans.transcription.decoding import OtherWording
 
 
 class StaleRevision(Exception):
@@ -119,7 +120,7 @@ class OpenInterview:
         # and the other wordings that were computed from it, by word.
         self._table: SpeechTable | None = None
         self._table_read = False
-        self._wordings: dict[WordId, tuple[tuple[str, float], ...]] = {}
+        self._wordings: dict[WordId, tuple[OtherWording, ...]] = {}
         self._lock = threading.Lock()
 
     @property
@@ -244,10 +245,9 @@ class OpenInterview:
 
     # -- other wordings ---------------------------------------------------------
 
-    def other_wordings(self, word: Word) -> tuple[tuple[str, float], ...]:
+    def other_wordings(self, word: Word) -> tuple[OtherWording, ...]:
         """Returns the other wordings that the speech model considered
-        for a word of the interview, most probable first, each with its
-        probability relative to the wording that is written. They are
+        for a word of the interview, most probable first. They are
         computed from the table of the speech model when they are first
         asked for, and kept while the interview is open.
 

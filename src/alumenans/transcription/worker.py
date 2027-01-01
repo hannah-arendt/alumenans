@@ -44,7 +44,7 @@ RECOGNITION_END = 0.40
 # The speech model writes a dash where it hears a new utterance begin.
 _DASH = "—"
 # Two or more of the marks that stand after a word, in a row.
-_MARKS = re.compile(r"[.,?!…]{2,}")
+_MARKS = re.compile(r"[.,?!]{2,}")
 
 
 @dataclass(frozen=True)
@@ -136,11 +136,12 @@ def one_mark(text: str) -> str:
 
     The run becomes the strongest of its marks: a question mark or an
     exclamation mark, then an ellipsis, which two or more full stops are,
-    then a full stop, then a comma."""
+    then a full stop, then a comma. An ellipsis is written as three full
+    stops, as a person types it."""
 
     def strongest(run: re.Match) -> str:
-        marks = run.group().replace("..", "…")
-        return next(mark for mark in "?!….," if mark in marks)
+        mark = next(mark for mark in ("?", "!", "..", ".", ",") if mark in run.group())
+        return "..." if mark == ".." else mark
 
     return _MARKS.sub(strongest, text)
 

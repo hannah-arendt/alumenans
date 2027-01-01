@@ -177,9 +177,9 @@ class OutputTests(TemporaryCorpus):
         self.assertFalse(case.table(case.waiting).exists())
         self.assertEqual(corpus.accepted_table(case).frames(0, 200), table.frames(0, 200))
 
-        # The suggestion of a flag is read from the table.
+        # The suggestions of a flag are read from the table.
         (flag,) = json.loads(corpus.run_stage(case, "proofreading"))["flags"]
-        self.assertEqual((flag["text"], flag["suggestion"]), ("Кзани", "Казани"))
+        self.assertEqual((flag["text"], flag["suggestions"]), ("Кзани", ["Казани"]))
 
         # The same transcript again: nothing waits, and no table either.
         case.table(case.waiting).write_bytes(table.content())

@@ -6,13 +6,19 @@
     "lexicon",
     "speech_model"
    ],
-   "score": 0.47,
+   "score": 0.595,
    "span": [
     2,
     2
    ],
-   "suggestion": "что-то",
-   "text": "чё-то"
+   "suggestions": [
+    "что-то",
+    "чё",
+    "что",
+    "ч",
+    "ч что-то"
+   ],
+   "text": "чтоё-то"
   },
   {
    "id": "flag-39-39",
@@ -24,301 +30,399 @@
     39,
     39
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "анонимизировано"
   },
   {
-   "id": "flag-159-159",
+   "id": "flag-163-163",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    159,
-    159
+    163,
+    163
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "соосновательницей"
   },
   {
-   "id": "flag-170-170",
+   "id": "flag-174-174",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    170,
-    170
+    174,
+    174
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "разработчицей"
   },
   {
-   "id": "flag-181-181",
+   "id": "flag-188-188",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    181,
-    181
+    188,
+    188
    ],
-   "suggestion": null,
-   "text": "пла"
+   "suggestions": [],
+   "text": "Digital"
   },
   {
-   "id": "flag-184-184",
+   "id": "flag-189-189",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.368,
+   "score": 0.515,
    "span": [
-    184,
-    184
+    189,
+    189
    ],
-   "suggestion": null,
-   "text": "диiдgital"
+   "suggestions": [],
+   "text": "mркетиing"
   },
   {
-   "id": "flag-185-185",
-   "reasons": [
-    "lexicon",
-    "speech_model"
-   ],
-   "score": 0.385,
-   "span": [
-    185,
-    185
-   ],
-   "suggestion": "маркетинг",
-   "text": "маркетиng"
-  },
-  {
-   "id": "flag-211-211",
+   "id": "flag-216-216",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    211,
-    211
+    216,
+    216
    ],
-   "suggestion": null,
+   "suggestions": [
+    "что-то"
+   ],
    "text": "чё-то"
   },
   {
-   "id": "flag-263-263",
+   "id": "flag-268-268",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    263,
-    263
+    268,
+    268
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "BTB"
   },
   {
-   "id": "flag-306-306",
+   "id": "flag-269-269",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.502,
+   "span": [
+    269,
+    269
+   ],
+   "suggestions": [
+    "А",
+    "ау",
+    "агу",
+    "у",
+    "аг"
+   ],
+   "text": "А-ау"
+  },
+  {
+   "id": "flag-313-313",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    306,
-    306
+    313,
+    313
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "ивент-агентстве"
   },
   {
-   "id": "flag-336-336",
+   "id": "flag-343-343",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    336,
-    336
+    343,
+    343
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "навальнятами"
   },
   {
-   "id": "flag-409-409",
+   "id": "flag-390-390",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.509,
+   "score": 0.484,
    "span": [
-    409,
-    409
+    390,
+    390
    ],
-   "suggestion": null,
-   "text": "фингтенке"
+   "suggestions": [
+    "Зайчиком"
+   ],
+   "text": "Зайчикоым"
   },
   {
-   "id": "flag-441-441",
+   "id": "flag-416-416",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.334,
+   "score": 0.526,
    "span": [
-    441,
-    441
+    416,
+    416
    ],
-   "suggestion": null,
+   "suggestions": [],
+   "text": "финтенке"
+  },
+  {
+   "id": "flag-448-448",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    448,
+    448
+   ],
+   "suggestions": [],
    "text": "ивент-агентстве"
   },
   {
-   "id": "flag-748-748",
+   "id": "flag-464-464",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.39,
+   "span": [
+    464,
+    464
+   ],
+   "suggestions": [
+    "продвижением э",
+    "продвижением",
+    "продвижением ээ",
+    "продвижением эээ",
+    "продвижением э-э"
+   ],
+   "text": "продвижениемэ"
+  },
+  {
+   "id": "flag-746-746",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.549,
+   "span": [
+    746,
+    746
+   ],
+   "suggestions": [
+    "принимала",
+    "принимала э",
+    "принимала ээ",
+    "принимала э-э",
+    "принимала эээ"
+   ],
+   "text": "принимала,э"
+  },
+  {
+   "id": "flag-750-750",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    748,
-    748
+    750,
+    750
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "Google-табличек"
   },
   {
-   "id": "flag-817-817",
+   "id": "flag-819-819",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    817,
-    817
+    819,
+    819
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "ВНЖ"
   },
   {
-   "id": "flag-829-829",
+   "id": "flag-831-831",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    829,
-    829
+    831,
+    831
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "общем-то"
   },
   {
-   "id": "flag-879-879",
+   "id": "flag-881-881",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    879,
-    879
+    881,
+    881
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "Панчево"
   },
   {
-   "id": "flag-900-900",
+   "id": "flag-902-902",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.268,
+   "score": 0.315,
    "span": [
-    900,
-    900
+    902,
+    902
    ],
-   "suggestion": "Сербию я",
+   "suggestions": [
+    "Сербию я",
+    "Сербии"
+   ],
    "text": "Сербии-я"
   },
   {
-   "id": "flag-1037-1037",
-   "reasons": [
-    "lexicon"
-   ],
-   "score": 0.25,
-   "span": [
-    1037,
-    1037
-   ],
-   "suggestion": null,
-   "text": "Панчево"
-  },
-  {
-   "id": "flag-1039-1039",
+   "id": "flag-1010-1010",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.497,
+   "score": 0.553,
    "span": [
-    1039,
-    1039
+    1010,
+    1010
    ],
-   "suggestion": "Можете",
-   "text": "моожете"
+   "suggestions": [
+    "Сербии",
+    "Сербии а",
+    "Сербии аа",
+    "Сербии а-а",
+    "Сербии ааа"
+   ],
+   "text": "Сербии,а"
   },
   {
-   "id": "flag-1051-1051",
+   "id": "flag-1041-1041",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    1051,
-    1051
+    1041,
+    1041
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "Панчево"
   },
   {
-   "id": "flag-1059-1059",
+   "id": "flag-1056-1056",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    1059,
-    1059
+    1056,
+    1056
    ],
-   "suggestion": null,
+   "suggestions": [],
    "text": "Панчево"
   },
   {
-   "id": "flag-1143-1143",
+   "id": "flag-1064-1064",
    "reasons": [
     "lexicon"
    ],
    "score": 0.25,
    "span": [
-    1143,
-    1143
+    1064,
+    1064
    ],
-   "suggestion": null,
+   "suggestions": [],
+   "text": "Панчево"
+  },
+  {
+   "id": "flag-1148-1148",
+   "reasons": [
+    "lexicon"
+   ],
+   "score": 0.25,
+   "span": [
+    1148,
+    1148
+   ],
+   "suggestions": [],
    "text": "ресерчить"
   },
   {
-   "id": "flag-1262-1262",
+   "id": "flag-1176-1176",
    "reasons": [
     "lexicon",
     "speech_model"
    ],
-   "score": 0.507,
+   "score": 0.526,
    "span": [
-    1262,
-    1262
+    1176,
+    1176
    ],
-   "suggestion": "А-а",
-   "text": "А-а,ну"
+   "suggestions": [
+    "Святы",
+    "Свят",
+    "Святой",
+    "Святы и",
+    "Свято"
+   ],
+   "text": "Святый"
+  },
+  {
+   "id": "flag-1259-1259",
+   "reasons": [
+    "lexicon",
+    "speech_model"
+   ],
+   "score": 0.671,
+   "span": [
+    1259,
+    1259
+   ],
+   "suggestions": [
+    "конечно",
+    "конечно та",
+    "конечною",
+    "конечно да",
+    "конечно таю"
+   ],
+   "text": "конечнота"
   }
  ]
 }

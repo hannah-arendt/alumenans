@@ -164,9 +164,9 @@ export async function keepFlag(flag){
   await sendEdit(revision => app.interview_dismiss(revision, [flag.span], "proofreading"));
 }
 
-/* Writes the flag's suggestion in place of the flagged words: the turn is
-   retyped with the suggestion in it. */
-export async function takeSuggestion(flag){
+/* Writes one of the flag's suggestions in place of the flagged words: the
+   turn is retyped with the suggestion in it. */
+export async function takeSuggestion(flag, suggestion){
   await saveTyping();   // what was being typed is saved first
   if (!PROOF.issues.includes(flag)) return;
   // The flag is on the words without the marks around them: a word
@@ -176,7 +176,7 @@ export async function takeSuggestion(flag){
   const whole = texts.slice(flag.first, flag.last + 1).join(" ");
   const at = whole.indexOf(flag.text);
   texts.splice(flag.first, flag.last - flag.first + 1,
-    whole.slice(0, at) + flag.suggestion + whole.slice(at + flag.text.length));
+    whole.slice(0, at) + suggestion + whole.slice(at + flag.text.length));
   const reply = await sendEdit(
     revision => app.interview_retext(revision, turn.id, texts.join(" ")));
   if (reply.ok) PROOF.issues = PROOF.issues.filter(item => item !== flag);
@@ -244,7 +244,8 @@ export function openFlagMenu(event){
   const menu = $("proofMenu");
   menu.innerHTML =
     `<div class="anon-menu-head">${esc(flag.reasons.map(reason => REASONS[reason]()).join(" · "))}</div>` +
-    (flag.suggestion ? `<button type="button" class="proof-menu-suggestion" data-flag-action="take">${esc(flag.suggestion)}</button>` : "") +
+    flag.suggestions.map((suggestion, place) =>
+      `<button type="button" class="proof-menu-suggestion" data-flag-action="take" data-suggestion="${place}">${esc(suggestion)}</button>`).join("") +
     `<button type="button" data-flag-action="keep">${tr("proof.keep")}</button>` +
     (canRemember ? `<button type="button" data-flag-action="remember">${tr("proof.remember")}</button>` : "");
   menu.hidden = false;
@@ -255,7 +256,7 @@ export function openFlagMenu(event){
   menu.querySelectorAll("[data-flag-action]").forEach(button => {
     button.onclick = () => {
       hideFlagMenu();
-      void actions[button.dataset.flagAction](flag);
+      void actions[button.dataset.flagAction](flag, flag.suggestions[button.dataset.suggestion]);
     };
   });
 }
