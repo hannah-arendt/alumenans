@@ -291,8 +291,7 @@ function renderScan(){
     bar.innerHTML = `<b>${esc(ANON.error)}</b>`;
   } else if (ANON.scanning || !ANON.view){
     bar.className = "scan busy";
-    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.running")}</b>
-      <span class="scan-note">${tr("scan.running_note")}</span>`;
+    bar.innerHTML = `<span class="spin"></span><b>${tr("scan.running")}</b>`;
   } else {
     bar.className = "scan";
     bar.innerHTML = "";

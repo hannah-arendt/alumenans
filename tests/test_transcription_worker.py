@@ -88,9 +88,9 @@ class TranscribeTests(unittest.TestCase):
     def test_with_one_speaker_recognition_takes_the_rest_of_the_job(self):
         self.transcribed(speakers=1)
 
-        # Decoding, the search for pauses, recognition; diarization, which
+        # Decoding and recognition report twice each; diarization, which
         # has nothing to do, reports from the end.
-        self.assertEqual(self.reported[4], 1.0)
+        self.assertEqual(self.reported[3], 1.0)
 
     def test_a_run_of_marks_after_a_word_becomes_one_mark(self):
         result = self.transcribed(words=[TimedWord(1.0, 2.0, "well.."), TimedWord(12.0, 13.0, "no,,")])

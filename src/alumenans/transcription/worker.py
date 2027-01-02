@@ -112,7 +112,6 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
         raise TranscriptionError(t("transcription.models_missing"))
 
     samples = audio.decode(paths, _stage(report, 0.0, AUDIO_END))
-    report(t("transcription.finding_pauses"), AUDIO_END)
     speech_ranges = audio.speech_ranges(samples)
     recognized = RECOGNITION_END if speakers > 1 else 1.0
     table = recognition.recognize(samples, speech_ranges, speech, _stage(report, AUDIO_END, recognized))
