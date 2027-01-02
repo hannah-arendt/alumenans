@@ -358,7 +358,7 @@ const marked = name => CSS.highlights.has(name) ? CSS.highlights.get(name).size 
 const flags = () => transcript.PROOF.issues.length;
 const second = transcript.PROOF.turns[1];
 const box = turns.editorOfTurn(second.id);
-note("(the flags)", transcript.PROOF.issues.map(flag => [flag.text, flag.score, flag.suggestion]));
+note("(the flags)", transcript.PROOF.issues.map(flag => [flag.text, flag.score, flag.suggestions]));
 note("every flag is marked at once, also in the turn with the caret",
      [flags() > 1, marked("flag-faint") + marked("flag-plain") === flags()]);
 turns.focusTurn(second.id, 7);

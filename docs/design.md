@@ -259,10 +259,9 @@ class Word:
     # When the word is heard, in seconds.
     start: float
     end: float
-    # How sure the speech model was of the text, and the other wordings
-    # that it considered. Both are dropped when the user retypes the word.
+    # How sure the speech model was of the text. It is dropped when the
+    # user retypes the word.
     confidence: float | None
-    alternatives: tuple[tuple[str, float], ...]
     # Who last changed the letters, and the words of the speech model's
     # transcript that this word comes from.
     author: Author
@@ -385,13 +384,13 @@ Adding a language means adding a pack. `languages.codes()` lists the packs, and 
 
 ## Transcription
 
-Transcription turns the files of a recording into the [turns](#turn) of a transcript. It runs in the [transcriber](#transcriber), which is a [job](#jobs), and its code is in `transcription/`. It has three stages, and each stage is a module:
+Transcription turns the files of a recording into the [turns](#turn) of a transcript. It runs in the [transcriber](#transcriber), which is a [job](#jobs), and its code is in `transcription/`. It has three stages:
 
-1. `audio` decodes the files into samples and finds where someone speaks.
-2. `recognition` turns the speech into words.
+1. `audio` decodes the files into samples.
+2. `recognition` runs the speech model on the samples, which gives a [probability table](#probability-table) for the recording, and `decoding` reads the words from that table.
 3. `diarization` assigns a speaker to every word.
 
-Once all the stages are done, the transcriber joins the words into turns and sends its result to the backend as one message: the duration of the recording, and the turns, each with its speaker and its words. The backend makes the [transcript](#the-transcript) from it (`from_machine_turns`), and words and turns get their identifiers there.
+Once all the stages are done, the transcriber joins the words into turns and sends its result to the backend as one message: the duration of the recording, the turns, each with its speaker and its words, and the probability table. The backend makes the [transcript](#the-transcript) from the turns (`from_machine_turns`), and words and turns get their identifiers there. It stores the table in the interview file, because [proofreading](#flags) reads it later.
 
 A developer can run the transcriber without the window. With `--output` it writes the result to a file:
 
@@ -402,7 +401,7 @@ python -m alumenans.transcription.worker --language ru transcribe recording.m4a 
 We will now look at the transcription stages in more detail.
 
 <p align="center">
-  <img src="img/transcription.svg" width="880" alt="A time axis runs from 0 to 60 seconds, with four rows under it. Speech, found by the audio stage: three ranges, with pauses at 18 and at 43.5 seconds. Chunks, cut by recognition: the first chunk ends at the pause at 18 seconds; the second ends after 20 seconds in the middle of speech, and the third begins 1.2 seconds before that, so the two overlap. Words, read by recognition from each chunk: a row of short bars inside the speech ranges. Turns, from diarization: the same words in four runs, each in the color of its speaker and with the speaker's name under it: speaker 1 until 7 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. The second turn crosses both chunk boundaries, and the third turn crosses the pause at 43.5 seconds.">
+  <img src="img/transcription.svg" width="880" alt="A time axis runs from 0 to 60 seconds, with five rows under it and the name of a step between every two rows. Chunks: four chunks of 20 seconds that begin 16 seconds apart, so that two neighbors share 4 seconds; the fourth goes on past the minute. Step: the speech model. Probability tables, one per chunk: under every chunk, a strip of frames, and in every frame a few cells that are dark where the model gives a piece a high probability. In every overlap, the end of the earlier table and the start of the later table are drawn faint: the table of the recording does not take them. Step: stitching. Probability table of the recording: one strip for the whole minute, with a mark inside every overlap where it passes from the table of one chunk to the table of the next. Step: decoding. Words: a row of short bars over the whole minute. Step: diarization. Turns: the same words in four runs, each in the color of its speaker and with the speaker's name under it: speaker 1 until 7 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. The turns pay no attention to where the chunks begin and end.">
 </p>
 
 ### Audio
@@ -411,39 +410,65 @@ We will now look at the transcription stages in more detail.
 
 **A recording can have several files**, when an interview was interrupted. The files are decoded one after another into one array of samples and transcribed as one conversation, so that "Speaker 1" is the same person in all of them. Every time in a transcript is counted in seconds from the start of the first file.
 
-**A [speech range](#speech-range) is a stretch of the recording in which someone speaks.** A voice activity detector finds the ranges, and a silence of at least 0.6 seconds ends one. Recognition cuts the recording at the silences between them.
+**The silence at the two ends of a recording is left out.** A voice activity detector finds where the first speech begins and where the last speech ends, and the speech model is given only what lies between.
 
 ### Recognition
 
-The speech model is the one that the study's [language pack](#language-packs) names (`Language.speech`). It cannot read a whole recording at once, so `recognition` cuts the recording into [**chunks**](#chunk). You might wonder why we don't use the built-in chunking from onnx-asr, but our experiments show that it's worse on our data: onnx-asr cuts at every short pause, and in spontaneous speech, which has a lot of pauses, this leads to very short chunks; they do not give the model enough context, and it ends up making twice as many errors on our data. Our own chunking algorithm works like this:
+The speech model is the one that the study's [language pack](#language-packs) names (`Language.speech`). It does not return text. It reads a stretch of audio and returns a [**probability table**](#probability-table): for every *frame* of the audio (a frame is 40 ms for the Russian model), a probability for each *piece* of text that may be written there. A piece is a letter, a few letters, a punctuation mark, or the *blank*, which stands for "nothing new here". A model with this kind of output is called a CTC model.
 
-- **It tries to make chunks that are about 20 seconds long.** Minimum is 16 and maximum is 24.
-- **A chunk ends at a pause if there is one.** `plan_chunks` looks for a silence between two speech ranges that lies 16 to 24 seconds after the start of the chunk, and takes the one that is nearest to 20 seconds.
-- **Otherwise the cut goes through speech, and the next chunk starts 1.2 seconds earlier.** The model writes the words next to such a cut unreliably, and both chunks have heard the overlap. `glue_chunk_words` looks for a word that both chunks wrote at about the same time. It takes the words up to that word from the earlier chunk and the words after it from the later chunk.
+Two pieces of work remain:
+
+- **Chunking and stitching.** The model cannot read a whole recording at once. So the recording is cut into chunks, and the tables that the model returns for the chunks are put together into one table for the recording.
+- **Decoding.** The words have to be read from that table.
+
+onnx-asr, the library that runs the model, can do both, but neither works well on our corpus, so we do both ourselves. The next two sections say why. This has two costs:
+
+- **We use private functions of onnx-asr.** The library computes the table and has no public function that returns it. Check those calls in `recognition` when the version of the library changes.
+- **It works only for CTC models.** A language pack can therefore currently name only a CTC model as its speech model.
+
+#### Chunking and stitching
+
+`recognition` cuts the recording into [**chunks**](#chunk) of 20 seconds with 4 seconds of overlap (`plan_chunks`).
+
+**Why not cut at pauses?** It seems better to cut where nobody speaks, so that no word is cut in two, and onnx-asr's own chunking does that. It is worse, for two reasons:
+
+- **Short chunks.** Spontaneous speech has a lot of pauses. A cut at every pause, which is what the library makes, gives very short chunks. They do not give the model enough context, and it makes twice as many errors on our data.
+- **Sentences that are not there.** The model treats the start of its input as the start of a sentence and the end of its input as the end of one, so the first word of a chunk tends to get a capital and the last word a full stop. People pause in the middle of a sentence all the time. In our experiments, 28% of the first words after a cut at a pause had the wrong case and 21% of the words before one had the wrong punctuation mark, against 2% and 3% elsewhere.
+
+**Why an overlap of 4 seconds?** Wherever the cut is, the model writes unreliably near the edges of its input: the words for about 1 second, and capitals and punctuation for about 2 seconds. With an overlap of 4 seconds, every moment of the recording is at least 2 seconds inside some chunk. The overlap costs about 20% more recognition time.
+
+**Stitching** makes the probability table of the recording from the tables of the chunks, and `joining.py` does it. For the frames of an overlap, we take frames from the earlier chunk up to some point and from the later chunk after it. Because the model can time emitted pieces slightly differently, we need to align the two chunks first. We do this using a variant of [Dynamic Time Warping](https://en.wikipedia.org/wiki/Dynamic_time_warping): two frames match if their probabilities are alike, and a blank frame may be left out at no cost.
+
+**Why not stitch the words?** The alternative is to decode every chunk first and then to look for a word that both chunks wrote. In our experiments it gives the same words. But it ties chunking to decoding. Stitching the tables uses nothing but the tables: no words and nothing of the language. And decoding gets one table and never learns where the chunks were. So **the probability table of the recording is the boundary between the two**, and each side can change without the other. The [interview file](#what-the-files-hold) keeps that table.
 
 #### Decoding the model's output
 
-A speech model does not return text. For every frame of a chunk (a frame is a short piece of the audio, 40 ms for the Russian model), it returns a probability for each piece of text that may be heard there: a letter, a few letters, a punctuation mark, or nothing new. [**Decoding**](#decoding) is going from those probabilities to a sequence of words, and `decoding.py` does that.
+[**Decoding**](#decoding) is reading the words from the probability table, and `decoding.py` does it.
 
-onnx-asr has a decoder in its public interface. It is a greedy decoder: it takes the most probable piece of every frame, and returns the text that those pieces make, with the time and a confidence of every piece. We could use it, but it has two problems.
+The simple way is greedy: take the most probable piece of every frame, merge every run of frames that hold the same piece, and drop the blanks. A blank between two frames of the same piece keeps them apart, and that is how a double letter is written. onnx-asr's decoder works this way. It goes wrong in two ways.
 
-**First, its confidence does not measure what we need.** [Proofreading](#flags) points the user to the words that the model doubted, so the confidence of a word should say how much the model doubted which word was said. The number that the library returns mixes other things into that:
+**The most probable path does not write the most probable text.** A *path* is one choice of a piece for every frame, and the *sequence* of pieces that it writes is what is left after the merging. Many paths write the same sequence, and the probability of a sequence is the sum over all of them. Say someone draws out the vowel of "no", and the model gives this to the three frames after the `n`:
 
-- It multiplies the probabilities of a piece over all the frames in which the piece is heard, so a sound that is held long looks doubtful.
-- It counts punctuation and capital letters, so a word looks doubtful when the model was only unsure whether a comma follows it, or whether to capitalize it.
+| Frame | 1 | 2 | 3 |
+|---|---|---|---|
+| `o` | 0.6 | 0.45 | 0.6 |
+| blank | 0.4 | 0.55 | 0.4 |
 
-So we compute the confidence ourselves, as a number from 0 to 1. Every piece of the word is taken at the frame where the model was most sure of it. A capital and a small letter count as the same piece, and punctuation does not count. The confidence of the word is that of its least certain piece. In our experiments this put 45% of the wrong words among the most doubtful words, where a confidence made from the library's number put 32% there.
+The greedy path is `o`, blank, `o`, which writes "noo". It is the only path that writes two letters, and its probability is 0.6 × 0.55 × 0.6 ≈ 0.20. Six paths write one `o` (`o o o`, `o o _`, `_ o o`, `o _ _`, `_ o _`, `_ _ o`), and together they have 0.71. So "no" is more than three times as probable as "noo", but the greedy decoder writes "noo".
 
-**Second, a greedy decoder discards most of what the model said.** The model also gave probabilities to the readings that were not chosen, and where the chosen word is wrong, the right one is often among them: in our experiments, for about a third of the wrong words it was among the five most probable other readings. These other readings are what proofreading offers as suggestions. We call them the [**alternatives**](#alternative) of a word, and each is kept with its probability relative to the wording that was written.
+**The most probable sequence does not say the most probable word.** The model also writes capitals and punctuation, and it is often surer of the word than of those. Say it gives these probabilities to five sequences:
 
-For one kind of speech model, a CTC model, the alternatives are easy to get. Such a model scores every frame independently of what it wrote before, so its output is one table, with a row for every frame and a column for every piece, and the probability of any other wording can be computed from that table. So for CTC models we wrote our own decoder. It reads the words from the table as the greedy decoder does, and then runs a beam search over the frames of every word, which finds the most probable other wordings of those frames.
+| `Will` | `Well,` | `well,` | `Well` | `well` |
+|---|---|---|---|---|
+| 0.30 | 0.25 | 0.20 | 0.15 | 0.10 |
 
-For every word, decoding returns the text, the time, the confidence and the alternatives. A word starts at the frame of its first piece and lasts until the next word starts. All of this is stored with the [word](#the-transcript), because the model's output exists only during transcription.
+The most probable sequence is `Will`. But four of the five sequences say "well", with 0.70 between them. We call what a sequence says, whatever its case and its punctuation marks, its [**wording**](#wording).
 
-Our own decoder has two costs:
+**So the text that we want is the most probable wording, written as its most probable sequence:** `Well,` in the example. We find both with a beam search (`_search`). It goes through the frames in order and carries the 24 most probable candidates from frame to frame, each with the total probability of all the paths that lead to it. A first search has wordings as its candidates. A second search, which follows only the sequences that say the chosen wording, finds the sequence to write.
 
-- **It uses private functions of onnx-asr.** The library computes the table and has no public function that returns it. Check those calls in `recognition` when the version of the library changes.
-- **It works only for CTC models.** A language pack can therefore name only a CTC model as its speech model, and both packs do. We expect to support other kinds of model later, with another way of getting their alternatives.
+**The same search gives the alternatives for proofreading.** Run over the frames of one word, the search for wordings returns what else the model considered there, each with its probability relative to the wording that was written. We call these the [**alternatives**](#alternative) of the word, and [proofreading](#flags) suggests them. The backend computes them from the interview's probability table when proofreading asks for them (`OpenInterview.other_wordings`). This is the main reason for storing the probability table in the interview file.
+
+For every word, decoding returns its text, its time and a confidence. A word starts at the frame of its first piece and lasts until the next word starts.
 
 ### Speakers
 
@@ -474,7 +499,7 @@ Neither step lowers the objective, so the algorithm converges, but like k-means 
 
 A turn is a run of words with one speaker, and the transcriber joins the words into turns (`turns_of` in `worker.py`). The user can later manually break up monologues into multiple turns, but transcription never does so automatically. As a consequence, a recording with one speaker is one turn, and no voice model is loaded for it.
 
-The speech model sometimes writes a dash where it hears a new utterance begin. `turns_of` drops such a dash, because the turn already says who speaks. This is the only place where transcription changes the text that the model wrote.
+Transcription changes the text that decoding wrote in two places, both in `worker.py`. The most probable sequence sometimes has a run of punctuation marks after a word, such as two full stops after a word that is cut off, or a comma twice. `one_mark` writes such a run as one mark: `well..` becomes `well...`, and `no,,` becomes `no,`. And the speech model sometimes writes a dash where it hears a new utterance begin. `turns_of` drops such a dash, because the turn already says who speaks.
 
 ## Proofreading
 
@@ -530,7 +555,7 @@ Flags are computed in two stages (see the [hints](#hints) section):
 
 **Every decision is in the policy.** A source never decides anything, and every threshold is a constant next to `flags`. So a change to how proofreading behaves is a change to one function, and a new signal is a new source.
 
-The current policy is that any word not in the lexicon gets a flag (and its score depends on the model's doubt). Suggestions are drawn from the model's alternative hearings that are known to the lexicon, and only the most probable of those is shown.
+The current policy is that any word not in the lexicon gets a flag (and its score depends on the model's doubt). Suggestions are drawn from the [alternatives](#alternative) of the word that are made of words of the lexicon, and the five most probable of those are shown.
 
 ### What the user does with a flag
 
@@ -683,7 +708,7 @@ The backend keeps a study in encrypted SQLite files in the study folder: one [**
 | File | Contents |
 |---|---|
 | Study file | The study's title, the language of its recordings, its vocabulary, and a record of each interview that was deleted after its anonymized text had been saved. |
-| Interview file | The paths to its recording files. The original transcript the transcriber returned, which is never changed. The interview as it is now: its turns and annotations. The interview's name, the tab that it was left on, and what of it was exported. |
+| Interview file | The paths to its recording files. The original transcript the transcriber returned, which is never changed, and the [probability table](#probability-table) that it was read from. The interview as it is now: its turns and annotations. The interview's name, the tab that it was left on, and what of it was exported. |
 
 Recording paths are stored in one of two ways. A file in the study folder, or under it, is stored by its relative path from that folder, so that the folder can be moved together with its recordings. Any other file is stored by its absolute path.
 
@@ -873,10 +898,12 @@ Terms used throughout this guide, each with the place in the code where it lives
 - <a id="step"></a>**step**: one change to the open interview. It is saved at once and can be undone.
 - <a id="revision"></a>**revision**: the number of the current interview. It grows with every step, and the frontend sends it with every step that it asks for.
 - <a id="language-pack"></a>**language pack**: everything that the backend knows about one recording language. It builds one `Language`. `languages/`
-- <a id="speech-range"></a>**speech range**: a stretch of a recording in which someone speaks, between two silences. `transcription/audio.py`
-- <a id="chunk"></a>**chunk**: a stretch of 16 to 24 seconds of a recording, which the speech model reads at once. `transcription/recognition.py`
-- <a id="decoding"></a>**decoding**: going from the probabilities that the speech model returns to a sequence of words. `transcription/decoding.py`
-- <a id="alternative"></a>**alternative**: another wording that the speech model considered for the audio of a word, with its probability relative to the wording that was written.
+- <a id="chunk"></a>**chunk**: a stretch of 20 seconds of a recording, which the speech model reads at once. Two neighboring chunks overlap by 4 seconds. `transcription/recognition.py`
+- <a id="probability-table"></a>**probability table**: what the speech model returns for a stretch of audio: for every frame, a probability for each piece of text that may be written there. The interview file keeps the table of the whole recording. `SpeechTable` in `document/speech_table.py`
+- <a id="stitching"></a>**stitching**: making the probability table of a recording from the tables of its chunks. `transcription/joining.py` (the code calls it "joining")
+- <a id="decoding"></a>**decoding**: reading the words of a recording from its probability table. `transcription/decoding.py`
+- <a id="wording"></a>**wording**: what a text says, whatever its capitals and its punctuation marks. `Well,` and `well` are one wording.
+- <a id="alternative"></a>**alternative**: another wording that the speech model considered for the audio of a word, with its probability relative to the wording that was written. Alternatives are computed from the probability table and are not stored. (The code calls them "other wordings".)
 - <a id="diarization"></a>**diarization**: telling the voices of a recording apart, which says who speaks each word. `transcription/diarization.py`
 - <a id="lexicon"></a>**lexicon**: everything that the app takes to be a word of the study's language: the dictionary, the fillers and the vocabularies. `lexicon.py`
 - <a id="vocabulary"></a>**vocabulary**: a list of words and names that the dictionary lacks. An entry may say which category of personal data it names. `Vocabulary` in `lexicon.py`

@@ -45,10 +45,6 @@ class Word:
     author: Author = Author.SPEECH_MODEL
     # The machine words this one descends from; empty if typed from nothing.
     origin: tuple[WordId, ...] = ()
-    # The speech model's other wordings for this word's stretch of audio,
-    # most probable first, each with its probability relative to the
-    # wording written. Empty once the letters were retyped.
-    alternatives: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,10 +217,8 @@ def from_machine_turns(turns: Sequence[Mapping]) -> Transcript:
 
     Takes the turns of the transcription result: each with `speaker` and
     `words`, each word with `text`, `start`, `end` and optionally
-    `confidence` and `alternatives`. Turns without words are dropped. A
-    word entry that holds several words is split, and its time divided by
-    letter count; the alternatives were for the whole entry and are not
-    kept."""
+    `confidence`. Turns without words are dropped. A word entry that holds
+    several words is split, and its time divided by letter count."""
 
     built: list[Turn] = []
     word_id = 1
@@ -239,17 +233,9 @@ def from_machine_turns(turns: Sequence[Mapping]) -> Transcript:
             end = max(start, _seconds(raw.get("end")))
             confidence = raw.get("confidence")
             confidence = None if confidence is None else float(confidence)
-            alternatives = (
-                tuple((str(other), float(share)) for other, share in raw.get("alternatives") or ())
-                if len(texts) == 1
-                else ()
-            )
             for text, (left, right) in zip(texts, divide_time(start, end, texts)):
                 words.append(
-                    Word(
-                        word_id, text, left, right, confidence,
-                        Author.SPEECH_MODEL, (word_id,), alternatives,
-                    )
+                    Word(word_id, text, left, right, confidence, Author.SPEECH_MODEL, (word_id,))
                 )
                 word_id += 1
                 floor = left

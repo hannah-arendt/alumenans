@@ -11,8 +11,9 @@ the same transcript. An edit that does not fit the transcript raises
 The rules for words, when a run of n old words becomes m new ones:
 
 * n = m: the words keep their identity and their time. A word whose letters
-  changed loses the speech model's confidence and its alternatives; a
-  change of case or punctuation alone does not.
+  changed loses the speech model's confidence, and with it the other
+  wordings that the model considered; a change of case or punctuation alone
+  does not.
 * n ≠ m, both at least 1: the new words are new. They share the time from
   the start of the first old word to the end of the last, in proportion to
   their letter count.
@@ -343,7 +344,7 @@ class _Rewrite:
             return word
         if letters(text) == letters(word.text):
             return replace(word, text=text)
-        return replace(word, text=text, confidence=None, author=Author.HUMAN, alternatives=())
+        return replace(word, text=text, confidence=None, author=Author.HUMAN)
 
     def _instead_of(self, old: Sequence[Word], texts: Sequence[str], ceiling: float) -> list[Word]:
         start = old[0].start

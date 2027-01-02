@@ -232,6 +232,126 @@ CREATE TABLE speakers (
 );
 """
 
+# Interview file, schema 12.
+INTERVIEW_12 = """
+CREATE TABLE meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- The transcript as transcription returned it, compressed. One row.
+CREATE TABLE machine_transcript (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    content BLOB NOT NULL
+);
+
+-- The counters of the interview value. One row.
+CREATE TABLE document (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    revision         INTEGER NOT NULL,
+    next_word_id     INTEGER NOT NULL,
+    next_turn_id     INTEGER NOT NULL,
+    next_entity_id   INTEGER NOT NULL
+);
+
+CREATE TABLE turns (
+    id      INTEGER PRIMARY KEY,
+    ordinal INTEGER NOT NULL,
+    speaker INTEGER NOT NULL
+);
+
+CREATE TABLE words (
+    id         INTEGER PRIMARY KEY,
+    turn_id    INTEGER NOT NULL REFERENCES turns (id) ON DELETE CASCADE,
+    ordinal    INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    start      REAL NOT NULL,
+    end        REAL NOT NULL,
+    confidence REAL,
+    author     TEXT NOT NULL,
+    origin     TEXT NOT NULL, -- machine word identifiers, as a JSON list
+    alternatives TEXT NOT NULL -- [wording, relative probability] pairs, as a JSON list
+);
+
+CREATE INDEX words_by_turn ON words (turn_id, ordinal);
+
+-- What is known about the interview besides its transcript. One row.
+CREATE TABLE interview (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    duration    REAL NOT NULL,  -- of the recording, in seconds
+    language    TEXT NOT NULL,  -- the code of the language it is recorded in
+    name        TEXT NOT NULL,  -- what the user calls the interview
+    stage       TEXT NOT NULL,  -- the tab it was left on
+    -- What the files written for others call it, and the anonymized text
+    -- as it was last saved: at which revision, when, under which file name.
+    export_name       TEXT NOT NULL,
+    exported_revision INTEGER,
+    exported_at       REAL,
+    exported_file     TEXT
+);
+
+-- Where the files of the recording are, in their order.
+CREATE TABLE recording_files (
+    ordinal  INTEGER PRIMARY KEY,
+    -- 1: the file is in the folder of this interview file, or under it,
+    -- and `path` is its path from that folder, with forward slashes.
+    -- 0: the file is elsewhere, and `path` is its whole path.
+    in_study INTEGER NOT NULL,
+    path     TEXT NOT NULL
+);
+
+-- The annotations. Their words and turns are checked when the interview is
+-- built, not by the database: an edit deletes and rewrites a turn's words.
+
+-- A person, organization or place that the interview names.
+CREATE TABLE entities (
+    id        INTEGER PRIMARY KEY,
+    category  TEXT NOT NULL,
+    masked    INTEGER NOT NULL, -- 0: left visible
+    pseudonym TEXT,             -- the one the person typed; NULL: worked out
+    name      TEXT              -- what the person calls it, if anything
+);
+
+-- A run of words that names an entity.
+CREATE TABLE mentions (
+    first_word INTEGER PRIMARY KEY,
+    last_word  INTEGER NOT NULL,
+    entity     INTEGER NOT NULL REFERENCES entities (id)
+);
+
+-- A run of words that the person moved out of an entity.
+CREATE TABLE aparts (
+    first_word INTEGER NOT NULL,
+    last_word  INTEGER NOT NULL,
+    entity     INTEGER NOT NULL REFERENCES entities (id),
+    PRIMARY KEY (first_word, last_word, entity)
+);
+
+-- A run of words the program pointed at, where the person said no: to a
+-- proofreading flag, or to personal data.
+CREATE TABLE dismissals (
+    first_word INTEGER NOT NULL,
+    last_word  INTEGER NOT NULL,
+    of         TEXT NOT NULL,
+    PRIMARY KEY (first_word, last_word, of)
+);
+
+-- The turns at which a new topic begins, each with an optional title.
+CREATE TABLE topic_marks (
+    turn_id INTEGER PRIMARY KEY,
+    title   TEXT NOT NULL
+);
+
+-- A speaker's real name, the entity it names, if the person said which,
+-- and the entities the person moved it out of.
+CREATE TABLE speakers (
+    speaker INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL,
+    entity  INTEGER REFERENCES entities (id),
+    apart   TEXT NOT NULL -- entity identifiers, as a JSON list
+);
+"""
+
 # Study file, schema 3 (the first whose files are converted).
 STUDY_3 = """
 CREATE TABLE IF NOT EXISTS meta (

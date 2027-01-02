@@ -13,14 +13,23 @@ from unittest.mock import patch
 import numpy as np
 
 from alumenans import jobs
+from alumenans.document.speech_table import SpeechTable, from_json
 from alumenans.i18n import t
 from alumenans.models import Model, Speech
 from alumenans.transcription import TranscriptionError
 from alumenans.transcription.decoding import TimedWord
-from alumenans.transcription.worker import build_parser, transcribe, turns_of
+from alumenans.transcription.worker import build_parser, one_mark, transcribe, turns_of
 
 SPEECH = Speech(Model("a-speech-model"), "a-speech-model")
-WORDS = [TimedWord(1.0, 2.0, "Вопрос?", 0.9, (("вопрос", 0.5),)), TimedWord(12.0, 13.0, "Ответ.")]
+WORDS = [TimedWord(1.0, 2.0, "Вопрос?", 0.9), TimedWord(12.0, 13.0, "Ответ.")]
+# The table of the speech model for a recording of three frames.
+TABLE = SpeechTable.of(
+    [np.log(np.asarray([[0.9, 0.1], [0.4, 0.6], [0.9, 0.1]], dtype=np.float32))],
+    model="a-speech-model",
+    pieces=("<blk>", " a"),
+    blank=0,
+    frame_seconds=0.04,
+)
 SPEAKERS = [1, 2]
 
 
@@ -45,7 +54,8 @@ class TranscribeTests(unittest.TestCase):
             patch("alumenans.transcription.worker.models.missing", return_value=[]),
             patch("alumenans.transcription.worker.audio.decode", halfway(np.zeros(30 * 16_000, dtype=np.float32))),
             patch("alumenans.transcription.worker.audio.speech_ranges", return_value=[(0.0, 30.0)]),
-            patch("alumenans.transcription.worker.recognition.recognize", halfway(words)),
+            patch("alumenans.transcription.worker.recognition.recognize", halfway(TABLE)),
+            patch("alumenans.transcription.worker.decoding.words", return_value=words),
             patch("alumenans.transcription.worker.diarization.diarize", halfway(SPEAKERS)),
         ):
             return transcribe(
@@ -62,8 +72,9 @@ class TranscribeTests(unittest.TestCase):
         )
         self.assertEqual(
             result["turns"][0]["words"],
-            [{"start": 1.0, "end": 2.0, "text": "Вопрос?", "confidence": 0.9, "alternatives": (("вопрос", 0.5),)}],
+            [{"start": 1.0, "end": 2.0, "text": "Вопрос?", "confidence": 0.9}],
         )
+        self.assertEqual(from_json(result["table"]).frames(0, 3), TABLE.frames(0, 3))
         # It can be sent as JSON.
         json.dumps(result)
 
@@ -77,9 +88,14 @@ class TranscribeTests(unittest.TestCase):
     def test_with_one_speaker_recognition_takes_the_rest_of_the_job(self):
         self.transcribed(speakers=1)
 
-        # Decoding, the search for pauses, recognition; diarization, which
+        # Decoding and recognition report twice each; diarization, which
         # has nothing to do, reports from the end.
-        self.assertEqual(self.reported[4], 1.0)
+        self.assertEqual(self.reported[3], 1.0)
+
+    def test_a_run_of_marks_after_a_word_becomes_one_mark(self):
+        result = self.transcribed(words=[TimedWord(1.0, 2.0, "well.."), TimedWord(12.0, 13.0, "no,,")])
+
+        self.assertEqual([turn.text for turn in result.turns], ["well...", "no,"])
 
     def test_a_recording_without_words_is_refused(self):
         with self.assertRaises(TranscriptionError):
@@ -157,6 +173,28 @@ class TurnsTests(unittest.TestCase):
 
         self.assertEqual(said(turns), [(1, "Вопрос?"), (2, "Ответ — это да. Угу."), (1, "Ясно.")])
         self.assertEqual(turns[1].start, 2.2)
+
+
+class MarksTests(unittest.TestCase):
+    def test_two_or_more_full_stops_are_an_ellipsis(self):
+        self.assertEqual(one_mark("well.."), "well...")
+        self.assertEqual(one_mark("well..."), "well...")
+        self.assertEqual(one_mark("uh....."), "uh...")
+        self.assertEqual(one_mark("..and"), "...and")
+
+    def test_a_mark_that_is_written_twice_is_written_once(self):
+        self.assertEqual(one_mark("no,,"), "no,")
+
+    def test_of_marks_that_differ_the_strongest_is_kept(self):
+        self.assertEqual(one_mark("tell?."), "tell?")
+        self.assertEqual(one_mark("that.?"), "that?")
+        self.assertEqual(one_mark("great!."), "great!")
+        self.assertEqual(one_mark("on.,"), "on.")
+        self.assertEqual(one_mark("on..,"), "on...")
+
+    def test_other_marks_and_single_marks_stay(self):
+        for text in ("end.", "«roses».", "what?»", "3.5", "uh-,", "so,—", "one.two", "—"):
+            self.assertEqual(one_mark(text), text)
 
 
 class CommandLineTests(unittest.TestCase):

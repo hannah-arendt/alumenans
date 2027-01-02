@@ -424,7 +424,6 @@ select.proof-speaker{max-width:100%; text-overflow:ellipsis}
 .scan.busy{background:#E7EAF2; border-left:3px solid var(--org)}
 .scan.done{background:#E6EDE4; border-left:3px solid #4A6B2A}
 .scan .tick{color:#4A6B2A; font-weight:700}
-.scan-note{color:var(--ink-soft); font-size:12.5px}
 
 
 /* ---------- the chips: one occurrence each ---------- */

@@ -1,13 +1,14 @@
 """The process that transcribes one recording: it takes the recording
-through the stages of the package and joins the recognized words into turns.
+through the stages of the package, reads the words from the table of the
+speech model and joins them into turns.
 
     python -m alumenans.transcription.worker --language ru transcribe rec.m4a
 
 It reports as a job does (see `alumenans.jobs`): JSON lines on standard
-output. The transcript is sent in the "result" message and is not written to
-a file, so that no unencrypted copy of the interview is left on disk. With
-`--output`, for use from the command line, it is written to that file
-instead.
+output. The transcript and the table are sent in the "result" message and
+are not written to a file, so that no unencrypted copy of the interview is
+left on disk. With `--output`, for use from the command line, they are
+written to that file instead.
 """
 
 from __future__ import annotations
@@ -16,18 +17,20 @@ import argparse
 import json
 import logging
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Sequence
 
 from alumenans import jobs, languages, media, models
+from alumenans.document.speech_table import SpeechTable
 from alumenans.i18n import t
 from alumenans.media import MediaError
 from alumenans.models import Speech
 from alumenans.text import ends_sentence
 from alumenans.transcription import MAX_SPEAKERS, MIN_SPEAKERS, Report, TranscriptionError
-from alumenans.transcription import audio, diarization, recognition
+from alumenans.transcription import audio, decoding, diarization, recognition
 from alumenans.transcription.audio import SAMPLE_RATE
 from alumenans.transcription.decoding import TimedWord
 
@@ -40,6 +43,8 @@ AUDIO_END = 0.05
 RECOGNITION_END = 0.40
 # The speech model writes a dash where it hears a new utterance begin.
 _DASH = "—"
+# Two or more of the marks that stand after a word, in a row.
+_MARKS = re.compile(r"[.,?!]{2,}")
 
 
 @dataclass(frozen=True)
@@ -65,10 +70,12 @@ class Turn:
 @dataclass(frozen=True)
 class Transcription:
     """What a transcription gives: the duration of the recording, in
-    seconds, and its turns."""
+    seconds, its turns, and the table of the speech model that the words
+    were read from."""
 
     duration: float
     turns: tuple[Turn, ...]
+    table: SpeechTable
 
     def as_json(self) -> dict:
         """Returns the transcription as it is sent to the app and written
@@ -77,6 +84,7 @@ class Transcription:
 
         return {
             "duration": self.duration,
+            "table": self.table.as_json(),
             "turns": [
                 {
                     "speaker": turn.speaker,
@@ -104,10 +112,10 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
         raise TranscriptionError(t("transcription.models_missing"))
 
     samples = audio.decode(paths, _stage(report, 0.0, AUDIO_END))
-    report(t("transcription.finding_pauses"), AUDIO_END)
     speech_ranges = audio.speech_ranges(samples)
     recognized = RECOGNITION_END if speakers > 1 else 1.0
-    words = recognition.recognize(samples, speech_ranges, speech, _stage(report, AUDIO_END, recognized))
+    table = recognition.recognize(samples, speech_ranges, speech, _stage(report, AUDIO_END, recognized))
+    words = [replace(word, text=one_mark(word.text)) for word in decoding.words(table)]
     if not words:
         raise TranscriptionError(t("transcription.no_text"))
     said_by = diarization.diarize(samples, words, speakers, _stage(report, recognized, 1.0))
@@ -115,7 +123,26 @@ def transcribe(sources: Sequence[Path], speech: Speech, speakers: int, report: R
     if not turns:
         # Every word was a dash that opens an utterance.
         raise TranscriptionError(t("transcription.no_text"))
-    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns))
+    return Transcription(len(samples) / SAMPLE_RATE, tuple(turns), table)
+
+
+def one_mark(text: str) -> str:
+    """Returns the text of a word with every run of marks after it written
+    as one mark. The speech model writes two full stops after a word that
+    is cut off, where people write an ellipsis, and the most probable
+    spelling of a wording sometimes has a mark twice ("no,,") or two marks
+    that say different things ("tell?.").
+
+    The run becomes the strongest of its marks: a question mark or an
+    exclamation mark, then an ellipsis, which two or more full stops are,
+    then a full stop, then a comma. An ellipsis is written as three full
+    stops, as a person types it."""
+
+    def strongest(run: re.Match) -> str:
+        mark = next(mark for mark in ("?", "!", "..", ".", ",") if mark in run.group())
+        return "..." if mark == ".." else mark
+
+    return _MARKS.sub(strongest, text)
 
 
 def turns_of(words: Sequence[TimedWord], speakers: Sequence[int]) -> list[Turn]:

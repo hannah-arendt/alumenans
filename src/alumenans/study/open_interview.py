@@ -14,7 +14,7 @@ import threading
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import TYPE_CHECKING, Callable, Sequence
 
 from alumenans.anonymization import groups, masking
 from alumenans.anonymization.findings import Evidence, detect, open_findings
@@ -22,9 +22,13 @@ from alumenans.anonymization.groups import Group
 from alumenans.document import interview as actions
 from alumenans.document.editing import EditError
 from alumenans.document.interview import EntityId, Hint, Interview
-from alumenans.document.transcript import Span, Transcript, TurnId
+from alumenans.document.transcript import Span, Transcript, TurnId, Word, WordId
 from alumenans.languages import Language
 from alumenans.storage.interview_store import Details, InterviewStore
+
+if TYPE_CHECKING:
+    from alumenans.document.speech_table import SpeechTable
+    from alumenans.transcription.decoding import OtherWording
 
 
 class StaleRevision(Exception):
@@ -88,7 +92,9 @@ class Update:
 
 class OpenInterview:
     """An interview that is open for work: the current `Interview`, the
-    open interview file, and the undo history.
+    open interview file, the undo history, and what was computed for the
+    interview and is not stored: the findings of personal data and the
+    other wordings of words.
 
     It may be used from several threads: every method lets one caller in
     at a time.
@@ -110,6 +116,13 @@ class OpenInterview:
         # The findings of the last search for personal data, with the
         # transcript that was searched.
         self._found: tuple[Transcript, list[Evidence]] | None = None
+        # The table of the speech model, once it was read from the file,
+        # with the time at which the speech model heard each of its words,
+        # and the other wordings that were computed from the table, by word.
+        self._table: SpeechTable | None = None
+        self._table_read = False
+        self._heard: dict[WordId, tuple[float, float]] = {}
+        self._wordings: dict[WordId, tuple[OtherWording, ...]] = {}
         self._lock = threading.Lock()
 
     @property
@@ -231,6 +244,42 @@ class OpenInterview:
 
         with self._lock:
             return self._restore(self._redo, self._undo)
+
+    # -- other wordings ---------------------------------------------------------
+
+    def other_wordings(self, word: Word) -> tuple[OtherWording, ...]:
+        """Returns the other wordings that the speech model considered
+        for a word of the interview, most probable first. They are
+        computed from the table of the speech model when they are first
+        asked for, and kept while the interview is open.
+
+        A word has none if the user changed its letters, and no word has
+        any if the interview has no table."""
+
+        if word.confidence is None:
+            return ()
+        with self._lock:
+            if not self._table_read:
+                self._table, self._table_read = self._store.speech_table(), True
+                if self._table is not None:
+                    self._heard = {heard.id: (heard.start, heard.end) for heard in self._store.machine().words()}
+            table = self._table
+            found = self._wordings.get(word.id)
+        if table is None:
+            return ()
+        if found is None:
+            # This module is loaded when it is first needed, because it
+            # imports numpy.
+            from alumenans.transcription import decoding
+
+            # A word that has a confidence is a word of the speech model,
+            # with the wording that the model gave it. Its time may have
+            # changed since, because a word typed beside it takes part of
+            # it, so the table is read at the time the model heard it.
+            found = decoding.other_wordings(table, *self._heard[word.id], word.text)
+            with self._lock:
+                self._wordings[word.id] = found
+        return found
 
     # -- personal data ----------------------------------------------------------
 

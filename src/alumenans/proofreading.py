@@ -2,18 +2,19 @@
 
 Sources look at a transcript one turn at a time and give evidence: a span
 of words, and how sure the source is that they are wrong. The policy turns
-the evidence into flags, at most one on a span, and proposes what to write
-instead where the speech model itself had another wording.
+the evidence into flags, at most one on a span, and suggests what to write
+instead where the speech model itself had other wordings.
 
     transcript ──▶ sources ──▶ evidence ──┐
        lexicon ──┘                        ├──▶ policy ──▶ flags
-                 the person's dismissals ─┘
+                 the person's dismissals ─┤
+       the model's other wordings ────────┘
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Iterable, Mapping
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, Sequence
 
 from alumenans.document.interview import Dismissal, Hint
 from alumenans.document.transcript import (
@@ -21,6 +22,9 @@ from alumenans.document.transcript import (
 )
 from alumenans.lexicon import Lexicon
 from alumenans.text import bare
+
+if TYPE_CHECKING:
+    from alumenans.transcription.decoding import OtherWording
 
 SPEECH_MODEL = "speech_model"
 LEXICON = "lexicon"
@@ -33,8 +37,21 @@ POLICY = "policy"
 # was: even of those it was surest of, a quarter are wrong.
 UNKNOWN_FLOOR = 0.25
 # Another wording is suggested when it is at least this probable, relative
-# to the wording written.
-SUGGESTION_SHARE = 0.1
+# to the wording written. A flag suggests at most MOST_SUGGESTIONS wordings.
+SUGGESTION_SHARE = 0.01
+MOST_SUGGESTIONS = 5
+
+
+# The type of the function that gives the other wordings that the speech
+# model considered for a word, most probable first.
+OtherWordings = Callable[[Word], "Sequence[OtherWording]"]
+
+
+def no_wordings(word: Word) -> Sequence[OtherWording]:
+    """Gives no other wordings: for a transcript whose speech table is
+    not kept."""
+
+    return ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +66,7 @@ class Evidence:
     # From 0 to 1: how sure the source is that the words are wrong.
     score: float
     # What to write instead. Only the policy sets it.
-    suggestion: str | None = None
+    suggestions: tuple[str, ...] = ()
     # What this rests on. Empty for a source.
     because: tuple[Evidence, ...] = ()
 
@@ -83,14 +100,19 @@ SOURCES = (speech_model, not_in_lexicon)
 
 
 def check(
-    transcript: Transcript, lexicon: Lexicon, dismissals: Iterable[Dismissal] = ()
+    transcript: Transcript,
+    lexicon: Lexicon,
+    dismissals: Iterable[Dismissal] = (),
+    other_wordings: OtherWordings = no_wordings,
 ) -> list[Evidence]:
-    """The flags on a transcript, in its order."""
+    """The flags on a transcript, in its order. `other_wordings` gives
+    the speech model's other wordings of a word, which the suggestions
+    are taken from."""
 
     evidence = [
         item for turn in transcript.turns for source in SOURCES for item in source(turn, lexicon)
     ]
-    return flags(evidence, {word.id: word for word in transcript.words()}, lexicon, dismissals)
+    return flags(evidence, {word.id: word for word in transcript.words()}, lexicon, dismissals, other_wordings)
 
 
 def flags(
@@ -98,8 +120,9 @@ def flags(
     words: Mapping[WordId, Word],
     lexicon: Lexicon,
     dismissals: Iterable[Dismissal] = (),
+    other_wordings: OtherWordings = no_wordings,
 ) -> list[Evidence]:
-    """Decides which spans get a flag, with what score and what suggestion.
+    """Decides which spans get a flag, with what score and what suggestions.
     Returns the flags in the order of the transcript.
 
     This function is the policy of proofreading. The sources only give
@@ -114,7 +137,8 @@ def flags(
     * A word that is in the lexicon gets no flag, however much the model
       doubted it. At every confidence, fewer than half of such words are
       wrong.
-    * A flag suggests another wording when `_suggestion` finds one.
+    * A flag suggests the other wordings that `_suggestions` chooses
+      among those that `other_wordings` gives for the word.
 
     A span that the user dismissed gets no flag. The `because` of a flag
     is the evidence that its score comes from. `words` maps the
@@ -133,32 +157,39 @@ def flags(
         unknown = said[span].get(LEXICON)
         if unknown is None:
             continue
+        suggestions = _suggestions(words[span[0]], lexicon, other_wordings)
         if doubt is None or doubt.score <= UNKNOWN_FLOOR:
-            flag = Evidence(
-                span, POLICY, UNKNOWN_FLOOR, _suggestion(words[span[0]], lexicon), (unknown,)
-            )
+            flag = Evidence(span, POLICY, UNKNOWN_FLOOR, suggestions, (unknown,))
         else:
-            flag = Evidence(
-                span, POLICY, doubt.score, _suggestion(words[span[0]], lexicon), (unknown, doubt)
-            )
+            flag = Evidence(span, POLICY, doubt.score, suggestions, (unknown, doubt))
         found.append(flag)
     return found
 
 
-def _suggestion(word: Word, lexicon: Lexicon) -> str | None:
-    """For a word that is not in the lexicon: the speech model's most
-    probable other wording that is made of lexicon words, if it is probable
-    enough. A wording that only writes a hyphenated word as separate words
-    is not one."""
+def _suggestions(word: Word, lexicon: Lexicon, other_wordings: OtherWordings) -> tuple[str, ...]:
+    """Returns what to suggest for a word that is not in the lexicon: the
+    speech model's other wordings that are made of lexicon words and are
+    probable enough, most probable first, and at most MOST_SUGGESTIONS of
+    them. A wording that only writes a hyphenated word as separate words
+    is not suggested.
+
+    A wording is chosen by what it says, and only a chosen one is asked
+    for its spelling, which takes a search of the speech model's table."""
 
     apart = [part.casefold() for part in bare(word.text).split("-")]
-    for wording, share in word.alternatives:
-        if share < SUGGESTION_SHARE:
+    suggested: list[str] = []
+    for other in other_wordings(word):
+        if other.share < SUGGESTION_SHARE or len(suggested) == MOST_SUGGESTIONS:
             break
-        parts = wording.split()
-        if all(map(lexicon.knows, parts)) and [part.casefold() for part in parts] != apart:
-            return wording
-    return None
+        parts = other.text.split()
+        if not all(map(lexicon.knows, parts)) or parts == apart:
+            continue
+        # The model may spell a word with a mark inside it ("the.m"), and
+        # that is no suggestion.
+        spelled = other.spelled
+        if spelled is not None and all(map(lexicon.knows, spelled.split())):
+            suggested.append(spelled)
+    return tuple(suggested)
 
 
 def shown(flag: Evidence, transcript: Transcript) -> dict:
@@ -173,5 +204,5 @@ def shown(flag: Evidence, transcript: Transcript) -> dict:
         "text": bare(" ".join(word.text for word in span_words(transcript, flag.span))),
         "score": round(flag.score, 4),
         "reasons": [item.source for item in flag.because],
-        "suggestion": flag.suggestion,
+        "suggestions": list(flag.suggestions),
     }

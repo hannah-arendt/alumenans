@@ -1,21 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 366" width="880" height="366" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="title">One minute of a recording at each stage of transcription</title>
-  <desc id="desc">A time axis runs from 0 to 60 seconds, with four rows under it. Speech, found by the audio stage: three ranges, with pauses at 18 and at 43.5 seconds. Chunks, cut by recognition: the first chunk ends at the pause at 18 seconds; the second ends after 20 seconds in the middle of speech, and the third begins 1.2 seconds before that, so the two overlap; the pause at 43.5 seconds is inside the third chunk. Words, read by recognition from each chunk: a row of short bars inside the speech ranges. Turns, from diarization: the same words in four runs, each in the color of its speaker and with the speaker's name under it: speaker 1 until 7 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. The second turn crosses both chunk boundaries, and the third turn crosses the pause at 43.5 seconds.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 440" width="880" height="440" role="img" aria-labelledby="title desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">The first minute of a recording at each stage of transcription</title>
+  <desc id="desc">A time axis runs from 0 to 60 seconds, with five rows under it and the name of a step between every two rows. Chunks: four chunks of 20 seconds that begin 16 seconds apart, so that two neighbors share 4 seconds; the fourth goes on past the minute. Step: the speech model. Probability tables, one per chunk: under every chunk, a strip of frames, and in every frame a few cells that are dark where the model gives a piece a high probability. In every overlap, the end of the earlier table and the start of the later table are drawn faint: the table of the recording does not take them. Step: stitching. Probability table of the recording: one strip for the whole minute, with a mark inside every overlap where it passes from the table of one chunk to the table of the next. Step: decoding. Words: a row of short bars over the whole minute. Step: diarization. Turns: the same words in four runs, each in the color of its speaker and with the speaker's name under it: speaker 1 until 7 seconds, speaker 2 until 40 seconds, speaker 1 until 47 seconds, then speaker 2. The turns pay no attention to where the chunks begin and end.</desc>
   <defs>
     <style>
       .name   { font-size: 15px; font-weight: 700; fill: #1f2937; }
       .row    { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; fill: #6b7280; }
-      .module { font-size: 12px; fill: #6b7280; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .step   { font-size: 12px; font-weight: 600; fill: #1f2937; }
       .note   { font-size: 12px; fill: #4b5563; }
       .tick   { font-size: 11px; fill: #6b7280; }
       .axis   { stroke: #c5c9d1; stroke-width: 1; }
-      .guide  { stroke: #c5c9d1; stroke-width: 1; stroke-dasharray: 3 4; }
-      .speech { fill: #e5e7eb; stroke: #9aa1ad; stroke-width: 1.2; }
       .chunk  { fill: #ffffff; stroke: #1f2937; stroke-width: 1.5; }
       .label  { font-size: 12px; fill: #1f2937; }
       .shared { fill: #b45309; fill-opacity: 0.22; }
       .cut    { font-size: 12px; fill: #b45309; }
       .lead   { fill: none; stroke: #b45309; stroke-width: 1.2; }
+      .table  { fill: #f3f4f6; stroke: #9aa1ad; stroke-width: 1; }
+      .blank  { fill: #c5c9d1; }
+      .sure   { fill: #1f2937; }
+      .doubt  { fill: #6b7280; fill-opacity: 0.6; }
+      .faint  { fill-opacity: 0.18; }
       .word   { fill: none; stroke: #9aa1ad; stroke-width: 12; }
       .said1  { fill: none; stroke: #3b6fd4; stroke-width: 12; }
       .said2  { fill: none; stroke: #c98a10; stroke-width: 12; }
@@ -24,8 +27,8 @@
   </defs>
 
   <!-- Card: keeps the diagram readable on light and dark pages alike. -->
-  <rect x="0.5" y="0.5" width="879" height="365" rx="14" fill="#ffffff" stroke="#d9dce3"/>
-  <text class="name" x="40" y="44">One minute of a recording at each stage</text>
+  <rect x="0.5" y="0.5" width="879" height="439" rx="14" fill="#ffffff" stroke="#d9dce3"/>
+  <text class="name" x="40" y="44">The first minute of a recording at each stage</text>
 
   <path class="axis" d="M160 72H838"/>
   <path class="axis" d="M160 68v8"/><text class="tick" x="160" y="62" text-anchor="middle">0 s</text>
@@ -35,33 +38,76 @@
   <path class="axis" d="M612 68v8"/><text class="tick" x="612" y="62" text-anchor="middle">40 s</text>
   <path class="axis" d="M725 68v8"/><text class="tick" x="725" y="62" text-anchor="middle">50 s</text>
   <path class="axis" d="M838 68v8"/><text class="tick" x="838" y="62" text-anchor="middle">60 s</text>
-  <path class="guide" d="M364.5 142V328"/>
-  <path class="guide" d="M587.1 142V328"/>
 
-  <text class="row" x="40" y="104">SPEECH</text><text class="module" x="40" y="120">audio</text>
-  <rect class="speech" x="171.3" y="92" width="186.5" height="20" rx="3"/>
-  <rect class="speech" x="371.3" y="92" width="274.6" height="20" rx="3"/>
-  <rect class="speech" x="657.2" y="92" width="163.9" height="20" rx="3"/>
-  <text class="note" x="364.5" y="130" text-anchor="middle">pause</text><text class="note" x="651.5" y="130" text-anchor="middle">pause</text>
+  <text class="row" x="40" y="118">CHUNKS</text>
+  <rect class="chunk" x="160" y="92" width="226" height="20" rx="3"/>
+  <text class="label" x="273" y="106" text-anchor="middle">chunk 1</text>
+  <rect class="chunk" x="340.8" y="116" width="226" height="20" rx="3"/>
+  <text class="label" x="453.8" y="130" text-anchor="middle">chunk 2</text>
+  <rect class="chunk" x="521.6" y="92" width="226" height="20" rx="3"/>
+  <text class="label" x="634.6" y="106" text-anchor="middle">chunk 3</text>
+  <path class="chunk" d="M838 116H705.4a3 3 0 0 0 -3 3v14a3 3 0 0 0 3 3H838"/>
+  <text class="label" x="770.2" y="130" text-anchor="middle">chunk 4</text>
+  <rect class="shared" x="340.8" y="92" width="45.2" height="44"/>
+  <rect class="shared" x="521.6" y="92" width="45.2" height="44"/>
+  <rect class="shared" x="702.4" y="92" width="45.2" height="44"/>
+  <text class="cut" x="160" y="156">20 seconds each, 16 seconds apart: two neighbors share 4 seconds</text>
 
-  <text class="row" x="40" y="168">CHUNKS</text><text class="module" x="40" y="184">recognition</text>
-  <rect class="chunk" x="167.9" y="152" width="193.2" height="20" rx="3"/><text class="label" x="264.5" y="166" text-anchor="middle">chunk 1</text>
-  <rect class="chunk" x="367.9" y="152" width="226.0" height="20" rx="3"/><text class="label" x="480.9" y="166" text-anchor="middle">chunk 2</text>
-  <rect class="chunk" x="580.4" y="176" width="244.0" height="20" rx="3"/><text class="label" x="702.4" y="190" text-anchor="middle">chunk 3</text>
-  <rect class="shared" x="580.4" y="152" width="13.5" height="44"/>
-  <path class="lead" d="M364.5 176v30"/><text class="cut" x="358.5" y="218" text-anchor="end">cut at a pause</text>
-  <path class="lead" d="M587.1 198v8"/><text class="cut" x="593.1" y="218">cut through speech: the chunks overlap,</text><text class="cut" x="593.1" y="233">and the words of the overlap are taken once</text>
+  <text class="step" x="40" y="156">↓ speech model</text>
+  <text class="row" x="40" y="184">PROBABILITY</text><text class="row" x="40" y="198">TABLES</text><text class="note" x="40" y="214">one per chunk</text>
+  <rect class="table" x="160" y="170" width="226" height="22" rx="3"/>
+  <path class="blank" d="M160.8 170.8h4.1v3.9h-4.1zM166.5 170.8h4.1v3.9h-4.1zM177.8 170.8h4.1v3.9h-4.1zM189.1 170.8h4.1v3.9h-4.1zM194.7 170.8h4.1v3.9h-4.1zM200.4 170.8h4.1v3.9h-4.1zM206 170.8h4.1v3.9h-4.1zM228.6 170.8h4.1v3.9h-4.1zM256.9 170.8h4.1v3.9h-4.1zM262.5 170.8h4.1v3.9h-4.1zM268.2 170.8h4.1v3.9h-4.1zM279.4 170.8h4.1v3.9h-4.1zM302.1 170.8h4.1v3.9h-4.1zM313.4 170.8h4.1v3.9h-4.1zM319 170.8h4.1v3.9h-4.1zM330.3 170.8h4.1v3.9h-4.1zM341.6 170.8h4.1v3.9h-4.1zM347.3 170.8h4.1v3.9h-4.1zM364.2 170.8h4.1v3.9h-4.1z"/>
+  <path class="sure" d="M172.1 176.3h4.1v3.9h-4.1zM183.4 187.3h4.1v3.9h-4.1zM211.7 176.3h4.1v3.9h-4.1zM217.3 187.3h4.1v3.9h-4.1zM223 181.8h4.1v3.9h-4.1zM234.2 181.8h4.1v3.9h-4.1zM239.9 187.3h4.1v3.9h-4.1zM245.6 176.3h4.1v3.9h-4.1zM251.2 181.8h4.1v3.9h-4.1zM273.8 181.8h4.1v3.9h-4.1zM285.1 181.8h4.1v3.9h-4.1zM290.8 176.3h4.1v3.9h-4.1zM296.4 181.8h4.1v3.9h-4.1zM307.7 176.3h4.1v3.9h-4.1zM324.7 181.8h4.1v3.9h-4.1zM335.9 181.8h4.1v3.9h-4.1zM352.9 176.3h4.1v3.9h-4.1zM358.6 181.8h4.1v3.9h-4.1z"/>
+  <path class="doubt" d="M183.4 170.8h4.1v3.9h-4.1zM223 170.8h4.1v3.9h-4.1zM245.6 187.3h4.1v3.9h-4.1zM251.2 187.3h4.1v3.9h-4.1zM285.1 170.8h4.1v3.9h-4.1zM290.8 181.8h4.1v3.9h-4.1zM324.7 187.3h4.1v3.9h-4.1z"/>
+  <path class="sure faint" d="M369.9 181.8h4.1v3.9h-4.1zM375.5 187.3h4.1v3.9h-4.1z"/>
+  <path class="blank faint" d="M381.2 170.8h4.1v3.9h-4.1z"/>
+  <rect class="table" x="340.8" y="198" width="226" height="22" rx="3"/>
+  <path class="sure faint" d="M341.6 204.3h4.1v3.9h-4.1zM352.9 204.3h4.1v3.9h-4.1zM358.6 209.8h4.1v3.9h-4.1z"/>
+  <path class="blank faint" d="M347.3 198.8h4.1v3.9h-4.1zM364.2 198.8h4.1v3.9h-4.1zM550.6 198.8h4.1v3.9h-4.1zM556.3 198.8h4.1v3.9h-4.1zM562 198.8h4.1v3.9h-4.1z"/>
+  <path class="sure" d="M369.9 209.8h4.1v3.9h-4.1zM375.5 209.8h4.1v3.9h-4.1zM381.2 209.8h4.1v3.9h-4.1zM392.4 209.8h4.1v3.9h-4.1zM415.1 204.3h4.1v3.9h-4.1zM420.7 204.3h4.1v3.9h-4.1zM426.4 209.8h4.1v3.9h-4.1zM432 215.3h4.1v3.9h-4.1zM437.7 204.3h4.1v3.9h-4.1zM460.3 209.8h4.1v3.9h-4.1zM477.2 204.3h4.1v3.9h-4.1zM482.9 215.3h4.1v3.9h-4.1zM488.5 209.8h4.1v3.9h-4.1zM494.2 215.3h4.1v3.9h-4.1zM516.8 204.3h4.1v3.9h-4.1zM533.7 204.3h4.1v3.9h-4.1zM539.3 209.8h4.1v3.9h-4.1z"/>
+  <path class="doubt" d="M375.5 204.3h4.1v3.9h-4.1zM381.2 204.3h4.1v3.9h-4.1zM392.4 204.3h4.1v3.9h-4.1zM415.1 209.8h4.1v3.9h-4.1zM437.7 198.8h4.1v3.9h-4.1zM460.3 198.8h4.1v3.9h-4.1zM516.8 198.8h4.1v3.9h-4.1zM533.7 198.8h4.1v3.9h-4.1z"/>
+  <path class="blank" d="M386.8 198.8h4.1v3.9h-4.1zM398.1 198.8h4.1v3.9h-4.1zM403.8 198.8h4.1v3.9h-4.1zM409.4 198.8h4.1v3.9h-4.1zM443.3 198.8h4.1v3.9h-4.1zM449 198.8h4.1v3.9h-4.1zM454.6 198.8h4.1v3.9h-4.1zM465.9 198.8h4.1v3.9h-4.1zM471.6 198.8h4.1v3.9h-4.1zM499.8 198.8h4.1v3.9h-4.1zM505.5 198.8h4.1v3.9h-4.1zM511.1 198.8h4.1v3.9h-4.1zM522.4 198.8h4.1v3.9h-4.1zM528 198.8h4.1v3.9h-4.1zM545 198.8h4.1v3.9h-4.1z"/>
+  <rect class="table" x="521.6" y="170" width="226" height="22" rx="3"/>
+  <path class="blank faint" d="M522.4 170.8h4.1v3.9h-4.1zM545 170.8h4.1v3.9h-4.1zM731.5 170.8h4.1v3.9h-4.1zM742.8 170.8h4.1v3.9h-4.1z"/>
+  <path class="sure faint" d="M528 181.8h4.1v3.9h-4.1zM533.7 176.3h4.1v3.9h-4.1zM539.3 181.8h4.1v3.9h-4.1zM737.1 176.3h4.1v3.9h-4.1z"/>
+  <path class="doubt faint" d="M533.7 170.8h4.1v3.9h-4.1z"/>
+  <path class="blank" d="M550.6 170.8h4.1v3.9h-4.1zM556.3 170.8h4.1v3.9h-4.1zM567.6 170.8h4.1v3.9h-4.1zM573.2 170.8h4.1v3.9h-4.1zM578.9 170.8h4.1v3.9h-4.1zM590.2 170.8h4.1v3.9h-4.1zM595.8 170.8h4.1v3.9h-4.1zM601.5 170.8h4.1v3.9h-4.1zM607.1 170.8h4.1v3.9h-4.1zM618.5 170.8h4.1v3.9h-4.1zM646.7 170.8h4.1v3.9h-4.1zM658 170.8h4.1v3.9h-4.1zM674.9 170.8h4.1v3.9h-4.1zM680.6 170.8h4.1v3.9h-4.1zM691.9 170.8h4.1v3.9h-4.1zM697.5 170.8h4.1v3.9h-4.1zM714.5 170.8h4.1v3.9h-4.1zM720.1 170.8h4.1v3.9h-4.1zM725.8 170.8h4.1v3.9h-4.1z"/>
+  <path class="sure" d="M562 181.8h4.1v3.9h-4.1zM584.5 181.8h4.1v3.9h-4.1zM612.8 176.3h4.1v3.9h-4.1zM624.1 181.8h4.1v3.9h-4.1zM629.8 187.3h4.1v3.9h-4.1zM635.4 187.3h4.1v3.9h-4.1zM641 176.3h4.1v3.9h-4.1zM652.3 187.3h4.1v3.9h-4.1zM663.6 176.3h4.1v3.9h-4.1zM669.3 187.3h4.1v3.9h-4.1zM686.2 176.3h4.1v3.9h-4.1zM703.2 181.8h4.1v3.9h-4.1zM708.9 181.8h4.1v3.9h-4.1z"/>
+  <path class="doubt" d="M624.1 187.3h4.1v3.9h-4.1zM629.8 181.8h4.1v3.9h-4.1z"/>
+  <path class="table" d="M838 198H705.4a3 3 0 0 0 -3 3V217a3 3 0 0 0 3 3H838"/>
+  <path class="blank faint" d="M703.2 198.8h4.1v3.9h-4.1zM714.5 198.8h4.1v3.9h-4.1zM720.1 198.8h4.1v3.9h-4.1zM725.8 198.8h4.1v3.9h-4.1z"/>
+  <path class="sure faint" d="M708.9 215.3h4.1v3.9h-4.1z"/>
+  <path class="blank" d="M731.5 198.8h4.1v3.9h-4.1zM737.1 198.8h4.1v3.9h-4.1zM748.4 198.8h4.1v3.9h-4.1zM759.7 198.8h4.1v3.9h-4.1zM765.4 198.8h4.1v3.9h-4.1zM776.6 198.8h4.1v3.9h-4.1zM788 198.8h4.1v3.9h-4.1zM793.6 198.8h4.1v3.9h-4.1zM804.9 198.8h4.1v3.9h-4.1zM816.2 198.8h4.1v3.9h-4.1zM827.5 198.8h4.1v3.9h-4.1z"/>
+  <path class="sure" d="M742.8 215.3h4.1v3.9h-4.1zM754 215.3h4.1v3.9h-4.1zM771 204.3h4.1v3.9h-4.1zM782.3 209.8h4.1v3.9h-4.1zM799.2 215.3h4.1v3.9h-4.1zM810.5 209.8h4.1v3.9h-4.1zM821.9 209.8h4.1v3.9h-4.1zM833.1 204.3h4.1v3.9h-4.1z"/>
+  <path class="doubt" d="M754 209.8h4.1v3.9h-4.1zM782.3 215.3h4.1v3.9h-4.1zM799.2 198.8h4.1v3.9h-4.1zM833.1 215.3h4.1v3.9h-4.1z"/>
 
-  <text class="row" x="40" y="266">WORDS</text><text class="module" x="40" y="282">recognition</text>
-  <path class="word" d="M171.3 262h4.4M177.3 262h3.0M181.9 262h4.1M187.6 262h6.3M195.5 262h4.7M201.8 262h4.1M207.5 262h5.7M214.8 262h5.9M222.3 262h1.9M225.8 262h6.3M233.7 262h2.6M237.9 262h2.5M242 262h6.2M249.8 262h1.9M253.3 262h3.4M258.3 262h1.7M261.6 262h1.9M265.1 262h4.7M271.4 262h6.0M279 262h5.4M286 262h5.1M292.7 262h1.8M296.1 262h4.5M302.2 262h4.0M307.8 262h2.5M311.9 262h5.8M319.3 262h1.9M322.8 262h5.4M329.8 262h2.2M333.6 262h1.7M336.9 262h5.0M343.5 262h5.0M350.1 262h5.7M371.3 262h5.5M378.4 262h5.5M385.5 262h5.1M392.2 262h1.7M395.5 262h3.2M400.3 262h2.3M404.2 262h4.7M410.5 262h3.3M415.4 262h3.0M420 262h5.3M426.9 262h3.1M431.6 262h5.7M438.9 262h4.2M444.7 262h2.5M448.8 262h3.8M454.2 262h4.3M460.1 262h3.5M465.2 262h3.0M469.8 262h5.5M476.9 262h4.4M482.9 262h3.3M487.8 262h5.0M494.4 262h4.3M500.3 262h3.5M505.4 262h4.3M511.3 262h2.6M515.5 262h2.0M519.1 262h4.4M525.1 262h4.0M530.7 262h3.8M536.1 262h2.9M540.6 262h3.7M545.9 262h2.0M549.5 262h5.2M556.3 262h2.5M560.4 262h2.2M564.2 262h5.6M571.4 262h4.4M577.4 262h4.5M583.5 262h6.0M591.1 262h2.7M595.4 262h3.9M600.9 262h3.4M605.9 262h4.6M612.1 262h4.8M618.5 262h2.6M622.7 262h2.5M626.8 262h4.5M632.9 262h1.6M636.1 262h2.9M640.6 262h3.7M657.2 262h5.2M664 262h3.6M669.2 262h3.3M674.1 262h4.0M679.7 262h2.8M684.1 262h2.9M688.6 262h5.6M695.8 262h2.9M700.3 262h4.4M706.3 262h1.8M709.7 262h5.7M717 262h4.9M723.5 262h3.7M728.8 262h2.4M732.8 262h5.4M739.8 262h3.0M744.4 262h2.6M748.6 262h3.7M753.9 262h5.3M760.8 262h3.2M765.6 262h1.6M768.8 262h3.6M774 262h2.1M777.7 262h6.2M785.5 262h2.9M790 262h4.3M795.9 262h4.4M801.9 262h5.8M809.3 262h5.0M815.9 262h3.6"/>
+  <text class="step" x="40" y="244">↓ stitching</text>
+  <text class="row" x="40" y="264">PROBABILITY</text><text class="row" x="40" y="278">TABLE</text><text class="note" x="40" y="294">of the recording</text>
+  <path class="table" d="M838 258H163a3 3 0 0 0 -3 3V277a3 3 0 0 0 3 3H838"/>
+  <path class="blank" d="M160.8 258.8h4.1v3.9h-4.1zM166.5 258.8h4.1v3.9h-4.1zM177.8 258.8h4.1v3.9h-4.1zM189.1 258.8h4.1v3.9h-4.1zM194.7 258.8h4.1v3.9h-4.1zM200.4 258.8h4.1v3.9h-4.1zM206 258.8h4.1v3.9h-4.1zM228.6 258.8h4.1v3.9h-4.1zM256.9 258.8h4.1v3.9h-4.1zM262.5 258.8h4.1v3.9h-4.1zM268.2 258.8h4.1v3.9h-4.1zM279.4 258.8h4.1v3.9h-4.1zM302.1 258.8h4.1v3.9h-4.1zM313.4 258.8h4.1v3.9h-4.1zM319 258.8h4.1v3.9h-4.1zM330.3 258.8h4.1v3.9h-4.1zM341.6 258.8h4.1v3.9h-4.1zM347.3 258.8h4.1v3.9h-4.1zM364.2 258.8h4.1v3.9h-4.1zM386.8 258.8h4.1v3.9h-4.1zM398.1 258.8h4.1v3.9h-4.1zM403.8 258.8h4.1v3.9h-4.1zM409.4 258.8h4.1v3.9h-4.1zM443.3 258.8h4.1v3.9h-4.1zM449 258.8h4.1v3.9h-4.1zM454.6 258.8h4.1v3.9h-4.1zM465.9 258.8h4.1v3.9h-4.1zM471.6 258.8h4.1v3.9h-4.1zM499.8 258.8h4.1v3.9h-4.1zM505.5 258.8h4.1v3.9h-4.1zM511.1 258.8h4.1v3.9h-4.1zM522.4 258.8h4.1v3.9h-4.1zM528 258.8h4.1v3.9h-4.1zM545 258.8h4.1v3.9h-4.1zM550.6 258.8h4.1v3.9h-4.1zM556.3 258.8h4.1v3.9h-4.1zM567.6 258.8h4.1v3.9h-4.1zM573.2 258.8h4.1v3.9h-4.1zM578.9 258.8h4.1v3.9h-4.1zM590.2 258.8h4.1v3.9h-4.1zM595.8 258.8h4.1v3.9h-4.1zM601.5 258.8h4.1v3.9h-4.1zM607.1 258.8h4.1v3.9h-4.1zM618.5 258.8h4.1v3.9h-4.1zM646.7 258.8h4.1v3.9h-4.1zM658 258.8h4.1v3.9h-4.1zM674.9 258.8h4.1v3.9h-4.1zM680.6 258.8h4.1v3.9h-4.1zM691.9 258.8h4.1v3.9h-4.1zM697.5 258.8h4.1v3.9h-4.1zM714.5 258.8h4.1v3.9h-4.1zM720.1 258.8h4.1v3.9h-4.1zM725.8 258.8h4.1v3.9h-4.1zM731.5 258.8h4.1v3.9h-4.1zM737.1 258.8h4.1v3.9h-4.1zM748.4 258.8h4.1v3.9h-4.1zM759.7 258.8h4.1v3.9h-4.1zM765.4 258.8h4.1v3.9h-4.1zM776.6 258.8h4.1v3.9h-4.1zM788 258.8h4.1v3.9h-4.1zM793.6 258.8h4.1v3.9h-4.1zM804.9 258.8h4.1v3.9h-4.1zM816.2 258.8h4.1v3.9h-4.1zM827.5 258.8h4.1v3.9h-4.1z"/>
+  <path class="sure" d="M172.1 264.3h4.1v3.9h-4.1zM183.4 275.3h4.1v3.9h-4.1zM211.7 264.3h4.1v3.9h-4.1zM217.3 275.3h4.1v3.9h-4.1zM223 269.8h4.1v3.9h-4.1zM234.2 269.8h4.1v3.9h-4.1zM239.9 275.3h4.1v3.9h-4.1zM245.6 264.3h4.1v3.9h-4.1zM251.2 269.8h4.1v3.9h-4.1zM273.8 269.8h4.1v3.9h-4.1zM285.1 269.8h4.1v3.9h-4.1zM290.8 264.3h4.1v3.9h-4.1zM296.4 269.8h4.1v3.9h-4.1zM307.7 264.3h4.1v3.9h-4.1zM324.7 269.8h4.1v3.9h-4.1zM335.9 269.8h4.1v3.9h-4.1zM352.9 264.3h4.1v3.9h-4.1zM358.6 269.8h4.1v3.9h-4.1zM369.9 269.8h4.1v3.9h-4.1zM375.5 269.8h4.1v3.9h-4.1zM381.2 269.8h4.1v3.9h-4.1zM392.4 269.8h4.1v3.9h-4.1zM415.1 264.3h4.1v3.9h-4.1zM420.7 264.3h4.1v3.9h-4.1zM426.4 269.8h4.1v3.9h-4.1zM432 275.3h4.1v3.9h-4.1zM437.7 264.3h4.1v3.9h-4.1zM460.3 269.8h4.1v3.9h-4.1zM477.2 264.3h4.1v3.9h-4.1zM482.9 275.3h4.1v3.9h-4.1zM488.5 269.8h4.1v3.9h-4.1zM494.2 275.3h4.1v3.9h-4.1zM516.8 264.3h4.1v3.9h-4.1zM533.7 264.3h4.1v3.9h-4.1zM539.3 269.8h4.1v3.9h-4.1zM562 269.8h4.1v3.9h-4.1zM584.5 269.8h4.1v3.9h-4.1zM612.8 264.3h4.1v3.9h-4.1zM624.1 269.8h4.1v3.9h-4.1zM629.8 275.3h4.1v3.9h-4.1zM635.4 275.3h4.1v3.9h-4.1zM641 264.3h4.1v3.9h-4.1zM652.3 275.3h4.1v3.9h-4.1zM663.6 264.3h4.1v3.9h-4.1zM669.3 275.3h4.1v3.9h-4.1zM686.2 264.3h4.1v3.9h-4.1zM703.2 269.8h4.1v3.9h-4.1zM708.9 269.8h4.1v3.9h-4.1zM742.8 275.3h4.1v3.9h-4.1zM754 275.3h4.1v3.9h-4.1zM771 264.3h4.1v3.9h-4.1zM782.3 269.8h4.1v3.9h-4.1zM799.2 275.3h4.1v3.9h-4.1zM810.5 269.8h4.1v3.9h-4.1zM821.9 269.8h4.1v3.9h-4.1zM833.1 264.3h4.1v3.9h-4.1z"/>
+  <path class="doubt" d="M183.4 258.8h4.1v3.9h-4.1zM223 258.8h4.1v3.9h-4.1zM245.6 275.3h4.1v3.9h-4.1zM251.2 275.3h4.1v3.9h-4.1zM285.1 258.8h4.1v3.9h-4.1zM290.8 269.8h4.1v3.9h-4.1zM324.7 275.3h4.1v3.9h-4.1zM375.5 264.3h4.1v3.9h-4.1zM381.2 264.3h4.1v3.9h-4.1zM392.4 264.3h4.1v3.9h-4.1zM415.1 269.8h4.1v3.9h-4.1zM437.7 258.8h4.1v3.9h-4.1zM460.3 258.8h4.1v3.9h-4.1zM516.8 258.8h4.1v3.9h-4.1zM533.7 258.8h4.1v3.9h-4.1zM624.1 275.3h4.1v3.9h-4.1zM629.8 269.8h4.1v3.9h-4.1zM754 269.8h4.1v3.9h-4.1zM782.3 275.3h4.1v3.9h-4.1zM799.2 258.8h4.1v3.9h-4.1zM833.1 275.3h4.1v3.9h-4.1z"/>
+  <path class="lead" d="M369.1 224V284.0"/>
+  <path class="lead" d="M549.9 224V284.0"/>
+  <path class="lead" d="M730.7 224V284.0"/>
+  <text class="cut" x="375.1" y="244">switch to the next chunk</text>
 
-  <text class="row" x="40" y="316">TURNS</text><text class="module" x="40" y="332">diarization</text>
-  <path class="said1" d="M171.3 312h4.4M177.3 312h3.0M181.9 312h4.1M187.6 312h6.3M195.5 312h4.7M201.8 312h4.1M207.5 312h5.7M214.8 312h5.9M222.3 312h1.9M225.8 312h6.3M233.7 312h2.6M237.9 312h-0.3"/>
-  <rect class="turn" x="168.9" y="300" width="71.1" height="24" rx="4"/><text class="label" x="204.5" y="342" text-anchor="middle">speaker 1</text>
-  <path class="said2" d="M242 312h6.2M249.8 312h1.9M253.3 312h3.4M258.3 312h1.7M261.6 312h1.9M265.1 312h4.7M271.4 312h6.0M279 312h5.4M286 312h5.1M292.7 312h1.8M296.1 312h4.5M302.2 312h4.0M307.8 312h2.5M311.9 312h5.8M319.3 312h1.9M322.8 312h5.4M329.8 312h2.2M333.6 312h1.7M336.9 312h5.0M343.5 312h5.0M350.1 312h5.7M371.3 312h5.5M378.4 312h5.5M385.5 312h5.1M392.2 312h1.7M395.5 312h3.2M400.3 312h2.3M404.2 312h4.7M410.5 312h3.3M415.4 312h3.0M420 312h5.3M426.9 312h3.1M431.6 312h5.7M438.9 312h4.2M444.7 312h2.5M448.8 312h3.8M454.2 312h4.3M460.1 312h3.5M465.2 312h3.0M469.8 312h5.5M476.9 312h4.4M482.9 312h3.3M487.8 312h5.0M494.4 312h4.3M500.3 312h3.5M505.4 312h4.3M511.3 312h2.6M515.5 312h2.0M519.1 312h4.4M525.1 312h4.0M530.7 312h3.8M536.1 312h2.9M540.6 312h3.7M545.9 312h2.0M549.5 312h5.2M556.3 312h2.5M560.4 312h2.2M564.2 312h5.6M571.4 312h4.4M577.4 312h4.5M583.5 312h6.0M591.1 312h2.7M595.4 312h3.9M600.9 312h3.4M605.9 312h-0.2"/>
-  <rect class="turn" x="239.6" y="300" width="368.5" height="24" rx="4"/><text class="label" x="423.9" y="342" text-anchor="middle">speaker 2</text>
-  <path class="said1" d="M612.1 312h4.8M618.5 312h2.6M622.7 312h2.5M626.8 312h4.5M632.9 312h1.6M636.1 312h2.9M640.6 312h3.7M657.2 312h5.2M664 312h3.6M669.2 312h3.3M674.1 312h4.0M679.7 312h2.8M684.1 312h-0.3"/>
-  <rect class="turn" x="609.7" y="300" width="76.5" height="24" rx="4"/><text class="label" x="648" y="342" text-anchor="middle">speaker 1</text>
-  <path class="said2" d="M688.6 312h5.6M695.8 312h2.9M700.3 312h4.4M706.3 312h1.8M709.7 312h5.7M717 312h4.9M723.5 312h3.7M728.8 312h2.4M732.8 312h5.4M739.8 312h3.0M744.4 312h2.6M748.6 312h3.7M753.9 312h5.3M760.8 312h3.2M765.6 312h1.6M768.8 312h3.6M774 312h2.1M777.7 312h6.2M785.5 312h2.9M790 312h4.3M795.9 312h4.4M801.9 312h5.8M809.3 312h5.0M815.9 312h-0.2"/>
-  <rect class="turn" x="686.2" y="300" width="131.9" height="24" rx="4"/><text class="label" x="752.2" y="342" text-anchor="middle">speaker 2</text>
+  <text class="step" x="40" y="318">↓ decoding</text>
+  <text class="row" x="40" y="344">WORDS</text>
+  <path class="word" d="M170.2 340h5.9M177.7 340h4M183.2 340h4.1M188.9 340h4.1M194.6 340h1.7M197.9 340h3.7M203.2 340h2.5M207.2 340h1.6M210.4 340h5.4M217.4 340h2.4M221.4 340h3.8M226.8 340h5M233.4 340h4.2M239.3 340h3.1M244 340h4M249.6 340h4.2M255.4 340h5.3M262.3 340h2.1M266 340h4.2M271.8 340h2.8M276.2 340h2.9M280.7 340h5.2M287.5 340h4M293.1 340h4.2M299 340h5.2M305.7 340h5.9M313.2 340h3.7M318.5 340h4.5M324.6 340h4M330.2 340h4M335.8 340h4.9M342.2 340h3.7M347.6 340h4.1M353.3 340h3.8M358.7 340h6M366.3 340h4.9M372.8 340h5.7M380.1 340h6M387.8 340h2.8M392.2 340h4.2M398 340h6M405.7 340h5.5M412.8 340h2.2M416.7 340h2.2M420.4 340h3.7M425.7 340h1.9M429.2 340h2.7M433.6 340h1.9M437.1 340h4.7M443.5 340h5.3M450.3 340h5.8M457.8 340h2.3M461.7 340h5M468.3 340h4.7M474.6 340h2.3M478.4 340h5.7M485.8 340h6.1M493.5 340h2.6M497.8 340h6.1M505.4 340h3.5M510.5 340h3.9M516 340h6.3M523.8 340h5.5M531 340h2.4M534.9 340h3.6M540.1 340h4M545.8 340h3.2M550.6 340h2.5M554.7 340h3.1M559.4 340h5M566 340h1.7M569.3 340h4.2M575.1 340h3.7M580.3 340h1.7M583.6 340h3.2M588.4 340h4.5M594.5 340h4M600.1 340h1.9M603.6 340h6.2M611.5 340h5.3M618.4 340h6.2M626.1 340h2.1M629.8 340h2.8M634.3 340h1.8M637.7 340h5.3M644.5 340h2.9M649 340h2.2M652.8 340h3.6M658 340h5.9M665.5 340h5.4M672.5 340h2.8M676.9 340h2.3M680.8 340h5.9M688.4 340h4.3M694.2 340h4.9M700.7 340h2M704.3 340h1.9M707.8 340h4.8M714.3 340h3.6M719.5 340h1.9M723 340h6M730.6 340h4.6M736.8 340h5.4M743.8 340h2M747.3 340h5.6M754.6 340h1.9M758.1 340h5.7M765.3 340h3.7M770.7 340h3.2M775.5 340h4.2M781.3 340h6M788.8 340h2.9M793.3 340h2.2M797.1 340h4.1M802.8 340h2.7M807.1 340h2.1M810.8 340h2.4M814.8 340h1.8M818.2 340h2.5M822.3 340h3.1M827 340h3M831.6 340h4.1"/>
+
+  <text class="step" x="40" y="370">↓ diarization</text>
+  <text class="row" x="40" y="396">TURNS</text>
+  <path class="said1" d="M170.2 392h5.9M177.7 392h4M183.2 392h4.1M188.9 392h4.1M194.6 392h1.7M197.9 392h3.7M203.2 392h2.5M207.2 392h1.6M210.4 392h5.4M217.4 392h2.4M221.4 392h3.8M226.8 392h5M233.4 392h4.2"/>
+  <rect class="turn" x="169.4" y="380" width="69.1" height="24" rx="4"/>
+  <text class="label" x="203.9" y="422" text-anchor="middle">speaker 1</text>
+  <path class="said2" d="M239.3 392h3.1M244 392h4M249.6 392h4.2M255.4 392h5.3M262.3 392h2.1M266 392h4.2M271.8 392h2.8M276.2 392h2.9M280.7 392h5.2M287.5 392h4M293.1 392h4.2M299 392h5.2M305.7 392h5.9M313.2 392h3.7M318.5 392h4.5M324.6 392h4M330.2 392h4M335.8 392h4.9M342.2 392h3.7M347.6 392h4.1M353.3 392h3.8M358.7 392h6M366.3 392h4.9M372.8 392h5.7M380.1 392h6M387.8 392h2.8M392.2 392h4.2M398 392h6M405.7 392h5.5M412.8 392h2.2M416.7 392h2.2M420.4 392h3.7M425.7 392h1.9M429.2 392h2.7M433.6 392h1.9M437.1 392h4.7M443.5 392h5.3M450.3 392h5.8M457.8 392h2.3M461.7 392h5M468.3 392h4.7M474.6 392h2.3M478.4 392h5.7M485.8 392h6.1M493.5 392h2.6M497.8 392h6.1M505.4 392h3.5M510.5 392h3.9M516 392h6.3M523.8 392h5.5M531 392h2.4M534.9 392h3.6M540.1 392h4M545.8 392h3.2M550.6 392h2.5M554.7 392h3.1M559.4 392h5M566 392h1.7M569.3 392h4.2M575.1 392h3.7M580.3 392h1.7M583.6 392h3.2M588.4 392h4.5M594.5 392h4M600.1 392h1.9M603.6 392h6.2M611.5 392h5.3"/>
+  <rect class="turn" x="238.5" y="380" width="379.1" height="24" rx="4"/>
+  <text class="label" x="428" y="422" text-anchor="middle">speaker 2</text>
+  <path class="said1" d="M618.4 392h6.2M626.1 392h2.1M629.8 392h2.8M634.3 392h1.8M637.7 392h5.3M644.5 392h2.9M649 392h2.2M652.8 392h3.6M658 392h5.9M665.5 392h5.4M672.5 392h2.8M676.9 392h2.3M680.8 392h5.9M688.4 392h4.3"/>
+  <rect class="turn" x="617.6" y="380" width="75.9" height="24" rx="4"/>
+  <text class="label" x="655.5" y="422" text-anchor="middle">speaker 1</text>
+  <path class="said2" d="M694.2 392h4.9M700.7 392h2M704.3 392h1.9M707.8 392h4.8M714.3 392h3.6M719.5 392h1.9M723 392h6M730.6 392h4.6M736.8 392h5.4M743.8 392h2M747.3 392h5.6M754.6 392h1.9M758.1 392h5.7M765.3 392h3.7M770.7 392h3.2M775.5 392h4.2M781.3 392h6M788.8 392h2.9M793.3 392h2.2M797.1 392h4.1M802.8 392h2.7M807.1 392h2.1M810.8 392h2.4M814.8 392h1.8M818.2 392h2.5M822.3 392h3.1M827 392h3M831.6 392h4.1"/>
+  <path class="turn" d="M838 380H697.4a4 4 0 0 0 -4 4v16a4 4 0 0 0 4 4H838"/>
+  <text class="label" x="765.7" y="422" text-anchor="middle">speaker 2</text>
 </svg>

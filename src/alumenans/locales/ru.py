@@ -29,7 +29,6 @@ MESSAGES = {
     'transcription.audio_failed': 'Не удалось подготовить звук для расшифровки: {detail}',
     'transcription.embedding_failed': 'Не удалось загрузить модель для различения голосов.',
     'transcription.file_not_found': 'Выбранный файл не найден.',
-    'transcription.finding_pauses': 'Ищу паузы в речи',
     'transcription.models_missing': 'Модели для расшифровки ещё не установлены.',
     'transcription.no_audio_track': 'В выбранном файле нет звуковой дорожки.',
     'transcription.no_result': 'Не удалось получить расшифровку.',

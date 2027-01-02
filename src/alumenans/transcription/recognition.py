@@ -1,44 +1,39 @@
-"""Speech recognition: from the samples of a recording to its words.
+"""Speech recognition: from the samples of a recording to the table of the
+speech model for it.
 
-The recording is cut into chunks of about 20 seconds, at pauses where there
-are pauses. The speech model reads each chunk on its own, and the words of
-the chunks are then joined."""
+The speech model cannot read a whole recording at once. So the recording is
+cut into chunks of 20 seconds that begin 16 seconds apart, the model reads
+each chunk on its own, and the tables of the chunks are joined into one
+table (`joining`). The words are read from that table (`decoding`)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from difflib import SequenceMatcher
-from typing import Iterable, Sequence
+import math
+from typing import Iterator, Sequence
 
 import numpy as np
 import onnx_asr
 
+from alumenans.document.speech_table import SpeechTable
 from alumenans.i18n import t
 from alumenans.models import Speech
-from alumenans.text import letters
 from alumenans.transcription import Report, TranscriptionError
-from alumenans.transcription.audio import PAUSE_SECONDS, SAMPLE_RATE
-from alumenans.transcription.decoding import TimedWord, recognized_words
+from alumenans.transcription.audio import SAMPLE_RATE
+from alumenans.transcription.joining import switch
 
-# How long a chunk should be, and the limits of its length, in seconds.
-TARGET_SECONDS = 20.0
-MINIMUM_SECONDS = 16.0
-MAXIMUM_SECONDS = 24.0
-# How much two chunks share when no pause is near and the cut goes through
-# speech.
-OVERLAP_SECONDS = 1.2
-# How much of a pause a chunk keeps on each side of its speech.
+# How long a chunk is, and how much two neighbors share, in seconds. The
+# model writes words unreliably for about 1 second at each edge of its
+# input, and capitals and punctuation for about 2.
+CHUNK_SECONDS = 20.0
+OVERLAP_SECONDS = 4.0
+# How much silence the chunks keep before the first speech of a recording
+# and after the last.
 PADDING_SECONDS = 0.3
-# A range of speech or a chunk shorter than this is ignored.
-_NEGLIGIBLE_SECONDS = 0.08
-# A chunk shorter than this is not given to the speech model.
-_SHORTEST_CHUNK_SECONDS = 0.18
-
-
-@dataclass(frozen=True)
-class AudioChunk:
-    start: float
-    end: float
+# How far apart in time two frames of an overlap may be paired when the
+# tables are joined.
+PAIRING_SECONDS = 0.6
+# A recording with less speech than this is not given to the speech model.
+_SHORTEST_SPEECH_SECONDS = 0.18
 
 
 def recognize(
@@ -46,190 +41,148 @@ def recognize(
     speech_ranges: Sequence[tuple[float, float]],
     speech: Speech,
     report: Report,
-) -> list[TimedWord]:
+) -> SpeechTable:
     """Recognizes the speech of a recording with the model `speech`.
-    Returns the words in the order in which they are said.
+    Returns the table of the speech model for the recording.
+    `speech_ranges` say where the speech is: the silence before the first
+    range and after the last is not given to the model, and its frames are
+    blank in the table.
 
     Raises TranscriptionError if the recording has no speech."""
 
     report(t("transcription.recognising"), 0.0)
-    # The words are read from the model's whole table (see `decoding`).
     # The package computes the table and has no public way to hand it out:
-    # its `recognize` takes the same two steps as the loop below and then
-    # keeps only the chosen pieces. The names that begin with an underscore
-    # are private to the package, so check them when its version changes.
+    # its `recognize` takes the same two steps as `read` below and then
+    # keeps only the most probable pieces. The names that begin with an
+    # underscore are private to the package, so check them when its version
+    # changes.
     model = onnx_asr.load_model(
         speech.onnx_asr,
         speech.model.folder,
         quantization=speech.quantization,
         providers=["CPUExecutionProvider"],
     ).asr
-    chunks = plan_chunks(len(samples) / SAMPLE_RATE, speech_ranges)
+    blank = int(model._blank_idx)
+    frame_seconds = model.window_step * model._subsampling_factor
+    frame_samples = round(frame_seconds * SAMPLE_RATE)
+    frames = math.ceil(len(samples) / frame_samples)
+    chunks = plan_chunks(
+        frames,
+        [(start / frame_seconds, end / frame_seconds) for start, end in speech_ranges],
+        chunk=round(CHUNK_SECONDS / frame_seconds),
+        overlap=round(OVERLAP_SECONDS / frame_seconds),
+        padding=round(PADDING_SECONDS / frame_seconds),
+        shortest=round(_SHORTEST_SPEECH_SECONDS / frame_seconds),
+    )
     if not chunks:
         raise TranscriptionError(t("transcription.no_speech"))
 
-    words: list[list[TimedWord]] = []
-    for index, chunk in enumerate(chunks):
-        first = max(0, int(chunk.start * SAMPLE_RATE))
-        last = min(len(samples), int(chunk.end * SAMPLE_RATE))
-        fragment = samples[first:last]
-        words.append([])
-        if len(fragment) >= int(_SHORTEST_CHUNK_SECONDS * SAMPLE_RATE):
-            tables, lengths = model._encode(
-                *model._preprocessor(fragment[None, :], np.asarray([len(fragment)], dtype=np.int64))
-            )
-            words[-1] = recognized_words(
-                tables[0, : int(lengths[0])],
-                model._vocab,
-                model._blank_idx,
-                frame_seconds=model.window_step * model._subsampling_factor,
-                chunk_start=first / SAMPLE_RATE,
-                chunk_end=last / SAMPLE_RATE,
-            )
-        report(t("transcription.recognising"), (index + 1) / len(chunks))
-    return glue_chunk_words(chunks, words)
+    def read(low: int, high: int) -> np.ndarray:
+        """Returns the table of the model for the frames from `low` to
+        `high`, with a row for every frame."""
+
+        fragment = samples[low * frame_samples : high * frame_samples]
+        tables, lengths = model._encode(
+            *model._preprocessor(fragment[None, :], np.asarray([len(fragment)], dtype=np.int64))
+        )
+        table = tables[0, : int(lengths[0])][: high - low]
+        # The model may give a frame fewer for the end of the recording.
+        return np.concatenate([table, _silence(high - low - len(table), table.shape[1], blank)])
+
+    def tables() -> Iterator[tuple[int, np.ndarray]]:
+        for index, (low, high) in enumerate(chunks):
+            yield low, read(low, high)
+            report(t("transcription.recognising"), (index + 1) / len(chunks))
+
+    return SpeechTable.of(
+        joined(tables(), frames, blank, round(PAIRING_SECONDS / frame_seconds)),
+        model=speech.model.name,
+        pieces=tuple(model._vocab[piece] for piece in range(len(model._vocab))),
+        blank=blank,
+        frame_seconds=frame_seconds,
+    )
 
 
-def plan_chunks(duration: float, speech_ranges: Iterable[tuple[float, float]]) -> list[AudioChunk]:
-    """Cuts a recording of `duration` seconds into chunks for the speech
-    model. `speech_ranges` say where the speech is.
+def plan_chunks(
+    frames: int,
+    speech_ranges: Sequence[tuple[float, float]],
+    *,
+    chunk: int,
+    overlap: int,
+    padding: int,
+    shortest: int,
+) -> list[tuple[int, int]]:
+    """Cuts a recording of `frames` frames into chunks for the speech
+    model. Every number is in frames: `speech_ranges` say where the speech
+    is, a chunk is `chunk` frames long, and two neighbors share `overlap`
+    frames. Returns the first frame of every chunk and the frame after its
+    last.
 
-    A chunk ends at the pause that is nearest to TARGET_SECONDS, if a pause
-    lies between MINIMUM_SECONDS and MAXIMUM_SECONDS. Otherwise the cut goes
-    through speech, and the next chunk begins OVERLAP_SECONDS earlier."""
+    The chunks cover the recording from `padding` frames before the first
+    speech to `padding` frames after the last, and they begin on a fixed
+    grid: the cutting does not look at the pauses between. The last chunk
+    ends where the speech ends and is as long as the others, so it shares
+    more with the chunk before it. A recording that is shorter than a
+    chunk is one chunk. A recording with less than `shortest` frames of
+    speech has no chunks."""
 
-    duration = max(0.0, float(duration))
-    ranges: list[tuple[float, float]] = []
-    for raw_start, raw_end in sorted(speech_ranges):
-        start = min(duration, max(0.0, float(raw_start)))
-        end = min(duration, max(start, float(raw_end)))
-        if end - start < _NEGLIGIBLE_SECONDS:
-            continue
-        if ranges and start - ranges[-1][1] < PAUSE_SECONDS:
-            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
-        else:
-            ranges.append((start, end))
-    if not ranges:
+    ranges = [(start, end) for start, end in speech_ranges if end > start]
+    if not ranges or sum(end - start for start, end in ranges) < shortest:
         return []
-
-    content_start = max(0.0, ranges[0][0] - PADDING_SECONDS)
-    content_end = min(duration, ranges[-1][1] + PADDING_SECONDS)
-    gaps = [(left[1], right[0]) for left, right in zip(ranges, ranges[1:]) if right[0] - left[1] >= PAUSE_SECONDS]
-
-    chunks: list[AudioChunk] = []
-    cursor = content_start
-    while content_end - cursor > MAXIMUM_SECONDS:
-        remaining = content_end - cursor
-        desired_length = min(TARGET_SECONDS, max(MINIMUM_SECONDS, remaining - MINIMUM_SECONDS))
-        desired_cut = cursor + desired_length
-        candidates = []
-        for gap_start, gap_end in gaps:
-            midpoint = (gap_start + gap_end) / 2
-            chunk_end = min(midpoint, gap_start + PADDING_SECONDS)
-            next_start = max(midpoint, gap_end - PADDING_SECONDS)
-            if chunk_end - cursor < MINIMUM_SECONDS / 2:
-                continue
-            if not cursor + MINIMUM_SECONDS <= midpoint <= cursor + MAXIMUM_SECONDS:
-                continue
-            if content_end - next_start < MINIMUM_SECONDS / 2:
-                continue
-            candidates.append((abs(midpoint - desired_cut), midpoint, chunk_end, next_start))
-
-        if candidates:
-            _, _, chunk_end, next_start = min(candidates)
-            chunks.append(AudioChunk(cursor, chunk_end))
-            cursor = next_start
-            continue
-
-        chunk_end = min(content_end, cursor + desired_length)
-        chunks.append(AudioChunk(cursor, chunk_end))
-        cursor = max(cursor, chunk_end - OVERLAP_SECONDS)
-
-    if content_end - cursor >= _NEGLIGIBLE_SECONDS:
-        chunks.append(AudioChunk(cursor, content_end))
-    return chunks
+    low = max(0, math.floor(min(start for start, _ in ranges)) - padding)
+    high = min(frames, math.ceil(max(end for _, end in ranges)) + padding)
+    if high - low <= chunk:
+        return [(low, high)]
+    chunks = [(first, first + chunk) for first in range(low, high - chunk, chunk - overlap)]
+    return [*chunks, (high - chunk, high)]
 
 
-# Two chunks that overlap have both heard the overlap, and the words are
-# taken from the earlier one up to some place and from the later one after
-# it. Next to a cut through speech the model's words are unreliable: the
-# word at the very edge is a fragment, and the model times the words of
-# the last and the first second of a chunk towards the inside of the chunk,
-# so that the two chunks place one word up to about half a second apart.
+def joined(
+    tables: Iterator[tuple[int, np.ndarray]],
+    frames: int,
+    blank: int,
+    band: int,
+) -> Iterator[np.ndarray]:
+    """Joins the tables of the chunks of a recording into its one table,
+    which has a row for every one of its `frames` frames. `tables` gives,
+    for every chunk in order, its first frame and its table. The table of
+    the recording is returned in runs of rows, in order, so that it is
+    never whole in memory.
 
-# How far apart the two chunks may time a word that is the same word.
-SEAM_TIME_TOLERANCE = 0.6
-# How far outside the overlap a word may lie and still be looked at.
-SEAM_MARGIN = 0.5
+    Where two chunks overlap, `switch` says up to which frame the earlier
+    table is kept and from which frame the later one: `band` is how far
+    apart it may pair two frames. The frames between those two, and the
+    frames outside every chunk, are blank."""
+
+    # How many frames of the recording are returned so far, and the chunk
+    # whose rows are not all returned yet.
+    done = 0
+    earlier: tuple[int, np.ndarray] | None = None
+    for low, table in tables:
+        if earlier is None:
+            yield _silence(low, table.shape[1], blank)
+            done = low
+        else:
+            start, rows = earlier
+            end = start + len(rows)
+            leave, enter = switch(rows[low - start :], table[: end - low], blank, band)
+            # A chunk that lies inside its neighbors may have nothing left.
+            leave = max(done, low + leave)
+            enter = max(leave, low + enter)
+            yield rows[done - start : leave - start]
+            yield _silence(enter - leave, table.shape[1], blank)
+            done = enter
+        earlier = (low, table)
+    if earlier is not None:
+        start, rows = earlier
+        yield rows[done - start :]
+        yield _silence(frames - start - len(rows), rows.shape[1], blank)
 
 
-def glue_chunk_words(
-    chunks: Sequence[AudioChunk],
-    words: Sequence[Sequence[TimedWord]],
-) -> list[TimedWord]:
-    """The words of the recording, from the words recognized in each of its
-    chunks. Chunks that meet at a pause keep all their words; where two
-    overlap, the words of the overlap are taken once."""
+def _silence(count: int, width: int, blank: int) -> np.ndarray:
+    """Returns `count` rows of a table in which nothing is said: the blank
+    has a probability of one."""
 
-    first = [0] * len(chunks)
-    last = [len(chunk_words) for chunk_words in words]
-    for index, (earlier, later) in enumerate(zip(chunks, chunks[1:])):
-        if later.start < earlier.end:
-            last[index], first[index + 1] = _overlap_cut(words[index], words[index + 1], later.start, earlier.end)
-    return [word for index, chunk_words in enumerate(words) for word in chunk_words[first[index] : last[index]]]
-
-
-def _midpoint(word: TimedWord) -> float:
-    return (word.start + word.end) / 2
-
-
-def _overlap_cut(
-    earlier: Sequence[TimedWord],
-    later: Sequence[TimedWord],
-    low: float,
-    high: float,
-) -> tuple[int, int]:
-    """Where to pass from one chunk to the next in their overlap, from
-    `low` to `high`: how many words of the earlier chunk to keep, and how
-    many of the later chunk to leave out.
-
-    The place is a word both chunks wrote, at about the same time: the
-    earlier chunk keeps everything up to it, the later chunk everything
-    after. Of such words, one in the middle of the longest run the chunks
-    agree on, and then the one nearest the middle of the overlap.
-
-    Where the chunks share no word, each keeps the words on its side of
-    the middle of the overlap, without the fragment at its own edge."""
-
-    middle = (low + high) / 2
-    tail = [
-        place for place, word in enumerate(earlier) if _midpoint(word) >= low - SEAM_MARGIN and letters(word.text)
-    ]
-    head = [
-        place for place, word in enumerate(later) if _midpoint(word) <= high + SEAM_MARGIN and letters(word.text)
-    ]
-    runs = SequenceMatcher(
-        None,
-        [letters(earlier[place].text) for place in tail],
-        [letters(later[place].text) for place in head],
-        autojunk=False,
-    ).get_matching_blocks()
-    common = []
-    for run in runs:
-        for offset in range(run.size):
-            ours, theirs = tail[run.a + offset], head[run.b + offset]
-            if abs(earlier[ours].start - later[theirs].start) <= SEAM_TIME_TOLERANCE:
-                depth = min(offset, run.size - 1 - offset)
-                common.append((-depth, abs(_midpoint(earlier[ours]) - middle), ours, theirs))
-    if common:
-        _, _, ours, theirs = min(common)
-        return ours + 1, theirs + 1
-
-    kept = sum(1 for word in earlier if _midpoint(word) < middle)
-    left_out = sum(1 for word in later if _midpoint(word) < middle)
-    # The model marks a word that the edge of the chunk cut with dots.
-    if kept == len(earlier) and earlier and earlier[-1].text.endswith(".."):
-        kept -= 1
-    if not left_out and later and later[0].text.startswith(".."):
-        left_out = 1
-    return kept, left_out
+    rows = np.full((count, width), -np.inf, dtype=np.float32)
+    rows[:, blank] = 0.0
+    return rows

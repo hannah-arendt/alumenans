@@ -4,7 +4,7 @@ ALumenans relies on a handful of small models, and all of them run on the CPU of
 
 | Model | Used for | Needed by | Size | Hugging Face repository |
 |---|---|---|---|---|
-| Silero VAD | Recognizing [ranges of audio](design.md#audio) where someone speaks. | every study | 2 MB | `istupakov/silero-vad-onnx` |
+| Silero VAD | Finding where the speech of a recording [begins and ends](design.md#audio). | every study | 2 MB | `istupakov/silero-vad-onnx` |
 | 3D-Speaker ERes2Net | Telling [speakers](design.md#speakers) apart. | every study | 26 MB | `csukuangfj/speaker-embedding-models` |
 | GigaAM v3 CTC | [Recognizing](design.md#recognition) Russian speech. | Russian | 225 MB | `istupakov/gigaam-v3-onnx` |
 | Parakeet CTC 0.6B | Recognizing English speech. | English | 638 MB | `istupakov/parakeet-ctc-0.6b-onnx` |

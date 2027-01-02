@@ -29,7 +29,6 @@ MESSAGES = {
     'transcription.audio_failed': "Could not prepare the recording's sound: {detail}",
     'transcription.embedding_failed': 'Could not open the voice fingerprint model.',
     'transcription.file_not_found': 'The selected file was not found.',
-    'transcription.finding_pauses': 'Looking for safe pauses',
     'transcription.models_missing': 'The transcription models are not installed yet.',
     'transcription.no_audio_track': 'The selected file has no audio track.',
     'transcription.no_result': 'Transcription ended without a result.',

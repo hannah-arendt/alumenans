@@ -4,8 +4,9 @@ It holds the transcript as transcription returned it, written once and
 never changed, and the interview as it stands now: the transcript and the
 user's annotations of it. A change rewrites the rows of the turns that it
 touched and the annotations that differ, in one transaction. Beside that
-it holds the interview's name, the tab that it was left on, where the
-files of its recording are, and what was saved of it for others.
+it holds the table of the speech model that the transcript was read from,
+the interview's name, the tab that it was left on, where the files of its
+recording are, and what was saved of it for others.
 
 A file of an earlier schema is converted when it is opened (`MIGRATIONS`).
 """
@@ -17,6 +18,7 @@ import time
 import zlib
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path, PureWindowsPath
+from typing import TYPE_CHECKING
 
 from sqlcipher3 import dbapi2 as sqlite3
 
@@ -36,16 +38,35 @@ from alumenans.i18n import t
 from alumenans.storage import database
 from alumenans.storage.cipher import StudySecret
 
+if TYPE_CHECKING:
+    # The module of the table imports numpy, which the app does not load
+    # until it needs it.
+    from alumenans.document.speech_table import SpeechTable
+
 # Two-part on purpose: the study file (".study.alumenans") shares the folder,
 # and no recording name can turn into it.
 INTERVIEW_SUFFIX = ".interview.alumenans"
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 -- The transcript as transcription returned it, compressed. One row.
 CREATE TABLE machine_transcript (
     id      INTEGER PRIMARY KEY CHECK (id = 1),
     content BLOB NOT NULL
+);
+
+-- The table of the speech model for the recording, which the transcript
+-- was read from. One row, or none: an interview that was transcribed
+-- before tables were kept has no table.
+CREATE TABLE speech_table (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    model         TEXT NOT NULL,    -- the name of the speech model
+    pieces        TEXT NOT NULL,    -- the texts of its pieces, as a JSON list
+    blank         INTEGER NOT NULL, -- the place of the blank in that list
+    frame_seconds REAL NOT NULL,
+    floor         REAL NOT NULL,
+    frames        INTEGER NOT NULL,
+    content       BLOB NOT NULL     -- the columns, compressed
 );
 
 -- The counters of the interview value. One row.
@@ -72,8 +93,7 @@ CREATE TABLE words (
     end        REAL NOT NULL,
     confidence REAL,
     author     TEXT NOT NULL,
-    origin     TEXT NOT NULL, -- machine word identifiers, as a JSON list
-    alternatives TEXT NOT NULL -- [wording, relative probability] pairs, as a JSON list
+    origin     TEXT NOT NULL  -- machine word identifiers, as a JSON list
 );
 
 CREATE INDEX words_by_turn ON words (turn_id, ordinal);
@@ -200,17 +220,24 @@ class InterviewStore:
 
     @classmethod
     def create(
-        cls, path: str | Path, secret: StudySecret, machine: Transcript, details: Details
+        cls,
+        path: str | Path,
+        secret: StudySecret,
+        machine: Transcript,
+        details: Details,
+        table: SpeechTable | None = None,
     ) -> InterviewStore:
         """Makes the file of a new interview at `path`, and opens it.
         `machine` is the transcript as transcription returned it: the
-        interview starts as that transcript, without annotations.
+        interview starts as that transcript, without annotations. `table`
+        is the table of the speech model that the transcript was read
+        from, if there is one.
 
         Raises FileExistsError if there is something at `path` already,
         and database.StorageError if the file cannot be written."""
 
         def fill(connection: sqlite3.Connection) -> None:
-            _start(connection, machine, details)
+            _start(connection, machine, details, table)
 
         return cls(Path(path), database.create(path, secret, FORMAT, fill))
 
@@ -224,20 +251,35 @@ class InterviewStore:
     def close(self) -> None:
         self._connection.close()
 
-    def restart(self, machine: Transcript, details: Details) -> None:
+    def restart(self, machine: Transcript, details: Details, table: SpeechTable | None = None) -> None:
         """Replaces the interview with a new transcription of the same
         recording: `machine` becomes both the stored machine transcript
-        and the interview, and `details` replace the stored details. The
-        places of the recording's files stay."""
+        and the interview, `details` replace the stored details, and
+        `table` replaces the stored table of the speech model. The places
+        of the recording's files stay."""
 
         with self._connection:
-            _start(self._connection, machine, details)
+            _start(self._connection, machine, details, table)
 
     def machine(self) -> Transcript:
         """Returns the transcript as transcription returned it."""
 
         row = _held(self._connection.execute("SELECT content FROM machine_transcript").fetchone())
         return _from_json(json.loads(zlib.decompress(row[0])))
+
+    def speech_table(self) -> SpeechTable | None:
+        """Returns the table of the speech model for the recording, or
+        None if the interview has none."""
+
+        from alumenans.document.speech_table import SpeechTable
+
+        row = self._connection.execute(
+            "SELECT model, pieces, blank, frame_seconds, floor, frames, content FROM speech_table"
+        ).fetchone()
+        if row is None:
+            return None
+        model, pieces, *numbers, content = row
+        return SpeechTable.from_content(model, tuple(json.loads(pieces)), *numbers, content)
 
     def load(self) -> Interview:
         """Returns the interview as it stands now."""
@@ -250,13 +292,11 @@ class InterviewStore:
         )
         words: dict[int, list[Word]] = {}
         for turn_id, *word in connection.execute(
-            "SELECT turn_id, id, text, start, end, confidence, author, origin, alternatives"
+            "SELECT turn_id, id, text, start, end, confidence, author, origin"
             " FROM words ORDER BY turn_id, ordinal"
         ):
-            *plain, origin, alternatives = word
-            words.setdefault(turn_id, []).append(
-                _word(*plain, json.loads(origin), json.loads(alternatives))
-            )
+            *plain, origin = word
+            words.setdefault(turn_id, []).append(_word(*plain, json.loads(origin)))
         turns = tuple(
             Turn(turn_id, speaker, tuple(words[turn_id]))
             for turn_id, speaker in connection.execute(
@@ -396,11 +436,28 @@ def _held(row):
     return row
 
 
-def _start(connection: sqlite3.Connection, machine: Transcript, details: Details) -> None:
+def _start(
+    connection: sqlite3.Connection, machine: Transcript, details: Details, table: SpeechTable | None
+) -> None:
     """Makes `machine` the stored machine transcript and the interview,
-    and `details` the stored details, in place of what the file holds."""
+    `details` the stored details and `table` the stored table of the
+    speech model, in place of what the file holds."""
 
     connection.execute("DELETE FROM turns")
+    connection.execute("DELETE FROM speech_table")
+    if table is not None:
+        connection.execute(
+            "INSERT INTO speech_table VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                table.model,
+                json.dumps(table.pieces, ensure_ascii=False),
+                table.blank,
+                table.frame_seconds,
+                table.floor,
+                len(table),
+                table.content(),
+            ),
+        )
     connection.execute("INSERT OR REPLACE INTO interview VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)", astuple(details))
     connection.execute(
         "INSERT OR REPLACE INTO machine_transcript VALUES (1, ?)",
@@ -421,7 +478,7 @@ def _write(
         "INSERT INTO turns VALUES (?, 0, ?)", [(turn.id, turn.speaker) for turn in turns]
     )
     connection.executemany(
-        "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO words VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 word.id,
@@ -433,7 +490,6 @@ def _write(
                 word.confidence,
                 word.author.value,
                 json.dumps(word.origin),
-                json.dumps(word.alternatives, ensure_ascii=False),
             )
             for turn in turns
             for ordinal, word in enumerate(turn.words)
@@ -586,18 +642,49 @@ def _from_11(connection: sqlite3.Connection) -> None:
     connection.execute("DELETE FROM meta WHERE key = 'recording_files'")
 
 
-MIGRATIONS = {10: _from_10, 11: _from_11}
+def _from_12(connection: sqlite3.Connection) -> None:
+    """Schema 12 kept, with every word, the other wordings that the speech
+    model considered for it. Schema 13 keeps the table of the speech model
+    in their place, from which the other wordings are computed. An
+    interview of schema 12 has no table, so it has no other wordings
+    until it is transcribed again."""
+
+    connection.execute("ALTER TABLE words DROP COLUMN alternatives")
+    row = connection.execute("SELECT content FROM machine_transcript").fetchone()
+    if row is not None:
+        machine = json.loads(zlib.decompress(row[0]))
+        for turn in machine["turns"]:
+            # The other wordings were the last of the eight fields of a word.
+            turn["words"] = [word[:7] for word in turn["words"]]
+        connection.execute(
+            "UPDATE machine_transcript SET content = ?",
+            (zlib.compress(json.dumps(machine).encode("utf-8")),),
+        )
+    connection.execute(
+        """
+        CREATE TABLE speech_table (
+            id            INTEGER PRIMARY KEY CHECK (id = 1),
+            model         TEXT NOT NULL,
+            pieces        TEXT NOT NULL,
+            blank         INTEGER NOT NULL,
+            frame_seconds REAL NOT NULL,
+            floor         REAL NOT NULL,
+            frames        INTEGER NOT NULL,
+            content       BLOB NOT NULL
+        )
+        """
+    )
+
+
+MIGRATIONS = {10: _from_10, 11: _from_11, 12: _from_12}
 
 FORMAT = database.Format(SCHEMA_VERSION, SCHEMA, MIGRATIONS)
 
 
-def _word(word_id, text, start, end, confidence, author, origin, alternatives) -> Word:
-    """A word from its stored fields, the last two as JSON gave them."""
+def _word(word_id, text, start, end, confidence, author, origin) -> Word:
+    """A word from its stored fields, the last as JSON gave it."""
 
-    return Word(
-        word_id, text, start, end, confidence, Author(author), tuple(origin),
-        tuple((other, share) for other, share in alternatives),
-    )
+    return Word(word_id, text, start, end, confidence, Author(author), tuple(origin))
 
 
 def _as_json(transcript: Transcript) -> dict:
@@ -609,8 +696,7 @@ def _as_json(transcript: Transcript) -> dict:
                 "id": turn.id,
                 "speaker": turn.speaker,
                 "words": [
-                    [word.id, word.text, word.start, word.end, word.confidence,
-                     word.author.value, word.origin, word.alternatives]
+                    [word.id, word.text, word.start, word.end, word.confidence, word.author.value, word.origin]
                     for word in turn.words
                 ],
             }
