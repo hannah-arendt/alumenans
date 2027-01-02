@@ -117,9 +117,11 @@ class OpenInterview:
         # transcript that was searched.
         self._found: tuple[Transcript, list[Evidence]] | None = None
         # The table of the speech model, once it was read from the file,
-        # and the other wordings that were computed from it, by word.
+        # with the time at which the speech model heard each of its words,
+        # and the other wordings that were computed from the table, by word.
         self._table: SpeechTable | None = None
         self._table_read = False
+        self._heard: dict[WordId, tuple[float, float]] = {}
         self._wordings: dict[WordId, tuple[OtherWording, ...]] = {}
         self._lock = threading.Lock()
 
@@ -259,18 +261,22 @@ class OpenInterview:
         with self._lock:
             if not self._table_read:
                 self._table, self._table_read = self._store.speech_table(), True
+                if self._table is not None:
+                    self._heard = {heard.id: (heard.start, heard.end) for heard in self._store.machine().words()}
             table = self._table
             found = self._wordings.get(word.id)
         if table is None:
             return ()
         if found is None:
             # This module is loaded when it is first needed, because it
-            # imports numpy. A word keeps its time and its wording for as
-            # long as it has its confidence, so its other wordings stay
-            # the same.
+            # imports numpy.
             from alumenans.transcription import decoding
 
-            found = decoding.other_wordings(table, word.start, word.end, word.text)
+            # A word that has a confidence is a word of the speech model,
+            # with the wording that the model gave it. Its time may have
+            # changed since, because a word typed beside it takes part of
+            # it, so the table is read at the time the model heard it.
+            found = decoding.other_wordings(table, *self._heard[word.id], word.text)
             with self._lock:
                 self._wordings[word.id] = found
         return found

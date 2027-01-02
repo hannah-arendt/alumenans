@@ -126,6 +126,25 @@ class OpenInterviewTests(unittest.TestCase):
         retyped = self.interview.value.transcript.turns[0].words[1]
         self.assertEqual((retyped.text, self.interview.other_wordings(retyped)), ("sword", ()))
 
+    def test_a_word_typed_beside_a_word_does_not_change_its_other_wordings(self):
+        turn = machine_turn(1, "a word", 0.0, step=0.8)
+        for word in turn["words"]:
+            word["confidence"] = 0.9
+        self.open(turn)
+        # The model was unsure in the last frames of the second word.
+        rows = np.full((40, 3), -20.0, dtype=np.float32)
+        rows[:, 0] = 0.0
+        rows[38] = np.log([0.1, 0.6, 0.3])
+        table = SpeechTable.of([rows], model="m", pieces=("<blk>", " word", " ward"), blank=0, frame_seconds=0.04)
+        self.store.restart(self.interview.value.transcript, Details(1.6, "ru", "recording"), table)
+
+        # The new word takes the end of the second word's time.
+        self.interview.retext(0, 1, "a word here")
+        second = self.interview.value.transcript.turns[0].words[1]
+        self.assertEqual((second.text, second.confidence), ("word", 0.9))
+        self.assertLess(second.end, 38 * 0.04)
+        self.assertEqual([other.text for other in self.interview.other_wordings(second)], ["ward"])
+
     def test_an_interview_without_a_table_has_no_other_wordings(self):
         self.open()
         word = self.interview.value.transcript.turns[0].words[0]
